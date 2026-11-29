@@ -19,6 +19,8 @@ use meridian_sdk::{settings, Setting};
 
 use crate::{MANIFEST_PATH, SITE_PATH};
 
+use crate::inverse;
+
 /// What `--tool-debug` adds to `puppet apply` on this machine, level 1 first.
 pub const DEBUG: &[meridian_sdk::debug::DebugLevel] = &[
     meridian_sdk::debug::DebugLevel::args(&["--evaltrace"]),
@@ -187,6 +189,24 @@ impl PuppetRunner {
         };
         drop(hiera);
         report
+    }
+
+    /// The artifact with its class manifest replaced by the inverse, and the
+    /// declarations the inverse could not remove. The node statement is kept:
+    /// it includes the same class.
+    fn with_inverse(
+        &self,
+        artifact: &Artifact,
+    ) -> Result<(Artifact, Vec<inverse::Kept>), RunError> {
+        let manifest = artifact.files.get(MANIFEST_PATH).ok_or_else(|| {
+            RunError::new(format!(
+                "the artifact has no {MANIFEST_PATH}; it was not compiled by this plugin"
+            ))
+        })?;
+        let (destroy, kept) = inverse::destroy_manifest(manifest).map_err(RunError::new)?;
+        let mut on_disk = artifact.clone();
+        on_disk.files.insert(MANIFEST_PATH.to_owned(), destroy);
+        Ok((on_disk, kept))
     }
 
     fn run_puppet(
@@ -438,6 +458,52 @@ impl Runner for PuppetRunner {
             changes: report.changes,
             outputs: Vec::new(),
         })
+    }
+
+    /// Puppet keeps no record of what a manifest declared, so `destroy` is
+    /// Meridian's: it compiles the manifest's inverse and applies it. A
+    /// declaration with no `ensure` to invert is left in place and reported.
+    fn destroys(&self) -> bool {
+        true
+    }
+
+    fn plan_destroy(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        log: &dyn Log,
+    ) -> Result<Plan, RunError> {
+        let (on_disk, _) = self.with_inverse(artifact)?;
+        let report = self.run(context, &on_disk, true, log)?;
+        Ok(Plan {
+            changes: report.changes,
+            unknown: report.unreadable,
+            saved: None,
+        })
+    }
+
+    fn destroy(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        log: &dyn Log,
+    ) -> Result<Vec<Change>, RunError> {
+        let (on_disk, kept) = self.with_inverse(artifact)?;
+        let report = self.run(context, &on_disk, false, log)?;
+        for k in &kept {
+            log.err(&format!(
+                "meridian: [{}]: {} was not removed: {}",
+                meridian_sdk::rules::UNSUPPORTED_DESTROY.name,
+                k.resource,
+                k.reason
+            ));
+        }
+        let mut changes = report.changes;
+        for change in &mut changes {
+            change.action = ChangeAction::Delete;
+            change.summary = "removed".to_owned();
+        }
+        Ok(changes)
     }
 
     fn inspects(&self) -> bool {

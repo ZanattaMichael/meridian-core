@@ -23,6 +23,7 @@ of Puppet: `puppet apply` on the machine itself, or OpenBolt for another machine
 | References (`${id.param}`) | Yes, settled at compile time to the value the document declares. Anything that cannot be settled is refused. See [References](#references) |
 | Plan | Yes: the tool's own `--noop` run |
 | Apply | Yes |
+| Destroy | Yes: the document's inverse, applied with the Puppet target's own destroy. See [Destroy](#destroy) |
 | Outputs | No. OpenVox has nothing to hand to a later stage |
 | Compiles to | `manifests/init.pp`, `site.pp` |
 | Plugin binary | `meridian-target-openvox` |
@@ -477,6 +478,15 @@ Both install `puppet`. Before a local run the plugin checks the `implementation`
 | `off` | Does not ask. Saves under a second per session. |
 
 Over OpenBolt the node's agent is not checked.
+
+## Destroy
+
+OpenVox keeps no record of what a manifest declared, so `meridian destroy` compiles the
+document's **inverse** into a manifest at destroy time and applies it with the `puppet` the
+document asked for, after the same check that refuses a `puppet` which is not OpenVox. It is
+[the Puppet target's own destroy](../targets/puppet.md#destroy)
+([decision 0061](../decisions/0061-a-configuration-management-target-destroys-by-applying-the-inverse.md)):
+the same inverse and the same table, with OpenVox's `puppet` and OpenBolt in place of Puppet's.
 
 ## Editor schemas
 

@@ -30,15 +30,21 @@ Infrastructure output still finds that output, because the Infrastructure is not
 | `docker` | `docker compose down --volumes --remove-orphans`; images are kept |
 | `podman` | stops and removes the units it installed; volumes, images and secrets are kept |
 | `bicep`, `arm` | each resource in the deployment record's `outputResources` deleted, children first, then the record |
-| `ansible` | the document's inverse, compiled into a play at destroy time and applied; `--check --diff` for the preview (part 1 of issue 270) |
-| `chef`, `puppet`, `openvox`, `salt`, `dsc`, `cloud-init`, `packer` | none: the stage is `kept` |
+| `ansible` | the document's inverse, compiled into a play at destroy time and applied; `--check --diff` for the preview |
+| `chef` | the document's inverse, compiled into a cookbook of its own at destroy time and converged; `chef-client --why-run` for the preview |
+| `puppet`, `openvox` | the document's inverse, compiled into a manifest at destroy time and applied; `--noop` for the preview |
+| `salt` | the document's inverse, compiled into a state file at destroy time and applied; `test=True` for the preview |
+| `dsc` | the document's inverse, compiled at destroy time and run through DscPipelineRunner; `Test` mode for the preview |
+| `cloud-init`, `packer` | none: the stage is `kept` |
 
-Chef, Puppet, OpenVox, Salt, DSC, cloud-init and Packer keep no record of what they made, so
-they cannot destroy. Destroy the host or image they configured, with the Infrastructure
-document that made it. Ansible is the exception: a play names every resource it changes, so
-Meridian compiles the document's inverse and applies it (see [the Ansible target](../targets/ansible.md#destroy)).
-A resource with no absent state — an `exec`, or a native module with none — is left in place
-and named in the output with the rule `unsupported-destroy`.
+Each configuration management target compiles the document's inverse into its own tool's
+language and applies it ([decision 0061](../decisions/0061-a-configuration-management-target-destroys-by-applying-the-inverse.md)):
+the resource types the six share become the tool's `absent` state and a `service` is stopped and
+disabled, in the reverse of the document's order. A resource with no absent state — an `exec`, or
+a native type with none — is left in place and named in the output with the rule
+`unsupported-destroy`. Each target page has its own inverse table, under **Destroy**. Cloud-init
+and Packer stay kept: their host or image goes with what made it, so destroying the image is
+destroying the configuration.
 
 ## What a stage can end as
 

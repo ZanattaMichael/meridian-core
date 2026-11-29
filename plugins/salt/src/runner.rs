@@ -19,6 +19,9 @@ use meridian_sdk::{settings, Setting};
 
 use crate::{STATES_DIR, TOP_PATH};
 
+use crate::emit::sls_path;
+use crate::inverse;
+
 /// What `--tool-debug` adds to the tool, level 1 first. Salt logs to standard error; the JSON result on standard output is unchanged.
 pub const DEBUG: &[meridian_sdk::debug::DebugLevel] = &[
     meridian_sdk::debug::DebugLevel::args(&["-l", "info"]),
@@ -140,12 +143,43 @@ impl SaltRunner {
         log: &dyn Log,
     ) -> Result<Report, RunError> {
         let sls = sls_name(artifact)?;
-        let mut call = vec!["state.apply".to_owned(), sls];
+        self.run_sls(context, artifact, &sls, test, log)
+    }
+
+    /// Runs the named state file of the artifact, beside the forward file.
+    fn run_sls(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        sls: &str,
+        test: bool,
+        log: &dyn Log,
+    ) -> Result<Report, RunError> {
+        let mut call = vec!["state.apply".to_owned(), sls.to_owned()];
         if test {
             call.push("test=True".to_owned());
         }
         let (program, finished) = self.call(context, artifact, &call, log)?;
         read_result(program, finished, test, log)
+    }
+
+    /// The artifact with the inverse of its state file added beside it, the
+    /// name that inverse is applied by, and the states it could not remove.
+    fn with_inverse(
+        &self,
+        artifact: &Artifact,
+    ) -> Result<(Artifact, String, Vec<inverse::Kept>), RunError> {
+        let sls = sls_name(artifact)?;
+        let source = artifact.files.get(&sls_path(&sls)).ok_or_else(|| {
+            RunError::new(format!(
+                "the artifact has no {}; it was not compiled by this plugin",
+                sls_path(&sls)
+            ))
+        })?;
+        let (states, kept) = inverse::destroy_states(source).map_err(RunError::new)?;
+        let mut on_disk = artifact.clone();
+        on_disk.files.insert(inverse::destroy_path(&sls), states);
+        Ok((on_disk, inverse::destroy_name(&sls), kept))
     }
 
     /// Runs one Salt function, `call`, against the artifact's states on the
@@ -314,6 +348,55 @@ impl Runner for SaltRunner {
             changes: report.changes,
             outputs: Vec::new(),
         })
+    }
+
+    /// Salt keeps no record of what a state file made, so `destroy` is
+    /// Meridian's: it compiles the file's inverse into Salt's own states and
+    /// applies them. A state whose function has no absent counterpart is left
+    /// in place and reported.
+    fn destroys(&self) -> bool {
+        true
+    }
+
+    fn plan_destroy(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        log: &dyn Log,
+    ) -> Result<Plan, RunError> {
+        let (on_disk, name, _) = self.with_inverse(artifact)?;
+        let report = self.run_sls(context, &on_disk, &name, true, log)?;
+        Ok(Plan {
+            changes: report.changes,
+            unknown: false,
+            saved: None,
+        })
+    }
+
+    fn destroy(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        log: &dyn Log,
+    ) -> Result<Vec<Change>, RunError> {
+        let (on_disk, name, kept) = self.with_inverse(artifact)?;
+        let report = self.run_sls(context, &on_disk, &name, false, log)?;
+        for k in &kept {
+            log.err(&format!(
+                "meridian: [{}]: {} was not removed: {}",
+                meridian_sdk::rules::UNSUPPORTED_DESTROY.name,
+                k.resource,
+                k.reason
+            ));
+        }
+        // What a destroy removed is a `delete`, not the `update` a state's
+        // `changed` reads as.
+        let mut changes = report.changes;
+        for change in &mut changes {
+            change.action = ChangeAction::Delete;
+            change.summary = "removed".to_owned();
+        }
+        Ok(changes)
     }
 
     fn inspects(&self) -> bool {

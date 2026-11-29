@@ -6,7 +6,7 @@ use std::path::Path;
 use meridian_plugin_testkit::{
     agent_stand_ins, artifact, credential, scratch, secrets, stand_in, KeptLog,
 };
-use meridian_sdk::{AgentPrograms, Artifact, RunContext, Runner, SecretRef};
+use meridian_sdk::{AgentPrograms, Artifact, ChangeAction, RunContext, Runner, SecretRef};
 use meridian_target_chef::{ChefRunner, Transport};
 
 const TMP: &str = env!("CARGO_TARGET_TMPDIR");
@@ -508,4 +508,50 @@ fn inspect_on_another_machine_is_refused_with_the_rule() {
         "chef-run has no why-run mode, so nginx_pkg on web01 cannot be read (unsupported-inspect)"
     );
     assert!(!dir.join("chef-run.args").exists());
+}
+
+#[test]
+fn a_destroy_converges_a_cookbook_holding_the_inverse() {
+    let dir = scratch(TMP, "destroy");
+    let recipe = "\
+package 'nginx_pkg' do
+  package_name 'nginx'
+  action :install
+end
+
+execute 'open_firewall' do
+  command 'ufw allow 80/tcp'
+  action :run
+end
+";
+    let artifact = artifact(&[
+        (
+            "cookbooks/meridian_web/metadata.rb",
+            "name 'meridian_web'\n",
+        ),
+        ("cookbooks/meridian_web/recipes/default.rb", recipe),
+    ]);
+    let report = "cat <<'OUT'\nRecipe: meridian_web_destroy::default\n  * apt_package[nginx_pkg] action remove\n    - remove package nginx\nOUT";
+    let log = KeptLog::default();
+    let changes = runner(&dir, report, "exit 9")
+        .destroy(&context(&dir, "localhost"), &artifact, &log)
+        .unwrap();
+    // The destroy converges a cookbook of its own, holding the inverse.
+    assert_eq!(
+        args(&dir, "chef-client"),
+        "--local-mode --no-color --force-formatter --override-runlist recipe[meridian_web_destroy]"
+    );
+    let inverse =
+        fs::read_to_string(dir.join("work/cookbooks/meridian_web_destroy/recipes/default.rb"))
+            .unwrap();
+    assert!(inverse.contains("package 'nginx_pkg'"), "{inverse}");
+    assert!(inverse.contains("action :remove"), "{inverse}");
+    // An execute has no absent action, so it is left in place and named.
+    assert!(!inverse.contains("open_firewall"), "{inverse}");
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].action, ChangeAction::Delete);
+    assert_eq!(changes[0].summary, "removed");
+    let text = log.text().join("\n");
+    assert!(text.contains("unsupported-destroy"), "{text}");
+    assert!(text.contains("open_firewall"), "{text}");
 }
