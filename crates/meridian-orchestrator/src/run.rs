@@ -4,6 +4,39 @@
 
 use super::*;
 
+/// The teardown document that runs for `stage` in a destroy: the one stored
+/// for it in the bundle (a file the user wrote or adjusted), or the inverse
+/// Meridian computes from the source. The resources the inverse cannot
+/// express come with it, to be named in the output. `None` for a target that
+/// destroys from its tool's own state (decision 0062).
+fn teardown_for(
+    bundle: &Bundle,
+    stage: Stage<'_>,
+) -> (Option<ResourceSet>, Vec<meridian_ir::TeardownKept>) {
+    let Stage::ResourceSet(source) = stage else {
+        return (None, Vec::new());
+    };
+    if !meridian_ir::is_configuration_management(&source.spec.target) {
+        return (None, Vec::new());
+    }
+    // A file the user wrote or adjusted is what runs, over the inverse
+    // Meridian would compute.
+    if let Some(stored) = bundle.teardown(&source.metadata.name) {
+        return (Some(stored.clone()), Vec::new());
+    }
+    let Some((text, kept)) = meridian_ir::teardown_document(source) else {
+        return (None, Vec::new());
+    };
+    let Ok(documents) = meridian_ir::parse("teardown", text.as_bytes()) else {
+        return (None, Vec::new());
+    };
+    let set = documents.into_iter().find_map(|document| match document {
+        Document::ResourceSet(set) => Some(set),
+        Document::Infrastructure(_) => None,
+    });
+    (set, kept)
+}
+
 pub(crate) struct Run<'a> {
     pub(crate) bundle: &'a Bundle,
     pub(crate) registry: &'a Registry,
@@ -259,6 +292,21 @@ impl Run<'_> {
             }
         }
 
+        // A configuration management target destroys by running the
+        // document's teardown document — the file the user adjusted, or the
+        // inverse Meridian computed from the source — in place of deriving
+        // the inverse at destroy time (decision 0062). A document with none
+        // destroys from its tool's own state, as decision 0048 says.
+        let (teardown, unremovable) = if self.destroying() {
+            teardown_for(self.bundle, stage)
+        } else {
+            (None, Vec::new())
+        };
+        let compile_stage = match &teardown {
+            Some(teardown) => Stage::ResourceSet(teardown),
+            None => stage,
+        };
+
         let Compiled {
             graph,
             emitted,
@@ -266,7 +314,7 @@ impl Run<'_> {
             mut inputs,
             credential,
             meridian_run,
-        } = match self.compile(stage, &secrets.names()) {
+        } = match self.compile(compile_stage, &secrets.names()) {
             Ok(compiled) => compiled,
             Err(NotCompiled::Failed { reason, why, host }) => {
                 report.host = host;
@@ -288,6 +336,19 @@ impl Run<'_> {
             .map(|c| credential_line(c, document.endpoint()))
             .unwrap_or_default();
         report.warnings = emitted.warnings;
+        // What the inverse could not express is named, so the user knows what
+        // a destroy left in place and can add it to the teardown document.
+        for kept in &unremovable {
+            report.warnings.push(Warning {
+                target: stage.target().to_owned(),
+                resource: kept.resource.clone(),
+                msg: format!(
+                    "{}: {}",
+                    meridian_sdk::rules::UNSUPPORTED_DESTROY.name,
+                    kept.reason
+                ),
+            });
+        }
         self.artifacts.insert(id.clone(), emitted.artifact.clone());
         report.artifact = Some(emitted.artifact.clone());
 
@@ -599,7 +660,13 @@ impl Run<'_> {
         };
         match self.mode {
             Mode::Plan if self.options.destroy => {
-                match target.plan_destroy_with(&context, &emitted.artifact, &mut log, stop) {
+                // The stored document's own plan: what running it removes.
+                let planned = if teardown.is_some() {
+                    target.plan_with(&context, &emitted.artifact, &mut log, stop)
+                } else {
+                    target.plan_destroy_with(&context, &emitted.artifact, &mut log, stop)
+                };
+                match planned {
                     Ok(plan) => report.outcome = Outcome::Planned(plan),
                     Err(e) => return fail(report, reason_of(&e), self.describe(e)),
                 }
@@ -618,7 +685,17 @@ impl Run<'_> {
                 }
             },
             Mode::Destroy => {
-                match target.destroy_with(&context, &emitted.artifact, &mut log, stop) {
+                // Running the stored document removes what the source made;
+                // its own artifact is the inverse. A document with none runs
+                // the tool's own destroy, as decision 0048 says.
+                let outcome = if teardown.is_some() {
+                    target
+                        .apply_with(&context, &emitted.artifact, &mut log, stop)
+                        .map(|applied| applied.changes)
+                } else {
+                    target.destroy_with(&context, &emitted.artifact, &mut log, stop)
+                };
+                match outcome {
                     Ok(changes) => {
                         self.forget(&id);
                         report.outcome = Outcome::Destroyed { changes };
@@ -1794,4 +1871,68 @@ pub fn work_dir(state_dir: &Path, id: &StageId, target: &str) -> PathBuf {
         StageKind::ResourceSet => "resourceset",
     };
     state_dir.join(kind).join(&id.name).join(target)
+}
+
+#[cfg(test)]
+mod teardown_tests {
+    use super::*;
+
+    /// A configuration management `ResourceSet`, parsed from text so its
+    /// defaults and positions are real.
+    fn source(target: &str) -> ResourceSet {
+        let text = format!(
+            "apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web
+spec:
+  target: {target}
+  targetHost:
+    from: inline
+    host: web01.example.com
+  resources:
+    - id: nginx_pkg
+      type: package
+      params:
+        name: nginx
+"
+        );
+        meridian_ir::parse("web.yaml", text.as_bytes())
+            .expect("the source parses")
+            .into_iter()
+            .find_map(|document| document.as_resource_set().cloned())
+            .expect("a ResourceSet")
+    }
+
+    #[test]
+    fn a_configuration_management_target_destroys_with_the_computed_inverse() {
+        let set = source("ansible");
+        let (teardown, kept) = teardown_for(&Bundle::new(Vec::new()), Stage::ResourceSet(&set));
+        let teardown = teardown.expect("an inverse to run");
+        assert_eq!(teardown.metadata.name, "web_teardown");
+        assert_eq!(teardown.spec.resources.len(), 1);
+        assert_eq!(teardown.spec.resources[0].state, "absent");
+        assert!(kept.is_empty(), "{kept:?}");
+    }
+
+    #[test]
+    fn a_target_that_destroys_from_its_own_state_has_no_teardown_document() {
+        let set = source("terraform");
+        let (teardown, kept) = teardown_for(&Bundle::new(Vec::new()), Stage::ResourceSet(&set));
+        assert!(teardown.is_none());
+        assert!(kept.is_empty());
+    }
+
+    #[test]
+    fn a_stored_teardown_document_is_what_runs() {
+        let set = source("ansible");
+        // A user's adjustment: keep nothing.
+        let mut stored = source("ansible");
+        stored.spec.resources.clear();
+        let mut bundle = Bundle::new(Vec::new());
+        bundle.set_teardown("web", stored);
+        let (teardown, _) = teardown_for(&bundle, Stage::ResourceSet(&set));
+        let teardown = teardown.expect("the stored document");
+        assert!(teardown.spec.resources.is_empty());
+    }
 }

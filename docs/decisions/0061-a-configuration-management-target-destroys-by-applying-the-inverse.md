@@ -59,7 +59,7 @@ it.
   keeps Meridian from holding resource state of its own.
 - **A user-adjustable teardown document stored in the configuration.** The
   owner's fuller mechanism: the inverse is computed when the document is first
-  parsed, stored with the configuration, and may be hand-adjusted, and a
-  user-written teardown document takes precedence. That shape is deferred to a
-  following issue; this record covers the target half, which the stored document
-  would call.
+  read, stored with the configuration, and may be hand-adjusted, and a
+  user-written teardown document takes precedence. That shape is
+  [decision 0062](0062-a-configuration-management-document-stores-its-teardown-beside-it-and-destroy-runs-it.md);
+  this record covers the target half, which the stored document calls.

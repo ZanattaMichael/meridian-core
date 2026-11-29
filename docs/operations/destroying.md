@@ -37,14 +37,22 @@ Infrastructure output still finds that output, because the Infrastructure is not
 | `dsc` | the document's inverse, compiled at destroy time and run through DscPipelineRunner; `Test` mode for the preview |
 | `cloud-init`, `packer` | none: the stage is `kept` |
 
-Each configuration management target compiles the document's inverse into its own tool's
-language and applies it ([decision 0061](../decisions/0061-a-configuration-management-target-destroys-by-applying-the-inverse.md)):
-the resource types the six share become the tool's `absent` state and a `service` is stopped and
-disabled, in the reverse of the document's order. A resource with no absent state — an `exec`, or
-a native type with none — is left in place and named in the output with the rule
-`unsupported-destroy`. Each target page has its own inverse table, under **Destroy**. Cloud-init
-and Packer stay kept: their host or image goes with what made it, so destroying the image is
-destroying the configuration.
+Each configuration management target destroys by running the document's **teardown document**
+([decision 0062](../decisions/0062-a-configuration-management-document-stores-its-teardown-beside-it-and-destroy-runs-it.md)).
+Meridian writes the document's inverse beside the source, once, when the document is first read:
+`site.yaml` gets `site.teardown.yaml`, in the same DSL, with each resource in the tool's `absent`
+state and a `service` stopped and disabled, in the reverse of the document's order. `destroy` runs
+that stored document, so a hand-adjustment persists. **A file you write yourself takes
+precedence** and is never overwritten; delete it to have Meridian write a fresh inverse.
+
+The resource types the six configuration management targets share become the tool's own absent
+state. A resource with no absent state — an `exec`, or a native type with none — is left in place
+and named in the output with the rule `unsupported-destroy`; add it to the teardown document by
+hand to remove it. Where a document has no stored teardown, the target derives the inverse from
+its own compiled artifact at destroy time ([decision 0061](../decisions/0061-a-configuration-management-target-destroys-by-applying-the-inverse.md)).
+Each target page has its own inverse table, under **Destroy**. Cloud-init and Packer stay kept:
+their host or image goes with what made it, so destroying the image is destroying the
+configuration.
 
 ## What a stage can end as
 

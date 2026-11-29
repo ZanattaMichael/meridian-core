@@ -86,3 +86,4 @@ page it affects. The pull request template asks for it.
 | [A tool that saves no plan is planned again and must match](0059-a-tool-that-saves-no-plan-is-planned-again-and-must-match.md) | Runs | accepted |
 | [An `adopt: replace` removes what exists and makes it again from the document](0060-an-adopt-replace-removes-what-exists-and-makes-it-again.md) | Targets | proposed |
 | [A configuration management target destroys by applying the document's inverse](0061-a-configuration-management-target-destroys-by-applying-the-inverse.md) | Targets | proposed |
+| [A configuration management document stores its teardown beside it, and `destroy` runs it](0062-a-configuration-management-document-stores-its-teardown-beside-it-and-destroy-runs-it.md) | Targets | proposed |

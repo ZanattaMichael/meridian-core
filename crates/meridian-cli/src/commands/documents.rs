@@ -36,6 +36,76 @@ pub(crate) fn load(files: &[PathBuf], state_dir: &Path) -> Result<Bundle, Failur
     Ok(bundle)
 }
 
+/// Every path that names a configuration management source document gets a
+/// teardown document stored beside it, and that document is attached to the
+/// bundle for `destroy` to run (decision 0062).
+///
+/// The teardown document is written once, when the document is first read. A
+/// file that is already there — one the user wrote or adjusted by hand — is
+/// never overwritten, and it is what is loaded; a delete leaves Meridian to
+/// write a fresh inverse next time.
+pub(crate) fn attach_teardowns(bundle: &mut Bundle, files: &[PathBuf]) -> Result<(), Failure> {
+    for file in files {
+        if is_teardown_file(file) {
+            continue;
+        }
+        let documents = match meridian_ir::parse_file(file) {
+            Ok(documents) => documents,
+            // A document that does not read was already reported by `load`.
+            Err(_) => continue,
+        };
+        let inverses: Vec<String> = documents
+            .iter()
+            .filter_map(meridian_ir::Document::as_resource_set)
+            .filter_map(|set| meridian_ir::teardown_document(set).map(|(text, _kept)| text))
+            .collect();
+        if inverses.is_empty() {
+            continue;
+        }
+        let path = teardown_path(file);
+        if !path.exists() {
+            std::fs::write(&path, inverses.concat())
+                .map_err(|e| Failure::Message(format!("writing {}: {e}", path.display())))?;
+            outln!("wrote {}", path.display());
+        }
+        let stored = meridian_ir::parse_file(&path)
+            .map_err(|e| Failure::Message(format!("reading {}: {e}", path.display())))?;
+        for set in stored
+            .into_iter()
+            .filter_map(|d| d.as_resource_set().cloned())
+        {
+            if let Some(source) = set.metadata.labels.get(meridian_ir::TEARDOWN_LABEL) {
+                bundle.set_teardown(source.clone(), set);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether `path` is a teardown document, by the name Meridian gives one.
+fn is_teardown_file(path: &Path) -> bool {
+    path.file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| stem.ends_with(".teardown"))
+}
+
+/// The file a source document's teardown is stored in, beside it:
+/// `site.yaml` holds its teardown in `site.teardown.yaml`.
+fn teardown_path(source: &Path) -> PathBuf {
+    let stem = source
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("document");
+    let name = match source.extension().and_then(|ext| ext.to_str()) {
+        Some(ext) => format!("{stem}.teardown.{ext}"),
+        None => format!("{stem}.teardown"),
+    };
+    match source.parent() {
+        Some(dir) => dir.join(name),
+        None => PathBuf::from(name),
+    }
+}
+
 /// Prints every version stream of this build.
 pub(crate) fn version() {
     if json_output() {
@@ -323,4 +393,85 @@ pub(crate) fn backend(state: &State) -> Result<Arc<dyn Backend>, Failure> {
     ExecBackend::find(&state.backend, &plugin_dirs(&state.plugins), settings)
         .map(|found| Arc::new(found) as Arc<dyn Backend>)
         .map_err(Failure::Message)
+}
+
+#[cfg(test)]
+mod teardown_tests {
+    use super::*;
+
+    const SOURCE: &str = "apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web
+spec:
+  target: ansible
+  targetHost:
+    from: inline
+    host: web01.example.com
+  resources:
+    - id: nginx_pkg
+      type: package
+      params:
+        name: nginx
+";
+
+    /// A teardown document a user wrote and adjusted by hand.
+    const OURS: &str = "apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web_teardown
+  labels:
+    meridian.io/teardown: web
+spec:
+  target: ansible
+  targetHost:
+    from: inline
+    host: web01.example.com
+  resources:
+    - id: keep_this
+      type: package
+      params:
+        name: keep
+";
+
+    fn scratch(test: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("meridian-teardown-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn the_teardown_document_is_stored_beside_the_source() {
+        let dir = scratch("stored");
+        let source = dir.join("web.yaml");
+        std::fs::write(&source, SOURCE).unwrap();
+        let mut bundle = meridian_ir::load([&source]).unwrap();
+        assert!(attach_teardowns(&mut bundle, std::slice::from_ref(&source)).is_ok());
+        let teardown = dir.join("web.teardown.yaml");
+        let text = std::fs::read_to_string(&teardown).expect("the teardown is written");
+        assert!(text.contains("state: absent"), "{text}");
+        assert!(bundle.teardown("web").is_some());
+        // The next run leaves the file it wrote alone.
+        let before = std::fs::metadata(&teardown).unwrap().len();
+        assert!(attach_teardowns(&mut bundle, std::slice::from_ref(&source)).is_ok());
+        assert_eq!(std::fs::metadata(&teardown).unwrap().len(), before);
+    }
+
+    #[test]
+    fn a_user_written_teardown_document_takes_precedence() {
+        let dir = scratch("override");
+        let source = dir.join("web.yaml");
+        std::fs::write(&source, SOURCE).unwrap();
+        let teardown = dir.join("web.teardown.yaml");
+        std::fs::write(&teardown, OURS).unwrap();
+        let mut bundle = meridian_ir::load([&source]).unwrap();
+        assert!(attach_teardowns(&mut bundle, std::slice::from_ref(&source)).is_ok());
+        // The user's file is what runs, and it is not overwritten.
+        assert_eq!(std::fs::read_to_string(&teardown).unwrap(), OURS);
+        let stored = bundle.teardown("web").expect("the user's document");
+        assert_eq!(stored.spec.resources.len(), 1);
+        assert_eq!(stored.spec.resources[0].id, "keep_this");
+    }
 }
