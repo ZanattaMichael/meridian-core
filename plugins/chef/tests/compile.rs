@@ -429,6 +429,7 @@ fn the_schemas_offer_any_chef_resource_as_an_open_pattern() {
             "exec",
             "file",
             "group",
+            "mount",
             "package",
             "packageRepository",
             "service",
@@ -490,6 +491,20 @@ fn a_download_is_a_remote_file() {
         "source 'https://example.com/tool'",
         "checksum 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'",
         "action :create",
+    ] {
+        assert!(text.contains(line), "{line} in {text}");
+    }
+}
+
+#[test]
+fn a_mount_is_chefs_mount_enabled() {
+    let text = recipe("    - id: data\n      type: mount\n      state: unmounted\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n");
+    for line in [
+        "mount 'data' do",
+        "mount_point '/srv/data'",
+        "device '/dev/sdb1'",
+        "fstype 'ext4'",
+        "action [:umount, :enable]",
     ] {
         assert!(text.contains(line), "{line} in {text}");
     }

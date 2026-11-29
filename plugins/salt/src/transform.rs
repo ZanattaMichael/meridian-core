@@ -331,6 +331,7 @@ pub fn resource_schemas() -> Vec<ResourceSchema> {
     }));
     meridian_sdk::schema::insert_repository_schema(&mut schemas);
     meridian_sdk::schema::insert_cron_schema(&mut schemas);
+    meridian_sdk::schema::insert_mount_schema(&mut schemas, &["absent", "mounted"]);
     schemas
 }
 
@@ -340,6 +341,7 @@ const SHARED: &[&str] = &[
     "exec",
     "file",
     "group",
+    "mount",
     "package",
     "packageRepository",
     "service",
@@ -485,8 +487,52 @@ fn quiet_secrets(
     Ok(())
 }
 
-/// `name` leads, as a person would write it; the rest keep their sorted
-/// order, so the same resource always renders to the same bytes.
+/// A `mount`: `mount.mounted`, or `mount.unmounted` with `persist: true`
+/// for `absent`, which also takes its line out of /etc/fstab. Salt has no
+/// state that keeps the line while the filesystem stays unmounted.
+fn mount_state(r: &Resource) -> Result<State, CompileError> {
+    let m = meridian_sdk::schema::mount(r).map_err(|e| CompileError {
+        target: NAME.to_owned(),
+        ..e
+    })?;
+    let text = |s: &str| Value::String(s.to_owned());
+    let mut args = BTreeMap::from([
+        ("name".to_owned(), text(&m.path)),
+        ("device".to_owned(), text(&m.device)),
+        ("persist".to_owned(), Value::Bool(true)),
+    ]);
+    let function = match m.state {
+        "mounted" => {
+            args.insert("fstype".to_owned(), text(&m.fstype));
+            args.insert("opts".to_owned(), text(&m.options));
+            "mounted"
+        }
+        "absent" => "unmounted",
+        _ => {
+            return Err(refuse(
+                r,
+                &rules::UNSUPPORTED_STATE,
+                "Salt has no state that keeps a mount's /etc/fstab line while it stays \
+                 unmounted; use state mounted or absent"
+                    .to_owned(),
+            ))
+        }
+    };
+    Ok(State {
+        id: r.id.clone(),
+        module: "mount".to_owned(),
+        function: function.to_owned(),
+        args: name_first(args),
+        require: Vec::new(),
+        watch: Vec::new(),
+        onchanges: Vec::new(),
+        when: r.runtime_when.clone(),
+        native: false,
+        resource_id: r.id.clone(),
+        pos: r.pos.clone(),
+    })
+}
+
 /// A `cron` job: `cron.present` or `cron.absent`, found by its identifier.
 fn cron_state(r: &Resource) -> Result<State, CompileError> {
     let job = meridian_sdk::schema::cron_job(r).map_err(|e| CompileError {
@@ -574,6 +620,8 @@ fn repository_state(r: &Resource) -> Result<State, CompileError> {
     })
 }
 
+/// `name` leads, as a person would write it; the rest keep their sorted
+/// order, so the same resource always renders to the same bytes.
 fn name_first(mut args: BTreeMap<String, Value>) -> Vec<(String, Value)> {
     let mut ordered = Vec::with_capacity(args.len());
     if let Some(name) = args.remove("name") {
@@ -656,6 +704,9 @@ fn state_for(
     }
     if r.r#type == "cron" {
         return cron_state(r);
+    }
+    if r.r#type == "mount" {
+        return mount_state(r);
     }
     let m = mapping(&r.r#type).ok_or_else(|| unsupported_type(r))?;
     let shape = shape_for(r, state, &m)?;

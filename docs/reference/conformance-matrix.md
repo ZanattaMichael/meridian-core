@@ -121,6 +121,16 @@ where the tools themselves differ; the cells say how, and the
 | no `command` | yes | `missing-param` | `missing-param` | `missing-param` | `missing-param` | `missing-param` | `missing-param` |
 | a field with a space | yes | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` |
 
+## `mount`
+
+| Document | same | ansible | chef | cloud-init | openvox | puppet | salt |
+|---|---|---|---|---|---|---|---|
+| `path`, `device` and `fstype` | yes | ok | ok | ok | ok | ok | ok |
+| state `unmounted` | no | ok | ok | `unsupported-state` | ok | ok | `unsupported-state` |
+| state `absent` | no | ok | ok | `unsupported-state` | ok | ok | ok |
+| no `fstype` | yes | `missing-param` | `missing-param` | `missing-param` | `missing-param` | `missing-param` | `missing-param` |
+| a relative `path` | yes | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` |
+
 ## `exec`
 
 | Document | same | ansible | chef | cloud-init | openvox | puppet | salt |

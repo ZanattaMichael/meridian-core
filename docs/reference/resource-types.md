@@ -1,6 +1,6 @@
 # The configuration management resource types
 
-`ansible`, `puppet`, `openvox`, `chef`, `salt` and `cloud-init` share eight types. Puppet notes
+`ansible`, `puppet`, `openvox`, `chef`, `salt` and `cloud-init` share nine types. Puppet notes
 hold for `openvox`. Anything outside the tables is refused. For more, use the
 tool's own type ([native types](dsl/configuration-management.md#native-types-beside-the-six)).
 
@@ -185,6 +185,34 @@ cron type is `native/cron`.
     command: /usr/sbin/logrotate /etc/logrotate.conf
     minute: 0
     hour: 2
+```
+
+## `mount`
+
+| | |
+|---|---|
+| Params | `path` (the mount point, absolute), `device`, `fstype` (required); `options` (default `defaults`). Each is one /etc/fstab field, no spaces |
+| States | `mounted` (default: in /etc/fstab and mounted), `unmounted` (in /etc/fstab, not mounted), `absent` (unmounted and out of /etc/fstab). Salt: no `unmounted`. cloud-init: `mounted` only |
+| Can be notified | no |
+
+| Target | Compiles to |
+|---|---|
+| ansible | `ansible.posix.mount` (`src`, `opts`); needs the `ansible.posix` collection |
+| puppet, openvox | `mount` (`name`, `device`, `fstype`, `options`) |
+| chef | `mount` (`mount_point`); actions `[:mount, :enable]`, `[:umount, :enable]`, `[:umount, :disable]` |
+| salt | `mount.mounted` with `persist: true`; `absent` is `mount.unmounted` with `persist: true` |
+| cloud-init | a `runcmd` line: `mkdir -p`, the /etc/fstab line appended, `mount` |
+
+The tool's own mount type is `native/mount`.
+
+```yaml
+- id: data
+  type: mount
+  params:
+    path: /srv/data
+    device: UUID=3e6be9de-8139-4a1b-9106-a43f08d823a6
+    fstype: ext4
+    options: defaults,noatime
 ```
 
 ## `exec`

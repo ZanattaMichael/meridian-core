@@ -62,7 +62,7 @@ fn an_unknown_type_names_the_types_that_work_and_the_line() {
     assert_eq!(
         err.msg,
         "unsupported resource type \"firewall_rule\" on this target: it is not one of the \
-         shared types (cron, exec, file, group, package, packageRepository, service, user), and an Ansible module is \
+         shared types (cron, exec, file, group, mount, package, packageRepository, service, user), and an Ansible module is \
          written by its full name, such as ansible.builtin.lineinfile"
     );
     assert_eq!((err.pos.file.as_str(), err.pos.line), ("site.yaml", 11));
@@ -172,6 +172,7 @@ fn the_schemas_offer_any_module_as_an_open_pattern() {
             "exec",
             "file",
             "group",
+            "mount",
             "package",
             "packageRepository",
             "service",
@@ -602,4 +603,20 @@ fn a_download_is_get_url() {
         assert!(playbook.contains(line), "{line} in {playbook}");
     }
     assert!(!playbook.contains("state:"), "{playbook}");
+}
+
+#[test]
+fn a_mount_is_ansible_posix_mount() {
+    let emitted = compile("    - id: data\n      type: mount\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n").unwrap();
+    let playbook = &emitted.artifact.files["playbook.yml"];
+    for line in [
+        "ansible.posix.mount:",
+        "path: /srv/data",
+        "src: /dev/sdb1",
+        "fstype: ext4",
+        "opts: defaults",
+        "state: mounted",
+    ] {
+        assert!(playbook.contains(line), "{line} in {playbook}");
+    }
 }

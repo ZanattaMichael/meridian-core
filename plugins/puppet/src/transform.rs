@@ -205,6 +205,7 @@ pub fn resource_schemas() -> Vec<ResourceSchema> {
     }));
     meridian_sdk::schema::insert_repository_schema(&mut schemas);
     meridian_sdk::schema::insert_cron_schema(&mut schemas);
+    meridian_sdk::schema::insert_mount_schema(&mut schemas, meridian_sdk::schema::MOUNT_STATES);
     schemas
 }
 
@@ -214,6 +215,7 @@ const SHARED: &[&str] = &[
     "exec",
     "file",
     "group",
+    "mount",
     "package",
     "packageRepository",
     "service",
@@ -353,6 +355,9 @@ fn declaration_for(
     }
     if native.is_none() && r.r#type == "cron" {
         return cron_declaration(r);
+    }
+    if native.is_none() && r.r#type == "mount" {
+        return mount_declaration(r);
     }
     let m = match native {
         Some(_) => None,
@@ -525,6 +530,42 @@ fn cron_declaration(r: &Resource) -> Result<Declaration, CompileError> {
     ]);
     Ok(Declaration {
         r#type: "cron".to_owned(),
+        title: r.id.clone(),
+        attrs,
+        require: Vec::new(),
+        notify: Vec::new(),
+        native: false,
+        resource_id: r.id.clone(),
+        pos: r.pos.clone(),
+    })
+}
+
+/// A `mount`: Puppet's `mount` type (puppetlabs-mount_core on Puppet 6 and
+/// later, bundled with the agent).
+fn mount_declaration(r: &Resource) -> Result<Declaration, CompileError> {
+    let m = meridian_sdk::schema::mount(r).map_err(|e| CompileError {
+        target: NAME.to_owned(),
+        ..e
+    })?;
+    if !r.runtime_when.is_empty() {
+        return Err(refuse(
+            r,
+            &rules::UNSUPPORTED_RUNTIME_CONDITION,
+            "a Puppet catalog is compiled before it reaches the node, so runtimeWhen has no \
+             apply-time conditional to compile into"
+                .to_owned(),
+        ));
+    }
+    let text = |s: &str| Attr::Value(Value::String(s.to_owned()));
+    let attrs = BTreeMap::from([
+        ("ensure".to_owned(), Attr::Bare(m.state)),
+        ("name".to_owned(), text(&m.path)),
+        ("device".to_owned(), text(&m.device)),
+        ("fstype".to_owned(), text(&m.fstype)),
+        ("options".to_owned(), text(&m.options)),
+    ]);
+    Ok(Declaration {
+        r#type: "mount".to_owned(),
         title: r.id.clone(),
         attrs,
         require: Vec::new(),

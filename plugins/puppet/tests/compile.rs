@@ -507,6 +507,7 @@ fn the_schemas_offer_any_puppet_type_as_an_open_pattern() {
             "exec",
             "file",
             "group",
+            "mount",
             "package",
             "packageRepository",
             "service",
@@ -564,6 +565,22 @@ fn a_download_is_a_file_with_a_source() {
         "checksum_value => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'",
     ] {
         let squeezed = site.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(squeezed.contains(line), "{line} in {site}");
+    }
+}
+
+#[test]
+fn a_mount_is_puppets_mount() {
+    let site = manifest("    - id: data\n      type: mount\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n");
+    let squeezed = site.split_whitespace().collect::<Vec<_>>().join(" ");
+    for line in [
+        "mount { 'data':",
+        "ensure => mounted,",
+        "name => '/srv/data'",
+        "device => '/dev/sdb1'",
+        "fstype => 'ext4'",
+        "options => 'defaults'",
+    ] {
         assert!(squeezed.contains(line), "{line} in {site}");
     }
 }

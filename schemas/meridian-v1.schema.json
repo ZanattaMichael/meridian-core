@@ -1961,6 +1961,7 @@
                     "exec",
                     "file",
                     "group",
+                    "mount",
                     "package",
                     "packageRepository",
                     "service",
@@ -2268,6 +2269,75 @@
                 "enum": [
                   "absent",
                   "present"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "mount"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A filesystem mount: its line in /etc/fstab, and whether it is mounted.",
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "properties": {
+                  "device": {
+                    "description": "What is mounted: a device such as /dev/sdb1, UUID=..., or server:/export.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "fstype": {
+                    "description": "The filesystem type, such as ext4, xfs or nfs.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "options": {
+                    "description": "Mount options, comma-separated. Default `defaults`.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "path": {
+                    "description": "The mount point.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "device",
+                  "fstype",
+                  "path"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "absent",
+                  "mounted",
+                  "unmounted"
                 ]
               }
             }
@@ -3955,6 +4025,7 @@
                     "exec",
                     "file",
                     "group",
+                    "mount",
                     "package",
                     "packageRepository",
                     "service",
@@ -4263,6 +4334,75 @@
           "if": {
             "properties": {
               "type": {
+                "const": "mount"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A filesystem mount: its line in /etc/fstab, and whether it is mounted.",
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "properties": {
+                  "device": {
+                    "description": "What is mounted: a device such as /dev/sdb1, UUID=..., or server:/export.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "fstype": {
+                    "description": "The filesystem type, such as ext4, xfs or nfs.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "options": {
+                    "description": "Mount options, comma-separated. Default `defaults`.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "path": {
+                    "description": "The mount point.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "device",
+                  "fstype",
+                  "path"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "absent",
+                  "mounted",
+                  "unmounted"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "package"
               }
             },
@@ -4532,6 +4672,7 @@
                     "exec",
                     "file",
                     "group",
+                    "mount",
                     "package",
                     "packageRepository",
                     "service",
@@ -4820,6 +4961,73 @@
               "state": {
                 "enum": [
                   "present"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "mount"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A filesystem mount: its line in /etc/fstab, and whether it is mounted.",
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "properties": {
+                  "device": {
+                    "description": "What is mounted: a device such as /dev/sdb1, UUID=..., or server:/export.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "fstype": {
+                    "description": "The filesystem type, such as ext4, xfs or nfs.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "options": {
+                    "description": "Mount options, comma-separated. Default `defaults`.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "path": {
+                    "description": "The mount point.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "device",
+                  "fstype",
+                  "path"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "mounted"
                 ]
               }
             }
@@ -6655,6 +6863,7 @@
                     "exec",
                     "file",
                     "group",
+                    "mount",
                     "package",
                     "packageRepository",
                     "service",
@@ -6957,6 +7166,75 @@
                 "enum": [
                   "absent",
                   "present"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "mount"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A filesystem mount: its line in /etc/fstab, and whether it is mounted.",
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "properties": {
+                  "device": {
+                    "description": "What is mounted: a device such as /dev/sdb1, UUID=..., or server:/export.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "fstype": {
+                    "description": "The filesystem type, such as ext4, xfs or nfs.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "options": {
+                    "description": "Mount options, comma-separated. Default `defaults`.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "path": {
+                    "description": "The mount point.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "device",
+                  "fstype",
+                  "path"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "absent",
+                  "mounted",
+                  "unmounted"
                 ]
               }
             }
@@ -8007,6 +8285,7 @@
                     "exec",
                     "file",
                     "group",
+                    "mount",
                     "package",
                     "packageRepository",
                     "service",
@@ -8318,6 +8597,75 @@
           "if": {
             "properties": {
               "type": {
+                "const": "mount"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A filesystem mount: its line in /etc/fstab, and whether it is mounted.",
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "properties": {
+                  "device": {
+                    "description": "What is mounted: a device such as /dev/sdb1, UUID=..., or server:/export.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "fstype": {
+                    "description": "The filesystem type, such as ext4, xfs or nfs.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "options": {
+                    "description": "Mount options, comma-separated. Default `defaults`.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "path": {
+                    "description": "The mount point.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "device",
+                  "fstype",
+                  "path"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "absent",
+                  "mounted",
+                  "unmounted"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "package"
               }
             },
@@ -8587,6 +8935,7 @@
                     "exec",
                     "file",
                     "group",
+                    "mount",
                     "package",
                     "packageRepository",
                     "service",
@@ -8894,6 +9243,74 @@
                 "enum": [
                   "absent",
                   "present"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "mount"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A filesystem mount: its line in /etc/fstab, and whether it is mounted.",
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "properties": {
+                  "device": {
+                    "description": "What is mounted: a device such as /dev/sdb1, UUID=..., or server:/export.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "fstype": {
+                    "description": "The filesystem type, such as ext4, xfs or nfs.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "options": {
+                    "description": "Mount options, comma-separated. Default `defaults`.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "path": {
+                    "description": "The mount point.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "device",
+                  "fstype",
+                  "path"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "absent",
+                  "mounted"
                 ]
               }
             }

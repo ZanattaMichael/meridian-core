@@ -132,6 +132,7 @@ const SHARED: &[&str] = &[
     "exec",
     "file",
     "group",
+    "mount",
     "package",
     "packageRepository",
     "service",
@@ -168,6 +169,7 @@ pub fn resource_schemas() -> Vec<ResourceSchema> {
     }));
     meridian_sdk::schema::insert_repository_schema(&mut schemas);
     meridian_sdk::schema::insert_cron_schema(&mut schemas);
+    meridian_sdk::schema::insert_mount_schema(&mut schemas, meridian_sdk::schema::MOUNT_STATES);
     schemas
 }
 
@@ -323,6 +325,37 @@ fn cron_block(r: &Resource) -> Result<Block, CompileError> {
     })
 }
 
+/// A `mount`: Chef's `mount`, with `:enable` or `:disable` for its line in
+/// /etc/fstab.
+fn mount_block(r: &Resource) -> Result<Block, CompileError> {
+    let m = meridian_sdk::schema::mount(r).map_err(|e| CompileError {
+        target: NAME.to_owned(),
+        ..e
+    })?;
+    let text = |s: &str| Value::String(s.to_owned());
+    let properties = BTreeMap::from([
+        ("mount_point".to_owned(), text(&m.path)),
+        ("device".to_owned(), text(&m.device)),
+        ("fstype".to_owned(), text(&m.fstype)),
+        ("options".to_owned(), text(&m.options)),
+    ]);
+    let actions = match m.state {
+        "mounted" => ["mount", "enable"],
+        "unmounted" => ["umount", "enable"],
+        _ => ["umount", "disable"],
+    };
+    Ok(Block {
+        resource: "mount".to_owned(),
+        name: r.id.clone(),
+        properties,
+        actions: actions.iter().map(|a| (*a).to_owned()).collect(),
+        only_if: r.runtime_when.clone(),
+        notifies: Vec::new(),
+        resource_id: r.id.clone(),
+        pos: r.pos.clone(),
+    })
+}
+
 /// A `packageRepository`: `apt_repository` or `yum_repository`.
 fn repository_block(r: &Resource) -> Result<Block, CompileError> {
     use meridian_sdk::schema::RepositoryFormat;
@@ -417,6 +450,9 @@ fn blocks_for(r: &Resource) -> Result<Vec<Block>, CompileError> {
     }
     if r.r#type == "cron" {
         return Ok(vec![cron_block(r)?]);
+    }
+    if r.r#type == "mount" {
+        return Ok(vec![mount_block(r)?]);
     }
     let m = mapping(&r.r#type).ok_or_else(|| unsupported_type(r))?;
 
