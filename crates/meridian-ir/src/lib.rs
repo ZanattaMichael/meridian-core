@@ -15,6 +15,7 @@ mod parse;
 mod resolve;
 mod retarget;
 pub mod schema;
+mod teardown;
 mod types;
 mod validate;
 
@@ -29,6 +30,10 @@ pub use resolve::{
     Resolution, Secrets, RESERVED_DATA_KEY,
 };
 pub use retarget::{retarget, Moved, Retarget, Retargeted};
+pub use teardown::{
+    document as teardown_document, is_configuration_management, Kept as TeardownKept,
+    LABEL as TEARDOWN_LABEL, TARGETS as TEARDOWN_TARGETS,
+};
 pub use types::{
     Credential, Dependency, Document, Endpoint, IfMissing, Import, Infrastructure,
     InfrastructureSpec, Kind, Metadata, Notification, Output, Resource, ResourceSet,
