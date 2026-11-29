@@ -716,9 +716,6 @@ fn state_for(
     }
     match r.r#type.as_str() {
         "exec" => exec_details(r, &mut args)?,
-        // With no content to write, only the file's existence and attributes
-        // are managed. Saying so keeps Salt from ever touching what an
-        // existing file holds.
         // A download: Salt takes the digest as `sha256=<hex>`.
         "file" if args.contains_key("source") => {
             if let Some(Value::String(sum)) = r.params.get("checksum") {
@@ -730,6 +727,9 @@ fn state_for(
                 }
             }
         }
+        // With no content to write, only the file's existence and attributes
+        // are managed. Saying so keeps Salt from ever touching what an
+        // existing file holds.
         "file" if shape.function == "managed" && !args.contains_key("contents") => {
             args.insert("replace".to_owned(), Value::Bool(false));
         }
