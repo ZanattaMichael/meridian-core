@@ -101,6 +101,11 @@ pub(crate) enum Command {
         /// cannot be checked against the plan
         #[arg(long, requires = "plan")]
         accept_unknown: bool,
+        /// Take over what a document adopts by replacing it, without asking.
+        /// `adopt: replace` removes an existing container and makes it again;
+        /// needed when standard input is not a terminal, or with --output json
+        #[arg(short = 'y', long)]
+        yes: bool,
     },
     /// Check whether what was applied is still what is there, changing
     /// nothing; exits 2 when something has drifted

@@ -108,6 +108,11 @@ const PROJECT_LABEL: &str = "com.docker.compose.project";
 /// created from, its state, its name, and whether `compose run` made it.
 const CONTAINER_FORMAT: &str = "{{.Label \"com.docker.compose.service\"}}|{{.Label \"com.docker.compose.config-hash\"}}|{{.State}}|{{.Names}}|{{.Label \"com.docker.compose.oneoff\"}}";
 
+/// One line per container Docker has of the names asked for: the container's
+/// name and the Compose project that owns it, so one Compose did not make is
+/// told from its own.
+const ADOPTED_FORMAT: &str = "{{.Names}}|{{.Label \"com.docker.compose.project\"}}";
+
 impl Project {
     fn read(text: &str) -> Result<Project, RunError> {
         let bad = || RunError::new(format!("{PROJECT_PATH} is not one this plugin compiled"));
@@ -273,14 +278,14 @@ impl DockerRunner {
         project: &Project,
         secrets: Option<&SecretFile>,
         log: &dyn Log,
-    ) -> Result<(Desired, Plan), RunError> {
+    ) -> Result<(Desired, Actual, Plan), RunError> {
         log.out(&format!(
             "project {}: comparing the file with what Docker is running",
             project.name
         ));
         let (desired, actual) = self.inventory(context, project, secrets, log)?;
         let plan = diff(&desired, &actual);
-        Ok((desired, plan))
+        Ok((desired, actual, plan))
     }
 
     /// What the compiled file declares, and what Docker has for the project.
@@ -311,7 +316,7 @@ impl DockerRunner {
         desired.adopt = project.adopt.clone();
 
         let lines = |text: String| text.lines().map(|l| l.trim().to_owned()).collect();
-        let actual = Actual {
+        let mut actual = Actual {
             containers: read_containers(&self.listing(
                 context,
                 project,
@@ -320,8 +325,70 @@ impl DockerRunner {
             )?),
             networks: lines(self.listing(context, project, &["network", "ls"], "{{.Name}}")?),
             volumes: lines(self.listing(context, project, &["volume", "ls"], "{{.Name}}")?),
+            adopted: Vec::new(),
         };
+        actual.adopted = self.taken_over(context, project, &desired, log)?;
         Ok((desired, actual))
+    }
+
+    /// The containers a document takes over by replacing: for each service
+    /// declared `adopt: replace`, a container named after it that Compose
+    /// does not manage. Docker's own listing is asked and not Compose's,
+    /// because Compose lists nothing it did not make — the whole point of the
+    /// feature is a container it did not make.
+    fn taken_over(
+        &self,
+        context: &RunContext,
+        project: &Project,
+        desired: &Desired,
+        log: &dyn Log,
+    ) -> Result<Vec<(String, String)>, RunError> {
+        let wanted: Vec<(&str, &str)> = desired
+            .services
+            .iter()
+            .filter(|s| desired.adopt.iter().any(|a| a == &s.name))
+            .map(|s| {
+                (
+                    s.name.as_str(),
+                    if s.container.is_empty() {
+                        s.name.as_str()
+                    } else {
+                        s.container.as_str()
+                    },
+                )
+            })
+            .collect();
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut tool = self.docker(context, project).args(["ps", "--all"]);
+        for (_, name) in &wanted {
+            tool = tool.args(["--filter", &format!("name=^/{name}$")]);
+        }
+        let listing = tool
+            .args(["--format", ADOPTED_FORMAT])
+            .capture_stdout()
+            .run_ok(
+                "docker could not list the containers this document adopts by replacing",
+                log,
+            )?
+            .stdout;
+        let mut taken = Vec::new();
+        for line in listing.lines() {
+            let mut fields = line.trim().split('|');
+            let name = fields.next().unwrap_or("").trim();
+            let owner = fields.next().unwrap_or("").trim();
+            // Compose's own container is already the project's: a later plan
+            // sees it and adopts nothing, which is the point of "adopt then
+            // does nothing".
+            if name.is_empty() || owner == project.name {
+                continue;
+            }
+            if let Some((service, _)) = wanted.iter().find(|(_, wanted)| *wanted == name) {
+                taken.push(((*service).to_owned(), name.to_owned()));
+            }
+        }
+        Ok(taken)
     }
 
     fn prepare(&self, context: &RunContext, artifact: &Artifact) -> Result<Project, RunError> {
@@ -469,6 +536,10 @@ pub(crate) struct Service {
     pub builds: bool,
     /// How many containers the service should have.
     pub scale: u64,
+    /// The `container_name` the service declares, empty when it declares
+    /// none. A container made outside Compose is taken over by its name:
+    /// this when the document gives one, the service's own name otherwise.
+    pub container: String,
 }
 
 /// What the compiled file asks for.
@@ -499,6 +570,11 @@ pub(crate) struct Actual {
     pub containers: Vec<Container>,
     pub networks: BTreeSet<String>,
     pub volumes: BTreeSet<String>,
+    /// The containers a document adopts by replacing: a container of the
+    /// service's name that Compose does not manage, so `up` would leave it
+    /// and make another instead. Each is the service id and the name Docker
+    /// knows the container by.
+    pub adopted: Vec<(String, String)>,
 }
 
 /// Reads `docker compose config --format json` and `config --hash '*'`.
@@ -531,6 +607,10 @@ pub(crate) fn read_desired(config: &str, hashes: &str) -> Result<Desired, String
                 .to_owned(),
             builds: field("build").is_some_and(|b| *b != Value::Null),
             scale: field("scale").or(replicas).and_then(whole).unwrap_or(1),
+            container: field("container_name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
         });
     }
     let named = |key: &str| -> Vec<(String, String)> {
@@ -606,11 +686,14 @@ pub(crate) fn diff(desired: &Desired, actual: &Actual) -> Plan {
             format!("image {}", service.image)
         };
         let stopped = containers.iter().find(|c| c.state != "running");
-        if existing > 0 && desired.adopt.iter().any(|a| a == &service.name) {
+        // A container of the service's name that Compose does not manage is
+        // taken over by removing it and making it again. Once Compose has
+        // made the container, a later plan no longer reports an adoption.
+        if let Some((_, container)) = actual.adopted.iter().find(|(s, _)| s == &service.name) {
             changes.push(change(
                 &service.name,
                 ChangeAction::Adopt,
-                format!("its existing container is replaced, taking it over ({from})"),
+                format!("its existing container {container} is replaced, taking it over ({from})"),
             ));
             continue;
         }
@@ -902,7 +985,7 @@ impl Runner for DockerRunner {
     ) -> Result<Plan, RunError> {
         let project = self.prepare(context, artifact)?;
         let secrets = secrets_file(context)?;
-        let (_, plan) = self.survey(context, &project, secrets.as_ref(), log)?;
+        let (_, _, plan) = self.survey(context, &project, secrets.as_ref(), log)?;
         drop(secrets);
         for change in &plan.changes {
             log.out(&change.to_string());
@@ -918,25 +1001,18 @@ impl Runner for DockerRunner {
     ) -> Result<Applied, RunError> {
         let project = self.prepare(context, artifact)?;
         let secrets = secrets_file(context)?;
-        let (desired, plan) = self.survey(context, &project, secrets.as_ref(), log)?;
-        // `adopt: replace`: the existing container of each adopted service is
-        // stopped and removed first, so `up` makes it again from the document
-        // rather than Compose deciding it matches and leaving it.
-        let to_replace: Vec<String> = plan
-            .changes
-            .iter()
-            .filter(|c| c.action == ChangeAction::Adopt)
-            .map(|c| c.resource.clone())
-            .collect();
-        if !to_replace.is_empty() {
-            let mut rm = self
-                .compose(context, &project, secrets.as_ref())
-                .args(["rm", "--stop", "--force"]);
-            for name in &to_replace {
+        let (desired, actual, plan) = self.survey(context, &project, secrets.as_ref(), log)?;
+        // `adopt: replace`: a container of the service's name that Compose
+        // does not manage is removed with Docker itself — Compose would leave
+        // it and make another — so `up` makes the service again from the
+        // document.
+        if !actual.adopted.is_empty() {
+            let mut rm = self.docker(context, &project).args(["rm", "--force"]);
+            for (_, name) in &actual.adopted {
                 rm = rm.arg(name);
             }
             rm.run_ok(
-                "docker compose could not remove the containers this document adopts by replacing",
+                "docker could not remove the containers this document adopts by replacing",
                 log,
             )?;
         }
@@ -1128,6 +1204,7 @@ mod tests {
             image: format!("{name}:1"),
             builds: false,
             scale: 1,
+            container: String::new(),
         }
     }
 
@@ -1169,6 +1246,7 @@ mod tests {
                     image: String::new(),
                     builds: true,
                     scale: 2,
+                    container: String::new(),
                 },
                 service("db", "ccc").with_image("postgres:17"),
                 Service {
@@ -1244,8 +1322,35 @@ mod tests {
             ],
             networks: ["shop_default".to_owned()].into(),
             volumes: ["shop_data".to_owned()].into(),
+            adopted: Vec::new(),
         };
         assert!(diff(&desired, &actual).in_sync());
+    }
+
+    #[test]
+    fn an_adopted_service_is_reported_only_for_a_container_compose_did_not_make() {
+        let desired = Desired {
+            services: vec![service("web", "aaa")],
+            adopt: vec!["web".into()],
+            ..Desired::default()
+        };
+        // Compose's own container is already the project's, so a later apply
+        // of an `adopt: replace` document adopts nothing.
+        let managed = Actual {
+            containers: vec![container("web", "aaa", "running")],
+            ..Actual::default()
+        };
+        assert!(diff(&desired, &managed).in_sync());
+        // A container of the service's name that Compose did not make is
+        // taken over by replacing it.
+        let external = Actual {
+            adopted: vec![("web".into(), "web".into())],
+            ..Actual::default()
+        };
+        assert_eq!(
+            shown(&diff(&desired, &external)),
+            ["adopt web: its existing container web is replaced, taking it over (image web:1)"]
+        );
     }
 
     #[test]

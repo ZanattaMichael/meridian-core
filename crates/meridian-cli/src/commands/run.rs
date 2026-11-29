@@ -295,6 +295,9 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
     if mode == Mode::Destroy && !how.confirmed {
         confirm_destroy(&bundle, &selector, &options.data, &files)?;
     }
+    if mode == Mode::Apply && !how.confirmed {
+        confirm_adopt(&bundle, &selector, &options.data, &files)?;
+    }
     let registry = registry(&workflow.state.plugins)?;
     let mut printer = Printer {
         mode,
@@ -564,6 +567,51 @@ fn confirm_destroy(
         .map_err(|e| Failure::Message(format!("reading the answer: {e}")))?;
     if answer.trim() != "yes" {
         return Err(Failure::Message("nothing was destroyed".to_owned()));
+    }
+    Ok(())
+}
+
+/// Asks the person at the terminal before an apply takes over what exists by
+/// replacing it: a resource declared `adopt: replace`. The removal is
+/// destructive, so, as `destroy` does, an apply asks first. Without a terminal
+/// to ask, `--yes` is the only answer.
+fn confirm_adopt(
+    bundle: &meridian_ir::Bundle,
+    selector: &Selector,
+    data: &meridian_sdk::Data,
+    files: &[PathBuf],
+) -> Result<(), Failure> {
+    let replacing = replacing_resources(bundle, selector, data);
+    if replacing.is_empty() {
+        return Ok(());
+    }
+    use std::io::{BufRead, IsTerminal, Write};
+    let again = || {
+        let files: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
+        files.join(" ")
+    };
+    let which = replacing.join(", ");
+    if json_output() || !std::io::stdin().is_terminal() {
+        return Err(Failure::Message(format!(
+            "this apply takes over {which} by removing and making each again, and there is no \
+             terminal to ask; `meridian plan {0}` shows what would be replaced, and `meridian \
+             apply --yes {0}` confirms it",
+            again()
+        )));
+    }
+    eprint!(
+        "This apply takes over what exists by replacing it: {which}. `meridian plan {}` shows \
+         what would be replaced.\nType yes to apply: ",
+        again()
+    );
+    let _ = std::io::stderr().flush();
+    let mut answer = String::new();
+    std::io::stdin()
+        .lock()
+        .read_line(&mut answer)
+        .map_err(|e| Failure::Message(format!("reading the answer: {e}")))?;
+    if answer.trim() != "yes" {
+        return Err(Failure::Message("nothing was applied".to_owned()));
     }
     Ok(())
 }

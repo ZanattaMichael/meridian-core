@@ -46,11 +46,11 @@ use std::time::Duration;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use meridian_ir::Bundle;
 use meridian_orchestrator::{
-    describe_duration, file_hash, lock, record, run_selected, selected, Analysis, Analyzer, Asked,
-    Backend, Baseline, Decisions, Drift, Event, ExecBackend, FailOn, Keeper, LocalBackend,
-    LockInfo, Mode, Observer, OnFailure, Options, Outcome, PlanFile, Policy, Reason, Refusal,
-    Resume, RollbackOutcome, RollbackReport, RunRecord, RunReport, RunState, Selector, StageId,
-    StageReport, Stop, MASK,
+    describe_duration, file_hash, lock, record, replacing_resources, run_selected, selected,
+    Analysis, Analyzer, Asked, Backend, Baseline, Decisions, Drift, Event, ExecBackend, FailOn,
+    Keeper, LocalBackend, LockInfo, Mode, Observer, OnFailure, Options, Outcome, PlanFile, Policy,
+    Reason, Refusal, Resume, RollbackOutcome, RollbackReport, RunRecord, RunReport, RunState,
+    Selector, StageId, StageReport, Stop, MASK,
 };
 use meridian_plugin_host::{
     signature::signature_path, Policy as SignaturePolicy, PublicKey, Registry, SecretKey,
@@ -196,6 +196,7 @@ fn run() -> ExitCode {
             on_failure,
             plan,
             accept_unknown,
+            yes,
         } => orchestrate(
             &workflow,
             Mode::Apply,
@@ -204,6 +205,7 @@ fn run() -> ExitCode {
                 rollback_on_failure: on_failure == FailureAction::Rollback,
                 from_plan: plan.as_deref(),
                 accept_unknown,
+                confirmed: yes,
                 ..How::default()
             },
         ),

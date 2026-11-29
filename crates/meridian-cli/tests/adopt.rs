@@ -31,6 +31,25 @@ spec:
         content: "hello\n"
 "#;
 
+/// A document that takes over by replacing: `adopt: replace` on a target that
+/// replaces (`FAKE_ADOPT=replace`).
+const SITE_REPLACE: &str = r#"apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web
+spec:
+  target: fake
+  targetHost:
+    from: inline
+    host: web01.example.com
+  resources:
+    - id: motd
+      type: file
+      adopt: replace
+      params:
+        content: "welcome\n"
+"#;
+
 fn scratch(test: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("adopt")
@@ -38,6 +57,17 @@ fn scratch(test: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("site.yaml"), SITE).unwrap();
+    dir
+}
+
+/// The same, with a document that takes over by replacing.
+fn scratch_replacing(test: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("adopt")
+        .join(test);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("site.yaml"), SITE_REPLACE).unwrap();
     dir
 }
 
@@ -164,4 +194,20 @@ fn adopting_a_resource_and_asking_for_it_to_be_absent_is_refused() {
         "{}",
         text(&output)
     );
+}
+
+#[test]
+fn an_apply_that_takes_over_by_replacing_asks_first() {
+    let dir = scratch_replacing("replacing");
+    // A plan changes nothing, so it never asks.
+    ok(&meridian(&dir, "replace", &["plan", "site.yaml"]));
+    // Without a terminal (this run's standard input is not one) and without
+    // --yes, the apply is refused before anything runs.
+    let refused = meridian(&dir, "replace", &["apply", "site.yaml"]);
+    assert!(!refused.status.success(), "{}", text(&refused));
+    let said = text(&refused);
+    assert!(said.contains("takes over"), "{said}");
+    assert!(said.contains("apply --yes"), "{said}");
+    // --yes confirms it, and the apply runs.
+    ok(&meridian(&dir, "replace", &["apply", "site.yaml", "--yes"]));
 }

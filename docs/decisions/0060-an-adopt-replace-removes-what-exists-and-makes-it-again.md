@@ -46,11 +46,14 @@ pretend it manages one the tool then leaves alone.
   when the configuration hash changes, so an unchanged file would leave the
   existing container alone and silently adopt nothing.
 
-## Still open
+## The confirmation
 
-The owner settled (2026-11-25) that the first `adopt: replace` should require an
-explicit confirmation, as `destroy` does. That confirmation is a run-level
-feature, not a target one, and is not in this first part: today `meridian plan`
-shows the `adopt` line and the Docker target page says the container is removed.
-It is to be built with the CloudFormation, Helm and Podman parts of issue 269, so
-that it covers every `replace` target at once.
+The owner settled (2026-11-25) that an apply which takes over by replacing must
+confirm first, as `destroy` does. It is a run-level feature, so it is the same
+for every `replace` target: before an apply runs, the run looks for a resource
+declared `adopt: replace` and, if it finds one, asks before anything runs. At a
+terminal `meridian apply` prompts and needs `yes`; where standard
+input is not a terminal, or with `--output json`, it is refused and
+`meridian apply --yes` is the only answer. `meridian plan` changes nothing, so
+it never asks. It is in this first part, so the Podman, CloudFormation and Helm
+parts of issue 269 reuse it.

@@ -108,6 +108,7 @@ impl Emitter for Fake {
             adopt: match std::env::var("FAKE_ADOPT").as_deref() {
                 Ok("none") => Adoption::None,
                 Ok("converge") => Adoption::Converge,
+                Ok("replace") => Adoption::Replace,
                 _ => Adoption::Import,
             },
         }

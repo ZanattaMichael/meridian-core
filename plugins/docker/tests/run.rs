@@ -58,6 +58,10 @@ fn calls(dir: &Path) -> Vec<String> {
                 " --format {{.Label \"com.docker.compose.service\"}}|{{.Label \"com.docker.compose.config-hash\"}}|{{.State}}|{{.Names}}|{{.Label \"com.docker.compose.oneoff\"}}",
                 " --format <containers>",
             )
+            .replace(
+                " --format {{.Names}}|{{.Label \"com.docker.compose.project\"}}",
+                " --format <adopted>",
+            )
         })
         .collect()
 }
@@ -625,23 +629,35 @@ fn compiled_adopting(service: &str) -> Artifact {
     artifact(&[("compose.yaml", "name: shop\n"), ("project.json", &project)])
 }
 
+/// A container named `app` that the Compose project does not own: one made
+/// outside Compose, which `up` would leave alone.
+const ADOPTED: &str = r#"*"filter name="*) echo 'app|other' ;;"#;
+
+/// No container of the adopted service's name exists on the daemon.
+const ADOPTED_NONE: &str = r#"*"filter name="*) echo '' ;;"#;
+
 #[test]
-fn an_adopted_service_is_removed_before_the_project_comes_up() {
+fn an_adopted_service_takes_over_a_container_made_outside_compose() {
     let dir = scratch(TMP, "adopt");
     let log = KeptLog::default();
-    let applied = runner(&dir, &format!("{CONFIG}\n{RUNNING}\n{UP}\n{READS}"))
-        .apply(&context(&dir), &compiled_adopting("app"), &log)
-        .unwrap();
-    // The plan reports the adoption, not a plain recreate.
+    let applied = runner(
+        &dir,
+        &format!("{CONFIG}\n{ADOPTED}\n{RUNNING}\n{UP}\n{READS}"),
+    )
+    .apply(&context(&dir), &compiled_adopting("app"), &log)
+    .unwrap();
+    // The plan reports the adoption, and names the container taken over.
     assert_eq!(
         shown(&applied.changes),
-        ["adopt app: its existing container is replaced, taking it over (image app:1)"]
+        ["adopt app: its existing container app is replaced, taking it over (image app:1)"]
     );
     let all = calls(&dir);
     assert_eq!(all[..SURVEY.len()], SURVEY);
+    // The container Compose did not make is removed with Docker itself, not
+    // with `docker compose rm`, which would not find it.
     let rm = all
         .iter()
-        .position(|c| c == "compose rm --stop --force app")
+        .position(|c| c == "rm --force app")
         .unwrap_or_else(|| panic!("no removal of the adopted container: {all:#?}"));
     let up = all
         .iter()
@@ -652,7 +668,31 @@ fn an_adopted_service_is_removed_before_the_project_comes_up() {
         "the existing container is removed before the project comes up: {all:#?}"
     );
     assert!(
-        !all.iter().any(|c| c.contains(" rm ") && c.contains("db")),
+        !all.iter().any(|c| c.starts_with("compose rm")),
+        "the removal is Docker's, not Compose's, which cannot find a container it did not make: {all:#?}"
+    );
+    assert!(
+        !all.iter().any(|c| c.starts_with("rm ") && c.contains("db")),
         "only the adopted service is removed: {all:#?}"
+    );
+}
+
+#[test]
+fn a_service_compose_already_runs_is_not_taken_over_again() {
+    let dir = scratch(TMP, "adopt-managed");
+    let log = KeptLog::default();
+    let plan = runner(
+        &dir,
+        &format!("{CONFIG}\n{ADOPTED_NONE}\n{RUNNING}\n{UP}\n{READS}"),
+    )
+    .plan(&context(&dir), &compiled_adopting("app"), &log)
+    .unwrap();
+    // The container Compose made is the project's own, so a later plan adopts
+    // nothing and the document is in sync: `adopt` stays on and does nothing.
+    assert!(plan.in_sync(), "{:?}", shown(&plan.changes));
+    let all = calls(&dir);
+    assert!(
+        !all.iter().any(|c| c.starts_with("rm ")),
+        "nothing is taken over again: {all:#?}"
     );
 }

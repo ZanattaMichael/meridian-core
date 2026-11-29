@@ -2,9 +2,10 @@
 #
 # Docker keeps no record of what it manages and Compose will not adopt a
 # container it did not create, so this document cannot import one by an
-# identifier. `adopt: replace` is the one way it can take one over: the
-# existing container of that service's name is stopped and removed, then made
-# again from the document. Read the plan before the first apply.
+# identifier. `adopt: replace` is the one way it can take one over: a container
+# of that service's name that Compose does not manage is removed and made again
+# from the document. An apply asks before it removes anything (`meridian apply
+# --yes` without a terminal); read the plan before the first apply.
 apiVersion: meridian/v1
 kind: Infrastructure
 metadata:
