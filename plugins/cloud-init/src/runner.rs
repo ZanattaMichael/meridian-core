@@ -18,13 +18,14 @@ use std::path::{Path, PathBuf};
 
 use meridian_sdk::failure::{Cause, Failure};
 use meridian_sdk::tool::{write_artifact, Tool};
-use meridian_sdk::{settings, Setting};
 use meridian_sdk::{
-    Applied, Artifact, Change, ChangeAction, Log, Operations, Output, Plan, RunContext, RunError,
-    Runner, Value,
+    decode_value, Applied, Artifact, Change, ChangeAction, Log, Operations, Output, Plan,
+    RunContext, RunError, Runner, Value, Written,
 };
+use meridian_sdk::{settings, Setting};
 
-use crate::{META_DATA_PATH, USER_DATA_PATH};
+use crate::shell::quote;
+use crate::{META_DATA_PATH, SECRET_MANIFEST_PATH, USER_DATA_PATH};
 
 /// What `--tool-debug` adds to the tool, level 1 first. Given to the local `cloud-init schema` check; the machine's own boot is unchanged.
 pub const DEBUG: &[meridian_sdk::debug::DebugLevel] =
@@ -270,6 +271,117 @@ impl CloudInitRunner {
             _ => Err(finished.into_error(format!("waiting for cloud-init on {host} failed"))),
         }
     }
+
+    /// Writes each delivered file to the host over ssh, owner-only, before
+    /// waiting for the first boot. cloud-init's last stage waits for these
+    /// files, so nothing a first boot runs needs a secret before it exists.
+    fn deliver(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        log: &dyn Log,
+        done: bool,
+    ) -> Result<Vec<Change>, RunError> {
+        let files = delivered_files(artifact)?;
+        if files.is_empty() {
+            return Ok(Vec::new());
+        }
+        if !done {
+            return Ok(files
+                .into_iter()
+                .map(|f| Change {
+                    resource: f.path.clone(),
+                    action: ChangeAction::Update,
+                    summary: format!(
+                        "the secret {:?} would be delivered to {} over ssh",
+                        f.secret, f.path
+                    ),
+                })
+                .collect());
+        }
+        let Some(wait) = &self.wait else {
+            return Err(RunError::new(format!(
+                "this document carries a secret, which Meridian writes to the host over ssh \
+                 after the first boot; set {WAIT_VARIABLE}=ssh so it can be delivered"
+            )));
+        };
+        if context.host.is_empty() {
+            return Err(RunError::new(
+                "this document carries a secret, and it resolved no host to deliver it to",
+            ));
+        }
+        meridian_sdk::check_host(&context.host)
+            .map_err(|why| RunError::new(format!("ssh cannot be given this host: {why}")))?;
+        let mut changes = Vec::new();
+        for file in files {
+            if context.secrets.get(&file.secret).is_none() {
+                return Err(RunError::new(format!(
+                    "no secret named {:?} is in this run, so {} cannot be delivered",
+                    file.secret, file.path
+                )));
+            }
+            // The value is written by `printf` as a single-quoted word, so the
+            // shell never reads it as anything but text, and the file is made
+            // owner-only before it is filled.
+            let token = format!("${{meridian_secret_{}}}", file.secret);
+            let script = format!(
+                "umask 077 && mkdir -p \"$(dirname {p})\" && printf '%s' '{t}' > {p} && \
+                 chmod {m} {p} && chown {o}:{g} {p}",
+                p = quote(&file.path),
+                t = token,
+                m = quote(&file.mode),
+                o = quote(&file.owner),
+                g = quote(&file.group),
+            );
+            let filled = context
+                .secrets
+                .filled_text(
+                    &script,
+                    |name| format!("${{meridian_secret_{name}}}"),
+                    Written::ShellSingleQuoted,
+                )
+                .map_err(|e| {
+                    RunError::new(format!(
+                        "the secret for {} could not be written: {e}",
+                        file.path
+                    ))
+                })?;
+            let finished = Tool::new(&wait.program)
+                // A delivery must never stop to ask for a password nobody is
+                // there to type.
+                .args(["-o", "BatchMode=yes"])
+                .args(wait.args.iter().cloned())
+                .arg(&context.host)
+                .arg("sh")
+                .stdin_secret(filled)
+                .run(log)?;
+            if !finished.success() {
+                let said = finished.stderr.trim().to_owned();
+                let mut error = finished.into_error(format!(
+                    "could not deliver the secret for {} to {}",
+                    file.path, context.host
+                ));
+                error.failures.push(
+                    Failure::new(
+                        Cause::from_message(&said).unwrap_or(Cause::Unreachable),
+                        "",
+                        said.lines().last().unwrap_or_default(),
+                    )
+                    .endpoint(&context.host),
+                );
+                return Err(error);
+            }
+            changes.push(Change {
+                resource: file.path.clone(),
+                action: ChangeAction::Update,
+                summary: format!(
+                    "delivered the secret {:?} to {} over ssh",
+                    file.secret, file.path
+                ),
+            });
+        }
+        Ok(changes)
+    }
 }
 
 /// The modules `cloud-init status --long` lists under `errors:`, one
@@ -315,6 +427,51 @@ fn read_boot_errors(status: &str, host: &str) -> Vec<Failure> {
         );
     }
     failures
+}
+
+/// One file the manifest names: a secret to write on the host, where, and
+/// with what owner and mode.
+struct Delivered {
+    secret: String,
+    path: String,
+    owner: String,
+    group: String,
+    mode: String,
+}
+
+/// Reads the delivery manifest from the artifact. Each entry names a file and
+/// the secret whose value fills it; no value is ever in it.
+fn delivered_files(artifact: &Artifact) -> Result<Vec<Delivered>, RunError> {
+    let Some(text) = artifact.files.get(SECRET_MANIFEST_PATH) else {
+        return Ok(Vec::new());
+    };
+    let unreadable =
+        |why: String| RunError::new(format!("{SECRET_MANIFEST_PATH} could not be read: {why}"));
+    let value = decode_value(text.as_bytes()).map_err(unreadable)?;
+    let entries = match value.as_map().and_then(|m| m.get("files")) {
+        Some(Value::List(items)) => items.clone(),
+        _ => return Ok(Vec::new()),
+    };
+    let mut out = Vec::new();
+    for entry in entries {
+        let map = entry
+            .as_map()
+            .ok_or_else(|| unreadable("an entry is not an object".to_owned()))?;
+        let get = |key: &str| {
+            map.get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        out.push(Delivered {
+            secret: get("secret"),
+            path: get("path"),
+            owner: get("owner"),
+            group: get("group"),
+            mode: get("mode"),
+        });
+    }
+    Ok(out)
 }
 
 fn seed_dir(context: &RunContext) -> PathBuf {
@@ -378,11 +535,13 @@ impl Runner for CloudInitRunner {
         log: &dyn Log,
     ) -> Result<Plan, RunError> {
         let change = self.check(context, artifact, log)?;
+        let mut changes: Vec<Change> = change
+            .map(|action| seed_change(action, &seed_dir(context), false))
+            .into_iter()
+            .collect();
+        changes.extend(self.deliver(context, artifact, log, false)?);
         Ok(Plan {
-            changes: change
-                .map(|action| seed_change(action, &seed_dir(context), false))
-                .into_iter()
-                .collect(),
+            changes,
             unknown: false,
             saved: None,
         })
@@ -401,6 +560,9 @@ impl Runner for CloudInitRunner {
             write_artifact(&seed, artifact)?;
             changes.push(seed_change(action, &seed, true));
         }
+        // The secrets are written before the boot finishes, because
+        // cloud-init's last stage waits for them.
+        changes.extend(self.deliver(context, artifact, log, true)?);
         if let Some(wait) = &self.wait {
             self.wait_for_boot(wait, &context.host, log)
                 .map_err(|mut error| {

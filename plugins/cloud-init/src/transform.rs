@@ -13,7 +13,7 @@ use meridian_sdk::{
 
 use crate::shell::{quote, split};
 use crate::{
-    refuse, warning, Command, Group, Item, Module, Package, Placed, User, WriteFile, NAME,
+    own, refuse, warning, Command, Group, Item, Module, Package, Placed, User, WriteFile, NAME,
 };
 
 /// What the transform stage hands on.
@@ -184,10 +184,11 @@ pub(crate) fn transform(graph: &ResourceGraph) -> Result<Transformed, CompileErr
         if resource.r#type == "service" {
             services.push(format!("{:?}", resource.id));
         }
+        check_secrets(resource)?;
         units.push(Placed {
             id: resource.id.clone(),
             pos: resource.pos.clone(),
-            item: item_for(resource)?,
+            item: item_for(resource, graph)?,
         });
     }
 
@@ -294,6 +295,36 @@ fn unsupported_type(r: &Resource) -> CompileError {
     )
 }
 
+/// Refuses a secret anywhere but the content of a `file` resource, which is
+/// the one place this target can carry one without putting it into user-data.
+fn check_secrets(r: &Resource) -> Result<(), CompileError> {
+    let holds = |value: &Value| meridian_sdk::holds_secret(value);
+    if !r.params.values().any(holds) {
+        return Ok(());
+    }
+    if r.r#type == "file" {
+        let content_is_a_secret = matches!(r.params.get("content"), Some(Value::Secret(_)));
+        let elsewhere = r
+            .params
+            .iter()
+            .any(|(name, value)| name != "content" && holds(value));
+        if content_is_a_secret && !elsewhere {
+            return Ok(());
+        }
+    }
+    Err(refuse(
+        r,
+        &own::SECRET_NOT_DELIVERABLE,
+        format!(
+            "a secret is used in a param of resource {:?} (type {:?}), where this target cannot \
+             carry it without writing the value into user-data, which the instance metadata \
+             service exposes. Only a `file` resource's `content` may hold one: Meridian writes \
+             that file over SSH after the first boot",
+            r.id, r.r#type
+        ),
+    ))
+}
+
 /// A resource whose type is a cloud-config module: its params are the
 /// module's own keys as written, or, for a module whose value is not a
 /// mapping, the one param `value`. Nothing is checked against what the
@@ -347,7 +378,7 @@ fn module(r: &Resource, key: &str) -> Result<Item, CompileError> {
     }))
 }
 
-fn item_for(r: &Resource) -> Result<Item, CompileError> {
+fn item_for(r: &Resource, graph: &ResourceGraph) -> Result<Item, CompileError> {
     if let Some(key) = native_module(r)? {
         return module(r, key);
     }
@@ -355,7 +386,7 @@ fn item_for(r: &Resource) -> Result<Item, CompileError> {
         "package" => package(r),
         "packageRepository" => repository(r),
         "cron" => cron(r),
-        "file" => file(r),
+        "file" => file(r, graph),
         "user" => user(r),
         "group" => group(r),
         "service" => service(r),
@@ -453,7 +484,7 @@ fn repository(r: &Resource) -> Result<Item, CompileError> {
     }))
 }
 
-fn file(r: &Resource) -> Result<Item, CompileError> {
+fn file(r: &Resource, graph: &ResourceGraph) -> Result<Item, CompileError> {
     if r.state == "link" {
         return Err(refuse(
             r,
@@ -536,6 +567,46 @@ fn file(r: &Resource) -> Result<Item, CompileError> {
             Ok(Item::Commands(vec![line(&["rm", "-rf", "--", path])]))
         }
         _ => {
+            // A file whose content is a secret is never written by
+            // cloud-init: user-data is readable through the instance metadata
+            // service. Meridian writes it over SSH after the first boot,
+            // owner-only, and the compiled user-data waits for it.
+            if let Some(Value::Secret(slot)) = r.params.get("content") {
+                let name = graph.secret_name(*slot).unwrap_or_default().to_owned();
+                if name.is_empty() {
+                    return Err(refuse(
+                        r,
+                        &own::SECRET_NOT_DELIVERABLE,
+                        format!(
+                            "the secret in the content of {path:?} is not named by the document"
+                        ),
+                    ));
+                }
+                if flag(r, "append")?.unwrap_or(false) {
+                    return Err(refuse(
+                        r,
+                        &own::SECRET_NOT_DELIVERABLE,
+                        format!("the secret in the content of {path:?} cannot be appended to"),
+                    ));
+                }
+                return Ok(Item::File(WriteFile {
+                    path: path.to_owned(),
+                    content: String::new(),
+                    owner: owner.to_owned(),
+                    group: group.to_owned(),
+                    // A secret with no stated mode is written owner-only.
+                    permissions: if mode.is_empty() {
+                        "0600".to_owned()
+                    } else {
+                        mode.to_owned()
+                    },
+                    encoding: String::new(),
+                    append: false,
+                    defer: false,
+                    delivered: true,
+                    secret: name,
+                }));
+            }
             let Some(content) = text(r, "content")? else {
                 return Err(refuse(
                     r,
@@ -555,6 +626,8 @@ fn file(r: &Resource) -> Result<Item, CompileError> {
                 encoding: text(r, "encoding")?.unwrap_or_default().to_owned(),
                 append: flag(r, "append")?.unwrap_or(false),
                 defer: false,
+                delivered: false,
+                secret: String::new(),
             }))
         }
     }

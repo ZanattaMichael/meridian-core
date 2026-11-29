@@ -298,7 +298,7 @@ fn the_target_declares_what_it_is_and_can_express() {
             native_notify: false,
             synthetic_notify: true,
             runtime_condition: false,
-            secrets: false,
+            secrets: true,
             credentials: false,
             cloud_credentials: false,
             adopt: meridian_sdk::Adoption::None,

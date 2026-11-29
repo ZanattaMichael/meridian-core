@@ -6,7 +6,10 @@ use std::net::IpAddr;
 use meridian_sdk::Value;
 use meridian_yaml::Yaml;
 
-use crate::{CloudConfig, Group, Module, Package, Repository, User, WriteFile};
+use crate::{
+    CloudConfig, Group, Module, Package, Repository, User, WriteFile, SECRET_DROPIN_PATH,
+    SECRET_MANIFEST_PATH, SECRET_UNIT_PATH, SECRET_WAIT_SECONDS,
+};
 
 /// The artifact's file names, shared with the runner. They are the names
 /// cloud-init's NoCloud data source looks for, so the artifact is a seed
@@ -25,8 +28,18 @@ pub(crate) fn serialise(config: &CloudConfig) -> BTreeMap<String, String> {
     let mut document = Vec::new();
     // The keys follow the order of a first boot, as far as one list of files
     // allows: the deferred ones are written after the packages.
-    if !config.files.is_empty() {
-        let files = config.files.iter().map(|f| file_node(&f.item)).collect();
+    if !config.files.is_empty() || !config.delivered.is_empty() {
+        let mut files: Vec<Yaml> = config.files.iter().map(|f| file_node(&f.item)).collect();
+        if !config.delivered.is_empty() {
+            // The user-data writes the wait unit and the drop-in that orders
+            // cloud-init's last stage after it. Neither holds a value; the
+            // wait unit names the files Meridian delivers.
+            files.push(plain_file(
+                SECRET_UNIT_PATH,
+                &secret_unit(&config.delivered),
+            ));
+            files.push(plain_file(SECRET_DROPIN_PATH, SECRET_DROPIN));
+        }
         document.push(("write_files".to_owned(), Yaml::Seq(files)));
     }
     if !config.groups.is_empty() {
@@ -122,13 +135,79 @@ pub(crate) fn serialise(config: &CloudConfig) -> BTreeMap<String, String> {
         meta.push(("local-hostname".to_owned(), Yaml::str(&config.host)));
     }
 
-    BTreeMap::from([
+    let mut out = BTreeMap::from([
         (USER_DATA_PATH.to_owned(), user_data),
         (
             META_DATA_PATH.to_owned(),
             meridian_yaml::write(&Yaml::Map(meta)),
         ),
+    ]);
+    // The seed directory is what cloud-init reads; this manifest is read by
+    // Meridian's own runner, which writes each delivered file over SSH. It
+    // names what to write and where, never a value.
+    if !config.delivered.is_empty() {
+        out.insert(
+            SECRET_MANIFEST_PATH.to_owned(),
+            secret_manifest(&config.delivered),
+        );
+    }
+    out
+}
+
+/// A file cloud-init writes with a plain content and mode, no owner.
+fn plain_file(path: &str, content: &str) -> Yaml {
+    Yaml::Map(vec![
+        ("path".to_owned(), Yaml::str(path)),
+        ("content".to_owned(), Yaml::str(content)),
+        ("permissions".to_owned(), Yaml::str("0644")),
     ])
+}
+
+/// The drop-in that makes cloud-init's last stage wait for the secrets.
+const SECRET_DROPIN: &str =
+    "[Unit]\nRequires=meridian-secrets.service\nAfter=meridian-secrets.service\n";
+
+/// The oneshot unit that blocks the boot until every delivered file exists,
+/// and fails the first boot if one never arrives within the timeout.
+fn secret_unit(delivered: &[crate::Placed<WriteFile>]) -> String {
+    let list = delivered
+        .iter()
+        .map(|f| format!("\"{}\"", f.item.path))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        "[Unit]\n\
+         Description=Wait for the secrets Meridian delivers over SSH\n\n\
+         [Service]\n\
+         Type=oneshot\n\
+         RemainAfterExit=yes\n\
+         TimeoutStartSec={SECRET_WAIT_SECONDS}\n\
+         ExecStart=/bin/sh -c 'for f in {list}; do while [ ! -e \"$f\" ]; do sleep 1; done; done'\n"
+    )
+}
+
+/// The JSON the runner reads to deliver each file: what to write, where, and
+/// with what owner and mode. It never holds a secret's value.
+fn secret_manifest(delivered: &[crate::Placed<WriteFile>]) -> String {
+    let entry = |f: &WriteFile| {
+        let or = |value: &str, default: &str| {
+            if value.is_empty() {
+                default.to_owned()
+            } else {
+                value.to_owned()
+            }
+        };
+        Value::Map(BTreeMap::from([
+            ("mode".to_owned(), Value::String(or(&f.permissions, "0600"))),
+            ("group".to_owned(), Value::String(or(&f.group, "root"))),
+            ("owner".to_owned(), Value::String(or(&f.owner, "root"))),
+            ("path".to_owned(), Value::String(f.path.clone())),
+            ("secret".to_owned(), Value::String(f.secret.clone())),
+        ]))
+    };
+    let files: Vec<Value> = delivered.iter().map(|f| entry(&f.item)).collect();
+    let manifest = Value::Map(BTreeMap::from([("files".to_owned(), Value::List(files))]));
+    format!("{}\n", manifest.canonical())
 }
 
 /// Lays a file out in a fixed key order. Key order is part of the output's

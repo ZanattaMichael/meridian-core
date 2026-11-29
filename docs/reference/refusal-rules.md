@@ -84,6 +84,7 @@ target that is not listed here refuses only under the general rules.
 | Rule | What it refuses | What to write instead |
 |---|---|---|
 | `unsatisfiable-order` | `dependsOn` asks for an order cloud-init cannot keep: the order of a first boot is cloud-init's own, and a document cannot change it | remove the `dependsOn`, or move the work to a resource cloud-init runs later |
+| `secret-not-deliverable` | a secret can only be carried into the content of a `file` resource on this target: cloud-init would otherwise put the value into user-data, which the instance metadata service exposes | put the secret in a `file` resource's content, or use a target that takes a secret in the param it is meant for |
 
 ### [puppet](../targets/puppet.md)
 

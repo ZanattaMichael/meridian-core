@@ -890,7 +890,7 @@ fn one_document_finds_its_secret_wherever_each_machine_keeps_it() {
 }
 
 #[test]
-fn a_secret_in_a_setting_is_compiled_as_its_name_and_never_planned() {
+fn a_secret_in_a_setting_is_delivered_and_never_compiled() {
     const CANARY: &str = "zzq-not-a-real-password-canary";
     let example = repo_root().join("examples/language/secret-in-a-setting.yaml");
     let data = &data_sets(&example)[0];
@@ -906,27 +906,26 @@ fn a_secret_in_a_setting_is_compiled_as_its_name_and_never_planned() {
         .into_iter()
         .map(|(_, text)| text)
         .collect();
-    for line in [
-        "DATABASE_URL=postgres://app:urlEncode((secret db_password))@db.internal:5432/app",
-        "SIGNING_KEY=base64Encode((secret signing_key))",
-        "LOG_LEVEL=info",
-        "listen = 0.0.0.0:8080",
-    ] {
-        assert!(written.contains(line), "no {line:?} in:\n{written}");
-    }
+    // The file whose whole content is a secret is not compiled: user-data
+    // names it and waits for it, and Meridian delivers it over SSH. The file
+    // with no secret in it is compiled as usual.
+    assert!(written.contains("/etc/app/env"), "{written}");
+    assert!(
+        written.contains("/etc/systemd/system/meridian-secrets.service"),
+        "{written}"
+    );
+    assert!(written.contains("listen = 0.0.0.0:8080"), "{written}");
+    assert!(!written.contains("DATABASE_URL="), "{written}");
     assert!(!said.contains(CANARY) && !written.contains(CANARY));
 
+    // A plan names the delivery and delivers nothing.
     let mut plan = meridian("plan", &example, data);
-    plan.current_dir(&out).env("APP_DB_PASSWORD", CANARY);
+    plan.current_dir(&out)
+        .env("APP_DB_PASSWORD", CANARY)
+        .env("MERIDIAN_CLOUD_INIT_VALIDATE", "off");
     let (succeeded, said) = outcome(plan);
-    assert!(!succeeded, "{said}");
-    assert!(
-        said.contains(
-            "resource \"app_env\": params.content holds a secret, and target \"cloud-init\" \
-             does not take one: it has no private channel to hand a secret to its tool"
-        ),
-        "{said}"
-    );
+    assert!(succeeded, "{said}");
+    assert!(said.contains("/etc/app/env"), "{said}");
     assert!(!said.contains(CANARY), "{said}");
     for (path, text) in everything_under(&out) {
         assert!(

@@ -5,8 +5,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use meridian_plugin_testkit::{artifact, scratch, stand_in, KeptLog};
-use meridian_sdk::{Artifact, ChangeAction, RunContext, Runner, Value};
+use meridian_plugin_testkit::{artifact, scratch, secrets, stand_in, KeptLog};
+use meridian_sdk::{Artifact, ChangeAction, RunContext, Runner, SecretRef, Value};
 use meridian_target_cloud_init::{CloudInitRunner, Wait};
 
 const TMP: &str = env!("CARGO_TARGET_TMPDIR");
@@ -433,4 +433,101 @@ fn a_host_ssh_would_read_as_an_option_is_refused_before_the_wait() {
         "{err}"
     );
     assert!(!dir.join("ssh.args").exists());
+}
+
+/// An artifact whose user-data waits for one delivered key file.
+fn compiled_with_secret() -> Artifact {
+    artifact(&[
+        ("user-data", "#cloud-config\npackages:\n  - nginx\n"),
+        ("meta-data", "instance-id: meridian-web\n"),
+        (
+            "meridian-secrets.json",
+            "{\"files\":[{\"group\":\"root\",\"mode\":\"0600\",\"owner\":\"root\",\
+             \"path\":\"/etc/ssl/private/web.key\",\"secret\":\"tls_key_secret\"}]}\n",
+        ),
+    ])
+}
+
+/// A stand-in `ssh` that captures the script Meridian pipes to it when it
+/// delivers a secret, and answers the boot wait otherwise.
+fn delivering_ssh(dir: &Path) -> String {
+    recording(
+        dir,
+        "ssh",
+        &format!(
+            "case \"$*\" in\n  *cloud-init*) echo 'status: done' ;;\n  *) cat > \"{}/ssh.stdin\" ;;\nesac\nexit 0",
+            dir.display()
+        ),
+    )
+}
+
+#[test]
+fn a_secret_is_delivered_over_ssh_and_never_put_on_the_command_line() {
+    let dir = scratch(TMP, "secret-deliver");
+    let runner = CloudInitRunner {
+        wait: Some(Wait {
+            program: delivering_ssh(&dir),
+            args: vec!["-l".into(), "ubuntu".into()],
+        }),
+        ..runner(&dir, "echo 'Valid schema user-data'")
+    };
+    let mut context = context(&dir);
+    context.secrets = secrets(&[(SecretRef::new(41), "tls_key_secret", "hunter2 x'y")]);
+
+    let applied = runner
+        .apply(&context, &compiled_with_secret(), &KeptLog::default())
+        .expect("the secret is delivered");
+
+    // The value the run holds reaches the tool on standard input, as a
+    // single-quoted word the shell never re-reads.
+    let script = read(dir.join("ssh.stdin"));
+    assert!(
+        script.contains("printf '%s' 'hunter2 x'\\''y' > /etc/ssl/private/web.key"),
+        "{script}"
+    );
+    assert!(
+        script.contains("chmod 0600 /etc/ssl/private/web.key"),
+        "{script}"
+    );
+
+    // It never appears on ssh's command line, where every user of the
+    // machine can read it.
+    let args = read(dir.join("ssh.args"));
+    assert!(!args.contains("hunter2"), "{args}");
+
+    // The delivery is reported beside the seed, and the boot wait still ran.
+    let summaries: Vec<&str> = applied.changes.iter().map(|c| c.summary.as_str()).collect();
+    assert!(
+        summaries
+            .iter()
+            .any(|s| s.starts_with("delivered the secret \"tls_key_secret\"")),
+        "{summaries:?}"
+    );
+}
+
+#[test]
+fn a_plan_names_the_delivery_and_writes_nothing() {
+    let dir = scratch(TMP, "secret-plan");
+    let runner = CloudInitRunner {
+        wait: Some(Wait {
+            program: delivering_ssh(&dir),
+            args: vec!["-l".into(), "ubuntu".into()],
+        }),
+        ..runner(&dir, "echo 'Valid schema user-data'")
+    };
+    let mut context = context(&dir);
+    context.secrets = secrets(&[(SecretRef::new(41), "tls_key_secret", "hunter2")]);
+
+    let plan = runner
+        .plan(&context, &compiled_with_secret(), &KeptLog::default())
+        .expect("the plan is made");
+    assert!(
+        plan.changes.iter().any(|c| c
+            .summary
+            .starts_with("the secret \"tls_key_secret\" would be delivered")),
+        "{:?}",
+        plan.changes
+    );
+    // A plan delivers nothing.
+    assert!(!dir.join("ssh.stdin").exists());
 }

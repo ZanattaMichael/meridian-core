@@ -549,6 +549,18 @@ Duplicates share one command. Actions sort by action then id (`reload web` befor
 `restart db`). A notified service still gets its state's commands. Other types, modules and
 actions are refused (`unsupported-action`).
 
+## Secrets
+
+cloud-init has no private channel of its own: user-data is fixed at boot and a machine reads it back through the instance metadata service, so a value compiled there is readable by anything that reaches the instance. Meridian fills that gap by writing the file the value belongs in to the host itself, after the first boot, and making the boot wait for it.
+
+A secret may be the whole `content` of a `file` resource, and nothing else. Such a file is not written by cloud-init. Instead:
+
+- the compiled user-data writes `/etc/systemd/system/meridian-secrets.service`, a oneshot unit that waits until the file exists (`TimeoutStartSec=300`, then the boot fails), and `/etc/systemd/system/cloud-final.service.d/meridian-secrets.conf`, which orders cloud-init's last stage — where `runcmd` runs — after that unit;
+- the artifact gains `meridian-secrets.json`, which names each delivered file with its path, owner, group and mode, read by Meridian's runner, never by the machine;
+- an `apply` writes each file over ssh (the connection `MERIDIAN_CLOUD_INIT_WAIT=ssh` uses), owner-only (`0600` unless the document says otherwise), before it waits for the boot. The value is on ssh's standard input and never on its command line or in the environment.
+
+A secret anywhere else — in a native module value, in an `exec` command, in a `file`'s `owner` — is refused (`secret-not-deliverable`), because cloud-init would compile the value into user-data. A `plan` names each file it would deliver and writes nothing. A document with a secret and no resolved host is refused at compile time, and an apply with no `wait: ssh` says the secret cannot be delivered. The example is [`examples/language/secret-in-a-setting.yaml`](../../examples/language/secret-in-a-setting.yaml). See [decision 0062](../decisions/0062-cloud-init-delivers-a-secret-file-over-ssh-and-the-user-data-waits.md).
+
 ## What is refused
 
 Each names the resource, rule and line.
@@ -578,6 +590,7 @@ Each names the resource, rule and line.
 | notifying a `file`, `package`, `user` or `group`, a module of cloud-init's own, or an action the type does not have | `unsupported-action` | Only a service or an exec can react. |
 | notifying an id that is not in the document | `unknown-notify-target` | |
 | a document with no host | `missing-host` | The host names the machine in `meta-data`. |
+| a secret outside a `file`'s `content`: in a module value, an `exec` command, or a `file`'s `owner` | `secret-not-deliverable` | cloud-init would compile the value into user-data, which the instance metadata service exposes. Only a `file`'s `content` can hold one, and Meridian delivers that file over SSH. |
 
 `ordering-violated` is an internal guard; report it if you see it.
 
