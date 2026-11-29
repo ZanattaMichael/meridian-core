@@ -84,4 +84,4 @@ page it affects. The pull request template asks for it.
 | [Kubernetes applies `dependsOn` in waves and waits between them](0057-kubernetes-applies-depends-on-in-waves-and-waits-between.md) | Runs | proposed |
 | [A run appends its events, and is held to scale budgets](0058-a-run-appends-its-events-and-is-held-to-scale-budgets.md) | Runs | proposed |
 | [A tool that saves no plan is planned again and must match](0059-a-tool-that-saves-no-plan-is-planned-again-and-must-match.md) | Runs | accepted |
-| [A step's tool, endpoint and credential are checked through an optional plugin call](0063-a-step-is-checked-through-an-optional-plugin-call.md) | Runs | proposed |
+| [A step's tool, endpoint and credential are checked through an optional plugin call](0064-a-step-is-checked-through-an-optional-plugin-call.md) | Runs | proposed |
