@@ -65,6 +65,10 @@ const TAKE_A_SECRET: &[(&str, &str)] = &[
 /// `VALUE` where the secret goes. The place is the one the target documents.
 const PLACE_FOR_A_SECRET: &[(&str, &str)] = &[
     (
+        "cloud-init",
+        "    - id: conformance_secret\n      type: file\n      params:\n        path: /etc/conformance/secret\n        mode: \"0600\"\n        content: VALUE\n",
+    ),
+    (
         "kubernetes",
         "    - id: conformance_login\n      type: v1/Secret\n      params:\n        stringData:\n          \
          password: VALUE\n",
@@ -75,6 +79,12 @@ const PLACE_FOR_A_SECRET: &[(&str, &str)] = &[
          docker.io/library/busybox:stable\n        Environment:\n          PASSWORD: VALUE\n",
     ),
 ];
+
+/// The targets that take a secret by delivering the file it belongs in, not
+/// by naming it in the artifact: the artifact holds a unit that waits for the
+/// file and the file's path, and the value reaches the host at apply time.
+/// The channel itself is checked in `plugins/cloud-init/tests/secrets.rs`.
+const DELIVERS_A_SECRET: &[&str] = &["cloud-init"];
 
 /// The targets that reach a host as a credential, in name order, and
 /// whether the artifact names its user. Ansible writes the user into the
@@ -300,6 +310,9 @@ fn meridian(dir: &Path, command: &str, document: &str) -> Outcome {
     fs::write(dir.join("doc.yaml"), document).unwrap();
     let mut meridian = Command::new(env!("CARGO_BIN_EXE_meridian"));
     meridian.env("MERIDIAN_ANNOTATIONS", "off");
+    // cloud-init's schema check needs cloud-init installed; this test is
+    // about where a secret goes, not about the machine's cloud-init.
+    meridian.env("MERIDIAN_CLOUD_INIT_VALIDATE", "off");
     meridian.args([command, "doc.yaml"]);
     if command != "validate" {
         // Every plugin is loaded, so a refusal can say which targets take
@@ -363,7 +376,11 @@ fn nothing_leaked(at: &str, outcome: &Outcome) {
 }
 
 fn takers() -> String {
-    let mut names: Vec<&str> = TAKE_A_SECRET.iter().map(|(name, _)| *name).collect();
+    let mut names: Vec<&str> = TAKE_A_SECRET
+        .iter()
+        .map(|(name, _)| *name)
+        .chain(DELIVERS_A_SECRET.iter().copied())
+        .collect();
     names.sort_unstable();
     names.join(", ")
 }
@@ -388,6 +405,60 @@ fn secret_in_a_param(target: &str, files: &[PathBuf]) -> Vec<String> {
         .iter()
         .find(|(name, _)| *name == target)
         .map(|(_, reference)| *reference);
+
+    // A target that delivers the secret rather than naming it: the artifact
+    // holds the file's path and the unit that waits for it, never the value.
+    if DELIVERS_A_SECRET.contains(&target) {
+        for (what, value) in [("bare", bare.as_str()), ("derived", derived.as_str())] {
+            let Some(document) = with_secret_in_param(target, &examples[0], 0, value) else {
+                failures.push(format!(
+                    "{target}: {what}: the example has no place for a secret"
+                ));
+                continue;
+            };
+            let compiled = meridian(&dir, "compile", &document);
+            nothing_leaked(&format!("{target}: {what}, compile"), &compiled);
+            if !compiled.succeeded {
+                failures.push(format!(
+                    "{target}: {what}: compile refused it:\n{}",
+                    compiled.said
+                ));
+                continue;
+            }
+            let artifact: String = compiled.files.values().cloned().collect();
+            if !compiled
+                .files
+                .keys()
+                .any(|name| name.ends_with("meridian-secrets.json"))
+            {
+                failures.push(format!(
+                    "{target}: {what}: the artifact has no meridian-secrets.json:\n{:?}",
+                    compiled.files.keys().collect::<Vec<_>>()
+                ));
+            }
+            for needed in ["/etc/conformance/secret", "meridian-secrets.service"] {
+                if !artifact.contains(needed) {
+                    failures.push(format!(
+                        "{target}: {what}: the artifact does not name {needed}:\n{artifact}"
+                    ));
+                }
+            }
+            if artifact.contains("(secret ") {
+                failures.push(format!(
+                    "{target}: {what}: the artifact names the secret as text:\n{artifact}"
+                ));
+            }
+            let planned = meridian(&dir, "plan", &document);
+            nothing_leaked(&format!("{target}: {what}, plan"), &planned);
+            if !planned.said.contains("/etc/conformance/secret") {
+                failures.push(format!(
+                    "{target}: {what}: plan does not name the file it would deliver:\n{}",
+                    planned.said
+                ));
+            }
+        }
+        return failures;
+    }
 
     for (what, value, written) in [
         ("bare", bare.as_str(), reference.map(str::to_owned)),
