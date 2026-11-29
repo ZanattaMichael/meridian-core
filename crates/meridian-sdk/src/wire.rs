@@ -1106,6 +1106,68 @@ pub fn inspect_response_from_wire(
     }))
 }
 
+pub fn check_response(outcome: Result<crate::Checked, RunError>) -> pb::CheckResponse {
+    match outcome {
+        Ok(c) => pb::CheckResponse {
+            results: c.checks.into_iter().map(check_to_wire).collect(),
+            evidence: c.evidence,
+            error: None,
+        },
+        Err(e) => pb::CheckResponse {
+            results: Vec::new(),
+            evidence: Vec::new(),
+            error: Some(run_error_to_wire(e)),
+        },
+    }
+}
+
+fn check_to_wire(c: crate::Check) -> pb::CheckResult {
+    pb::CheckResult {
+        name: c.name,
+        status: check_status_to_wire(c.status) as i32,
+        detail: c.detail,
+        fix: c.fix,
+    }
+}
+
+fn check_status_to_wire(s: crate::CheckStatus) -> pb::CheckStatus {
+    match s {
+        crate::CheckStatus::Unspecified => pb::CheckStatus::Unspecified,
+        crate::CheckStatus::Ok => pb::CheckStatus::Ok,
+        crate::CheckStatus::Warn => pb::CheckStatus::Warn,
+        crate::CheckStatus::Fail => pb::CheckStatus::Fail,
+        crate::CheckStatus::Skipped => pb::CheckStatus::Skipped,
+    }
+}
+
+/// The outer error is a malformed message; the inner one is the tool failing.
+pub fn check_response_from_wire(
+    r: pb::CheckResponse,
+) -> Result<Result<crate::Checked, RunError>, String> {
+    if let Some(e) = r.error {
+        return Ok(Err(run_error_from_wire(e, Vec::new())));
+    }
+    Ok(Ok(crate::Checked {
+        checks: r
+            .results
+            .into_iter()
+            .map(|c| crate::Check {
+                name: c.name,
+                status: match pb::CheckStatus::try_from(c.status) {
+                    Ok(pb::CheckStatus::Ok) => crate::CheckStatus::Ok,
+                    Ok(pb::CheckStatus::Warn) => crate::CheckStatus::Warn,
+                    Ok(pb::CheckStatus::Fail) => crate::CheckStatus::Fail,
+                    Ok(pb::CheckStatus::Skipped) => crate::CheckStatus::Skipped,
+                    _ => crate::CheckStatus::Unspecified,
+                },
+                detail: c.detail,
+                fix: c.fix,
+            })
+            .collect(),
+        evidence: r.evidence,
+    }))
+}
+
 pub fn settings_to_wire(settings: Vec<Setting>) -> Vec<pb::Setting> {
     settings
         .into_iter()
@@ -1679,5 +1741,21 @@ mod tests {
         assert!(context_to_wire_without_secrets(&context)
             .credential
             .is_none());
+    }
+
+    #[test]
+    fn checked_round_trips_through_the_wire() {
+        let checked = crate::Checked {
+            checks: vec![
+                crate::Check::ok("tool", "present"),
+                crate::Check::fail("endpoint", "no answer", "check the host"),
+                crate::Check::skipped("credential"),
+            ],
+            evidence: b"status".to_vec(),
+        };
+        let round = check_response_from_wire(check_response(Ok(checked.clone())))
+            .expect("well formed")
+            .expect("the plugin answered");
+        assert_eq!(round, checked);
     }
 }

@@ -874,6 +874,45 @@ impl Runner for FakeRunner {
         })
     }
 
+    /// `FAKE_CHECK=off` stands it in for a plugin that cannot check.
+    fn checks(&self) -> bool {
+        std::env::var("FAKE_CHECK").as_deref() != Ok("off")
+    }
+
+    /// Reports a `tool` and an `endpoint` check about this step, changing
+    /// nothing. A document whose applied content holds `UNREACHABLE` fails
+    /// the endpoint check. `collect` adds the engine's own evidence.
+    fn check(
+        &self,
+        _context: &RunContext,
+        artifact: &Artifact,
+        endpoint: &str,
+        collect: bool,
+    ) -> Result<meridian_sdk::Checked, RunError> {
+        let mut checks = vec![
+            meridian_sdk::Check::ok("tool", "fake-tool is on PATH"),
+            if artifact.files.values().any(|c| c.contains("UNREACHABLE")) {
+                meridian_sdk::Check::fail(
+                    "endpoint",
+                    format!("{endpoint} did not answer"),
+                    "check the host and the connection",
+                )
+            } else {
+                meridian_sdk::Check::ok("endpoint", format!("{endpoint} answered"))
+            },
+        ];
+        let evidence = if collect {
+            checks.push(meridian_sdk::Check::ok(
+                "evidence",
+                "fake-tool status collected",
+            ));
+            format!("fake-tool status on {endpoint}\n").into_bytes()
+        } else {
+            Vec::new()
+        };
+        Ok(meridian_sdk::Checked { checks, evidence })
+    }
+
     /// `FAKE_ACTS=off` stands it in for a plugin that acts on nothing.
     fn acts(&self) -> Vec<meridian_sdk::ActSchema> {
         if std::env::var("FAKE_ACTS").as_deref() == Ok("off") {
@@ -1207,4 +1246,53 @@ pub fn plugin_path() -> PathBuf {
         "meridian-target-fake{}",
         std::env::consts::EXE_SUFFIX
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use meridian_sdk::{Artifact, CheckStatus, Operations, RunContext, Runner};
+
+    use super::FakeRunner;
+
+    fn runner() -> FakeRunner {
+        FakeRunner {
+            operations: Operations::COMPILE_ONLY,
+            accepts_inputs: false,
+            saves_plans: false,
+        }
+    }
+
+    #[test]
+    fn check_reports_a_tool_and_a_reachable_endpoint() {
+        let context = RunContext::default();
+        let artifact = Artifact::default();
+        let checked = runner()
+            .check(&context, &artifact, "web-1", false)
+            .expect("the fake checks");
+        let names: Vec<&str> = checked.checks.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["tool", "endpoint"]);
+        assert!(checked.checks.iter().all(|c| c.status == CheckStatus::Ok));
+        assert!(checked.evidence.is_empty());
+    }
+
+    #[test]
+    fn check_fails_an_unreachable_endpoint_and_collects_evidence() {
+        let context = RunContext::default();
+        let mut artifact = Artifact::default();
+        artifact
+            .files
+            .insert("files/web".to_owned(), "UNREACHABLE".to_owned());
+        let checked = runner()
+            .check(&context, &artifact, "web-1", true)
+            .expect("the fake checks");
+        let endpoint = checked
+            .checks
+            .iter()
+            .find(|c| c.name == "endpoint")
+            .expect("an endpoint check");
+        assert_eq!(endpoint.status, CheckStatus::Fail);
+        assert!(!endpoint.fix.is_empty());
+        assert!(!checked.evidence.is_empty());
+        assert!(checked.checks.iter().any(|c| c.name == "evidence"));
+    }
 }

@@ -280,6 +280,113 @@ pub struct Inspection {
     pub command: String,
 }
 
+/// What one read-only check found: what [`Runner::check`] reports.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Check {
+    /// A short name, such as `tool`, `endpoint` or `credential`.
+    pub name: String,
+    /// What the check found.
+    pub status: CheckStatus,
+    /// What was found, with no secret in it.
+    pub detail: String,
+    /// What to do when the status is `Warn` or `Fail`; empty otherwise.
+    pub fix: String,
+}
+
+impl Check {
+    /// A check that passed.
+    pub fn ok(name: impl Into<String>, detail: impl Into<String>) -> Self {
+        Check {
+            name: name.into(),
+            status: CheckStatus::Ok,
+            detail: detail.into(),
+            fix: String::new(),
+        }
+    }
+
+    /// A check that passed with something worth naming, and what to do.
+    pub fn warn(
+        name: impl Into<String>,
+        detail: impl Into<String>,
+        fix: impl Into<String>,
+    ) -> Self {
+        Check {
+            name: name.into(),
+            status: CheckStatus::Warn,
+            detail: detail.into(),
+            fix: fix.into(),
+        }
+    }
+
+    /// A check that failed, and what to do.
+    pub fn fail(
+        name: impl Into<String>,
+        detail: impl Into<String>,
+        fix: impl Into<String>,
+    ) -> Self {
+        Check {
+            name: name.into(),
+            status: CheckStatus::Fail,
+            detail: detail.into(),
+            fix: fix.into(),
+        }
+    }
+
+    /// A check the plugin cannot make.
+    pub fn skipped(name: impl Into<String>) -> Self {
+        Check {
+            name: name.into(),
+            status: CheckStatus::Skipped,
+            detail: String::new(),
+            fix: String::new(),
+        }
+    }
+}
+
+/// What one read-only check found.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CheckStatus {
+    /// The check did not run, or the plugin did not say.
+    #[default]
+    Unspecified,
+    /// The check passed.
+    Ok,
+    /// It passed, but something is worth naming.
+    Warn,
+    /// It failed.
+    Fail,
+    /// The plugin cannot make this check.
+    Skipped,
+}
+
+impl CheckStatus {
+    /// The line word for a status: `ok`, `warn`, `fail` or `skipped`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CheckStatus::Unspecified => "unknown",
+            CheckStatus::Ok => "ok",
+            CheckStatus::Warn => "warn",
+            CheckStatus::Fail => "fail",
+            CheckStatus::Skipped => "skipped",
+        }
+    }
+
+    /// Whether the status means the check did not pass.
+    pub fn is_failure(self) -> bool {
+        matches!(self, CheckStatus::Fail)
+    }
+}
+
+/// What [`Runner::check`] answers: named checks, and any evidence collected.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Checked {
+    /// The checks the plugin made, in the order it made them.
+    pub checks: Vec<Check>,
+    /// The engine's own evidence from the endpoint, masked; empty unless
+    /// `collect` was asked.
+    pub evidence: Vec<u8>,
+}
+
 /// What [`Runner::act`] did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Acted {
@@ -580,5 +687,25 @@ pub trait Runner: Send + Sync {
     ) -> Result<Acted, RunError> {
         let _ = (context, artifact, resource, action, log);
         Err(RunError::new("this plugin does not act"))
+    }
+
+    /// Whether [`Runner::check`] is answered.
+    fn checks(&self) -> bool {
+        false
+    }
+
+    /// Runs the read-only checks the plugin can make about a step's tool,
+    /// endpoint and credential, and returns them. `collect` additionally
+    /// gathers the engine's own evidence from the endpoint. It must change
+    /// nothing: no apply, no write to the tool's state.
+    fn check(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        endpoint: &str,
+        collect: bool,
+    ) -> Result<Checked, RunError> {
+        let _ = (context, artifact, endpoint, collect);
+        Err(RunError::new("this plugin does not check"))
     }
 }

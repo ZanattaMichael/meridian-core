@@ -200,6 +200,19 @@ impl Target {
             .inspect(context, artifact, resource, endpoint)
     }
 
+    /// Runs the read-only checks a plugin makes about a step, changing
+    /// nothing.
+    pub fn check(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        endpoint: &str,
+        collect: bool,
+    ) -> Result<meridian_sdk::Checked, RunFailure> {
+        self.client("check")?
+            .check(context, artifact, endpoint, collect)
+    }
+
     /// Performs one notify action on a resource of the artifact, stopped
     /// early as `stop` says.
     pub fn act_with(
@@ -301,6 +314,7 @@ impl Registry {
             debug_levels: Vec::new(),
             destroys: false,
             inspects: false,
+            checks: false,
             acts: Vec::new(),
             path: String::new(),
             signature: crate::Signature::NotChecked,

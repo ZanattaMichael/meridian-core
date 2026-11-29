@@ -239,6 +239,7 @@ impl Client {
             debug_levels: reply.debug_levels,
             destroys: reply.destroys,
             inspects: reply.inspects,
+            checks: reply.checks,
             acts: wire::acts_from_wire(reply.acts),
             import_formats: wire::import_formats_from_wire(reply.import_formats),
             exports_schemas: reply.exports_schemas,
@@ -826,6 +827,33 @@ impl Client {
         let result = self.finished("inspecting", result)?;
         wire::inspect_response_from_wire(result)
             .map_err(|e| self.unreadable("inspecting", e))?
+            .map_err(RunFailure::Tool)
+    }
+
+    /// Runs the read-only checks the plugin can make about a step's tool,
+    /// endpoint and credential, without changing anything. Asked only of a
+    /// plugin that declared it checks.
+    pub fn check(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        endpoint: &str,
+        collect: bool,
+    ) -> Result<meridian_sdk::Checked, RunFailure> {
+        let mut runner = self.runner("check", self.info.checks)?;
+        let request = pb::CheckRequest {
+            context: Some(wire::context_to_wire(context)),
+            artifact: Some(wire::artifact_to_wire(artifact)),
+            endpoint: endpoint.to_owned(),
+            collect,
+        };
+        let result = self
+            .runtime
+            .block_on(runner.check(request))
+            .map(|r| Some(r.into_inner()));
+        let result = self.finished("checking", result)?;
+        wire::check_response_from_wire(result)
+            .map_err(|e| self.unreadable("checking", e))?
             .map_err(RunFailure::Tool)
     }
 
