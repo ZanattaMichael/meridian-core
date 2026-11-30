@@ -1,0 +1,23 @@
+# A file downloaded from a URL and checked against its sha256 digest.
+#
+# `source` and `checksum` compile to each tool's download: get_url on
+# Ansible, remote_file on Chef, file with a source on Puppet and OpenVox,
+# file.managed with source_hash on Salt. cloud-init refuses them. The URL and
+# digest are placeholders.
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: tools
+spec:
+  target: ansible
+  targetHost:
+    from: inline
+    host: web01.example.com
+  resources:
+    - id: tool
+      type: file
+      params:
+        path: /usr/local/bin/tool
+        source: https://example.com/tools/tool-1.4
+        checksum: sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+        mode: "0755"
