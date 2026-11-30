@@ -21,4 +21,4 @@ test refuses a catalogue entry that names neither.
 (known failures per engine) land; a fault names them so the assertions switch
 on without changing the files.
 
-See [decision 0060](../decisions/0060-a-fault-is-a-document-the-lab-proves.md).
+See [decision 0063](../decisions/0063-a-fault-is-a-document-the-lab-proves.md).

@@ -179,7 +179,7 @@ lab/faults/bad-input-reaches-the-tool.yaml (bad-input-reaches-the-tool)
 
 The proof provisions the lifecycle case, injects the fault, checks that the
 run fails the way the fault expects, and destroys the environment whatever
-came before — as [decision 0060](../decisions/0060-a-fault-is-a-document-the-lab-proves.md)
+came before — as [decision 0063](../decisions/0063-a-fault-is-a-document-the-lab-proves.md)
 describes. `--case NAME` picks the lifecycle case when the file holds more
 than one. `expect.probe` and `expect.knownFailure` are parsed but not asserted
 until the probes ([issue 223](https://github.com/ZanattaMichael/meridian-core/issues/223))
