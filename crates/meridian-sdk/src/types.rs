@@ -303,6 +303,18 @@ pub struct Capabilities {
     /// [`Adoption::None`], which is every plugin built before the field
     /// existed, is never sent one: the host refuses the document first.
     pub adopt: Adoption,
+    /// The target's runner can narrow its tool to the endpoints a run names
+    /// with `--endpoint`: it maps them onto the tool's own narrowing, such
+    /// as Ansible's `--limit`. A run narrowed by `--endpoint` for a target
+    /// that does not say so is refused, so the tool never runs against every
+    /// endpoint. Every plugin built before the field reports false.
+    pub narrow_endpoint: bool,
+    /// The target's runner can narrow its tool to the resources a run names
+    /// with `--resource`: it maps them onto the tool's own narrowing, such
+    /// as Terraform's `-target`. A run narrowed by `--resource` for a target
+    /// that does not say so is refused. Every plugin built before the field
+    /// reports false.
+    pub narrow_resource: bool,
 }
 
 /// How a target takes a thing that already exists under management, which

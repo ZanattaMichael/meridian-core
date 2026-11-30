@@ -78,6 +78,8 @@ fn the_binary_reports_what_the_plugin_is() {
             synthetic_notify: true,
             secrets: true,
             cloud_credentials: true,
+            narrow_endpoint: false,
+            narrow_resource: false,
             adopt: meridian_sdk::Adoption::Import,
             ..Capabilities::default()
         }

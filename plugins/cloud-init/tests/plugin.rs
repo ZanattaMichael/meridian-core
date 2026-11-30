@@ -136,6 +136,8 @@ fn the_host_learns_what_the_plugin_is_from_the_plugin() {
             secrets: false,
             credentials: false,
             cloud_credentials: false,
+            narrow_endpoint: false,
+            narrow_resource: false,
             adopt: meridian_sdk::Adoption::None,
         }
     );

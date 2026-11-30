@@ -513,8 +513,48 @@ impl Run<'_> {
             }
         }
         // A plan that will be written asks each tool that can for the plan
-        // it saved, so the apply can carry out exactly that.
-        context.save_plan = self.mode == Mode::Plan && options.save_plan && info.saves_plans;
+        // it saved, so the apply can carry out exactly that. A narrowed plan
+        // is not written: it covers part of the step, and an apply from it
+        // would be taken for the whole.
+        context.save_plan = self.mode == Mode::Plan
+            && options.save_plan
+            && info.saves_plans
+            && self.options.narrow.is_none();
+
+        // A narrowed run acts on only part of the artifact. Its tool includes
+        // what it must (a resource's own dependencies), but Meridian does not:
+        // a narrowed apply is not the whole step, so it is not recorded as
+        // applied and is kept out of rollback, which would otherwise put back
+        // more than the run touched.
+        let narrowed = context.narrow.as_ref().is_some_and(|n| n.is_narrowed());
+        if narrowed && self.mode == Mode::Apply {
+            let what = match &context.narrow {
+                Some(n) if !n.endpoints.is_empty() && !n.resources.is_empty() => {
+                    "endpoints and resources".to_owned()
+                }
+                Some(n) if !n.endpoints.is_empty() => "endpoints".to_owned(),
+                _ => "resources".to_owned(),
+            };
+            report.warnings.push(Warning {
+                target: stage.target().to_owned(),
+                resource: String::new(),
+                msg: format!(
+                    "this apply was narrowed to {what}, so it is part of the step and is not \
+                     recorded as applied: a full apply still has work to do"
+                ),
+            });
+        }
+        if let Some(n) = context.narrow.as_ref().filter(|n| n.exact) {
+            report.warnings.push(Warning {
+                target: stage.target().to_owned(),
+                resource: String::new(),
+                msg: format!(
+                    "--exact runs only the named resource(s) {}; the tool still includes \
+                     whatever it must for them to exist",
+                    n.resources.join(", ")
+                ),
+            });
+        }
 
         // A resumed run leaves alone what the run it continues already
         // applied, as long as the document still compiles to the same thing.
@@ -717,18 +757,20 @@ impl Run<'_> {
                 report.previous_good = last.map(|l| l.last_good).unwrap_or_default();
                 // Kept without the stage's secrets, which are wiped when the
                 // stage ends; a rollback fetches them again at its turn.
-                self.touched.push(rollback::Touched {
-                    id: id.clone(),
-                    target: stage.target().to_owned(),
-                    context: RunContext {
-                        secrets: meridian_sdk::Secrets::none(),
-                        credential: None,
-                        ..context.clone()
-                    },
-                    previous: report.previous_good.clone(),
-                    attempted: hash.clone(),
-                    masker: Masker::new(),
-                });
+                if !narrowed {
+                    self.touched.push(rollback::Touched {
+                        id: id.clone(),
+                        target: stage.target().to_owned(),
+                        context: RunContext {
+                            secrets: meridian_sdk::Secrets::none(),
+                            credential: None,
+                            ..context.clone()
+                        },
+                        previous: report.previous_good.clone(),
+                        attempted: hash.clone(),
+                        masker: Masker::new(),
+                    });
+                }
                 let outcome = target.apply_with(&context, &emitted.artifact, &mut log, stop);
                 let pending = self.pending(&id);
                 match outcome {
@@ -742,8 +784,10 @@ impl Run<'_> {
                                 }
                             }
                         }
-                        self.record(&id, stage.target(), &hash, true);
-                        self.snapshot(&id, &emitted.artifact, &report.previous_good);
+                        self.record(&id, stage.target(), &hash, !narrowed);
+                        if !narrowed {
+                            self.snapshot(&id, &emitted.artifact, &report.previous_good);
+                        }
                         self.learn(&id, &applied.outputs);
                         // The triggered actions are recorded before any
                         // runs, so a run that dies between leaves them for
@@ -1002,6 +1046,38 @@ impl Run<'_> {
                      it. Remove adopt; {takers}",
                     r.id,
                     r.adopt,
+                    document.target()
+                ));
+            }
+        }
+        // A narrowed run: the tool must be able to act on only part of the
+        // artifact, or it would run against everything the document says. A
+        // target says so in its capabilities; every plugin built before the
+        // field reports false, so a narrowed run of it is refused here rather
+        // than silently running against every endpoint or resource.
+        if let Some(narrow) = self.options.narrow.as_ref() {
+            let caps = self
+                .registry
+                .target(document.target())
+                .map(|t| t.info().capabilities)
+                .unwrap_or_default();
+            if !narrow.endpoints.is_empty() && !caps.narrow_endpoint {
+                return Read::Failed(format!(
+                    "the run is narrowed to the endpoint(s) {} and target {:?} cannot narrow \
+                     its tool to them (unsupported-narrow-endpoint), so the tool would run \
+                     against every endpoint. Run the whole step, or use a target that maps \
+                     --endpoint onto its tool",
+                    narrow.endpoints.join(", "),
+                    document.target()
+                ));
+            }
+            if !narrow.resources.is_empty() && !caps.narrow_resource {
+                return Read::Failed(format!(
+                    "the run is narrowed to the resource(s) {} and target {:?} cannot narrow \
+                     its tool to them (unsupported-narrow-resource), so the tool would run \
+                     against every resource. Run the whole step, or use a target that maps \
+                     --resource onto its tool",
+                    narrow.resources.join(", "),
                     document.target()
                 ));
             }
@@ -1586,6 +1662,7 @@ impl Run<'_> {
             save_plan: false,
             saved_plan: None,
             debug_level: 0,
+            narrow: self.options.narrow.clone(),
         })
     }
 
