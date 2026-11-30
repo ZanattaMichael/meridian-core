@@ -1109,3 +1109,11 @@ fn a_mount_is_mount_mounted_and_persisted() {
     let err = refusal("    - id: data\n      type: mount\n      state: unmounted\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n");
     assert_eq!(err.rule, "unsupported-state", "{}", err.msg);
 }
+
+#[test]
+fn a_mount_point_is_made_and_absent_needs_only_the_path() {
+    assert!(sls("    - id: data\n      type: mount\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n").contains("mkmnt: true"));
+    let text = sls("    - id: data\n      type: mount\n      state: absent\n      params:\n        path: /srv/data\n");
+    assert!(text.contains("mount.unmounted:"), "{text}");
+    assert!(!text.contains("mkmnt"), "{text}");
+}

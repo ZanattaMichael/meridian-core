@@ -38,7 +38,7 @@ Changing `spec.target` moves a document between them, within each tool's limits.
 | `user` | a user account | `present` (default), `absent` | `name` |
 | `group` | a group | `present` (default), `absent` | `name` |
 | `cron` | a scheduled command | `present` (default), `absent` | `name`, `command` |
-| `mount` | a filesystem mount and its /etc/fstab line | `mounted` (default), `unmounted`, `absent` | `path`, `device`, `fstype` |
+| `mount` | a filesystem mount and its /etc/fstab line | `mounted` (default), `unmounted`, `absent` | `path`; `device`, `fstype` unless `absent` |
 | `exec` | a command to run | none | `command` |
 
 Params, states and actions: [resource types](../resource-types.md).

@@ -464,6 +464,18 @@ const CASES: &[Case] = &[
     ),
     case(
         "mount",
+        "state `absent` by `path` alone",
+        Varies,
+        "    - id: a\n      type: mount\n      state: absent\n      params:\n        path: /srv/data\n",
+    ),
+    case(
+        "mount",
+        "mount point does not exist yet",
+        Same,
+        "    - id: a\n      type: mount\n      params:\n        path: /mnt/new/data\n        device: UUID=3e6be9de-8139-4a1b-9106-a43f08d823a6\n        fstype: ext4\n",
+    ),
+    case(
+        "mount",
         "no `fstype`",
         Same,
         "    - id: a\n      type: mount\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n",

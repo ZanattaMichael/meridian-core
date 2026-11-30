@@ -191,19 +191,19 @@ cron type is `native/cron`.
 
 | | |
 |---|---|
-| Params | `path` (the mount point, absolute), `device`, `fstype` (required); `options` (default `defaults`). Each is one /etc/fstab field, no spaces |
+| Params | `path` (the mount point, absolute, required); `device`, `fstype` (required unless `absent`); `options` (default `defaults`). Each is one /etc/fstab field, no spaces |
 | States | `mounted` (default: in /etc/fstab and mounted), `unmounted` (in /etc/fstab, not mounted), `absent` (unmounted and out of /etc/fstab). Salt: no `unmounted`. cloud-init: `mounted` only |
 | Can be notified | no |
 
 | Target | Compiles to |
 |---|---|
-| ansible | `ansible.posix.mount` (`src`, `opts`); needs the `ansible.posix` collection |
+| ansible | `ansible.posix.mount` (`src`, `opts`); needs the `ansible.posix` collection (in `ansible`, not `ansible-core`) |
 | puppet, openvox | `mount` (`name`, `device`, `fstype`, `options`) |
-| chef | `mount` (`mount_point`); actions `[:mount, :enable]`, `[:umount, :enable]`, `[:umount, :disable]` |
-| salt | `mount.mounted` with `persist: true`; `absent` is `mount.unmounted` with `persist: true` |
+| chef | `mount` (`mount_point`); actions `[:mount, :enable]`, `[:umount, :enable]`, `[:umount, :disable]`. `UUID=` and `LABEL=` become `device_type` |
+| salt | `mount.mounted` with `persist: true`, `mkmnt: true`; `absent` is `mount.unmounted` with `persist: true` |
 | cloud-init | a `runcmd` line: `mkdir -p`, the /etc/fstab line appended, `mount` |
 
-The tool's own mount type is `native/mount`.
+A missing mount point is created on every target (Chef `directory`, Puppet `file`, Salt `mkmnt`). The tool's own mount type is `native/mount`.
 
 ```yaml
 - id: data

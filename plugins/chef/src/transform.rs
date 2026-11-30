@@ -326,25 +326,38 @@ fn cron_block(r: &Resource) -> Result<Block, CompileError> {
 }
 
 /// A `mount`: Chef's `mount`, with `:enable` or `:disable` for its line in
-/// /etc/fstab.
-fn mount_block(r: &Resource) -> Result<Block, CompileError> {
+/// /etc/fstab. A mount point that does not exist yet is created first, as
+/// Ansible and cloud-init do. `UUID=` and `LABEL=` are Chef's `device_type`:
+/// a `device` Chef takes as a path must exist.
+fn mount_blocks(r: &Resource) -> Result<Vec<Block>, CompileError> {
     let m = meridian_sdk::schema::mount(r).map_err(|e| CompileError {
         target: NAME.to_owned(),
         ..e
     })?;
     let text = |s: &str| Value::String(s.to_owned());
-    let properties = BTreeMap::from([
-        ("mount_point".to_owned(), text(&m.path)),
-        ("device".to_owned(), text(&m.device)),
-        ("fstype".to_owned(), text(&m.fstype)),
-        ("options".to_owned(), text(&m.options)),
-    ]);
+    let mut properties = BTreeMap::from([("mount_point".to_owned(), text(&m.path))]);
+    if m.state != "absent" {
+        let (device, device_type) = if let Some(uuid) = m.device.strip_prefix("UUID=") {
+            (uuid, Some("uuid"))
+        } else if let Some(label) = m.device.strip_prefix("LABEL=") {
+            (label, Some("label"))
+        } else {
+            (m.device.as_str(), None)
+        };
+        properties.insert("device".to_owned(), text(device));
+        if let Some(kind) = device_type {
+            // Chef coerces the text to the symbol.
+            properties.insert("device_type".to_owned(), text(kind));
+        }
+        properties.insert("fstype".to_owned(), text(&m.fstype));
+        properties.insert("options".to_owned(), text(&m.options));
+    }
     let actions = match m.state {
         "mounted" => ["mount", "enable"],
         "unmounted" => ["umount", "enable"],
         _ => ["umount", "disable"],
     };
-    Ok(Block {
+    let mount = Block {
         resource: "mount".to_owned(),
         name: r.id.clone(),
         properties,
@@ -353,7 +366,21 @@ fn mount_block(r: &Resource) -> Result<Block, CompileError> {
         notifies: Vec::new(),
         resource_id: r.id.clone(),
         pos: r.pos.clone(),
-    })
+    };
+    if m.state == "absent" {
+        return Ok(vec![mount]);
+    }
+    let point = Block {
+        resource: "directory".to_owned(),
+        name: m.path.clone(),
+        properties: BTreeMap::from([("recursive".to_owned(), Value::Bool(true))]),
+        actions: vec!["create".to_owned()],
+        only_if: r.runtime_when.clone(),
+        notifies: Vec::new(),
+        resource_id: r.id.clone(),
+        pos: r.pos.clone(),
+    };
+    Ok(vec![point, mount])
 }
 
 /// A `packageRepository`: `apt_repository` or `yum_repository`.
@@ -452,7 +479,7 @@ fn blocks_for(r: &Resource) -> Result<Vec<Block>, CompileError> {
         return Ok(vec![cron_block(r)?]);
     }
     if r.r#type == "mount" {
-        return Ok(vec![mount_block(r)?]);
+        return mount_blocks(r);
     }
     let m = mapping(&r.r#type).ok_or_else(|| unsupported_type(r))?;
 

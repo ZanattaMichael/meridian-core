@@ -126,7 +126,7 @@ Unlisted params (`unsupported-param`) and states (`unsupported-state`) are refus
 | `user` | `user` | `present` (`:create`, default), `absent` (`:remove`) | `name` (`username`), `uid`, `home`, `shell`, `system`, `groups` | `name` |
 | `group` | `group` | `present` (`:create`, default), `absent` (`:remove`) | `name` (`group_name`), `gid`, `system` | `name` |
 | `cron` | `cron`, named by `name` | `present` (`:create`, default), `absent` (`:delete`) | `name`, `command`, `user`, `minute`, `hour`, `day`, `month`, `weekday` | `name`, `command` |
-| `mount` | `mount` | `mounted` (`[:mount, :enable]`, default), `unmounted` (`[:umount, :enable]`), `absent` (`[:umount, :disable]`) | `path` (`mount_point`), `device`, `fstype`, `options` | `path`, `device`, `fstype` |
+| `mount` | `mount` | `mounted` (`[:mount, :enable]`, default), `unmounted` (`[:umount, :enable]`), `absent` (`[:umount, :disable]`) | `path` (`mount_point`), `device` (`UUID=`/`LABEL=` as `device_type`), `fstype`, `options`; a `directory` for the mount point first | `path`; `device`, `fstype` unless `absent` |
 | `exec` | `execute` | none; an exec has no state and always has `action :run` | `command`, `chdir` (`cwd`), `creates`, `shell` | `command` |
 
 - The **id is the Chef resource name**; the managed thing comes from `name` or `path`. Two

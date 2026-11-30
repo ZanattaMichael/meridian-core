@@ -2328,8 +2328,6 @@
                 },
                 "additionalProperties": false,
                 "required": [
-                  "device",
-                  "fstype",
                   "path"
                 ]
               },
@@ -4384,8 +4382,6 @@
                 },
                 "additionalProperties": false,
                 "required": [
-                  "device",
-                  "fstype",
                   "path"
                 ]
               },
@@ -7225,8 +7221,6 @@
                 },
                 "additionalProperties": false,
                 "required": [
-                  "device",
-                  "fstype",
                   "path"
                 ]
               },
@@ -8647,8 +8641,6 @@
                 },
                 "additionalProperties": false,
                 "required": [
-                  "device",
-                  "fstype",
                   "path"
                 ]
               },
@@ -9302,8 +9294,6 @@
                 },
                 "additionalProperties": false,
                 "required": [
-                  "device",
-                  "fstype",
                   "path"
                 ]
               },

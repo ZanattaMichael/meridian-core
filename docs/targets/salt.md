@@ -339,7 +339,7 @@ Every shared type, state and param accepted. Any other type is a
 
 | `state` | Compiles to | Params |
 |---|---|---|
-| `mounted` (default) | `mount.mounted`, `persist: true` | `path` → `name`, `device`, `fstype`, `options` → `opts` |
+| `mounted` (default) | `mount.mounted`, `persist: true`, `mkmnt: true` | `path` → `name`, `device`, `fstype`, `options` → `opts` |
 | `absent` | `mount.unmounted`, `persist: true` | `path` → `name`, `device` |
 | `unmounted` | refused: Salt has no state that keeps the /etc/fstab line unmounted | |
 

@@ -143,7 +143,7 @@ Unlisted params (`unsupported-param`) and states (`unsupported-state`) are refus
 | `user` | `ansible.builtin.user` | `present` (default), `absent` | `name`, `uid`, `home`, `shell`, `system`, `groups` | `name` |
 | `group` | `ansible.builtin.group` | `present` (default), `absent` | `name`, `gid`, `system` | `name` |
 | `cron` | `ansible.builtin.cron` | `present` (default), `absent` | `name`, `command` (`job`), `user`, `minute`, `hour`, `day`, `month`, `weekday` | `name`, `command` |
-| `mount` | `ansible.posix.mount` | `mounted` (default), `unmounted`, `absent` | `path`, `device` (`src`), `fstype`, `options` (`opts`) | `path`, `device`, `fstype` |
+| `mount` | `ansible.posix.mount` (needs the `ansible.posix` collection: in the `ansible` package, not in `ansible-core`) | `mounted` (default), `unmounted`, `absent` | `path`, `device` (`src`), `fstype`, `options` (`opts`) | `path`; `device`, `fstype` unless `absent` |
 | `exec` | `ansible.builtin.command`, or `ansible.builtin.shell` with `shell: true` | none; an exec has no state | `command` (`cmd`), `chdir`, `creates`, `removes`, `shell` | `command` |
 
 - The **id is the task name** (one line, not empty); changes are read back by it.

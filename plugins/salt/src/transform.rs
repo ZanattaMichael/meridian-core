@@ -498,16 +498,24 @@ fn mount_state(r: &Resource) -> Result<State, CompileError> {
     let text = |s: &str| Value::String(s.to_owned());
     let mut args = BTreeMap::from([
         ("name".to_owned(), text(&m.path)),
-        ("device".to_owned(), text(&m.device)),
         ("persist".to_owned(), Value::Bool(true)),
     ]);
     let function = match m.state {
         "mounted" => {
+            args.insert("device".to_owned(), text(&m.device));
             args.insert("fstype".to_owned(), text(&m.fstype));
             args.insert("opts".to_owned(), text(&m.options));
+            // Ansible and cloud-init create a missing mount point; so does
+            // Salt, when told.
+            args.insert("mkmnt".to_owned(), Value::Bool(true));
             "mounted"
         }
-        "absent" => "unmounted",
+        "absent" => {
+            if !m.device.is_empty() {
+                args.insert("device".to_owned(), text(&m.device));
+            }
+            "unmounted"
+        }
         _ => {
             return Err(refuse(
                 r,

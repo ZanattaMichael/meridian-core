@@ -503,7 +503,6 @@ fn task_for(r: &Resource, state: &str) -> Result<Task, CompileError> {
     })
 }
 
-/// A `cron` job: `ansible.builtin.cron`.
 /// A `mount`: `ansible.posix.mount`, which keeps /etc/fstab and the mount
 /// in step.
 fn mount_task(r: &Resource) -> Result<Task, CompileError> {
@@ -512,13 +511,15 @@ fn mount_task(r: &Resource) -> Result<Task, CompileError> {
         ..e
     })?;
     let text = |s: &str| Value::String(s.to_owned());
-    let args = BTreeMap::from([
+    let mut args = BTreeMap::from([
         ("path".to_owned(), text(&m.path)),
-        ("src".to_owned(), text(&m.device)),
-        ("fstype".to_owned(), text(&m.fstype)),
-        ("opts".to_owned(), text(&m.options)),
         ("state".to_owned(), text(m.state)),
     ]);
+    if m.state != "absent" {
+        args.insert("src".to_owned(), text(&m.device));
+        args.insert("fstype".to_owned(), text(&m.fstype));
+        args.insert("opts".to_owned(), text(&m.options));
+    }
     Ok(Task {
         name: r.id.clone(),
         module: "ansible.posix.mount".to_owned(),
@@ -531,6 +532,7 @@ fn mount_task(r: &Resource) -> Result<Task, CompileError> {
     })
 }
 
+/// A `cron` job: `ansible.builtin.cron`.
 fn cron_task(r: &Resource) -> Result<Task, CompileError> {
     let job = meridian_sdk::schema::cron_job(r).map_err(|e| CompileError {
         target: NAME.to_owned(),

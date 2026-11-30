@@ -1128,7 +1128,9 @@ pub const MOUNT_STATES: &[&str] = &["absent", "mounted", "unmounted"];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mount {
     pub path: String,
+    /// Empty for `absent` when not given.
     pub device: String,
+    /// Empty for `absent` when not given.
     pub fstype: String,
     pub options: String,
     /// `mounted`, `unmounted` or `absent`.
@@ -1138,14 +1140,7 @@ pub struct Mount {
 /// What a `mount` takes, for a target's editor schemas.
 /// `states` is what the target takes: [`MOUNT_STATES`], or fewer.
 pub fn mount_schema(states: &[&str]) -> ResourceSchema {
-    shared(
-        "mount",
-        MOUNT_PARAMS,
-        &["device", "fstype", "path"],
-        states,
-        "mounted",
-        &[],
-    )
+    shared("mount", MOUNT_PARAMS, &["path"], states, "mounted", &[])
 }
 
 /// Puts [`mount_schema`] in its place among the shared types in a target's list.
@@ -1158,6 +1153,7 @@ pub fn insert_mount_schema(schemas: &mut Vec<ResourceSchema>, states: &[&str]) {
 }
 
 /// Reads a `mount`: required params, one word each, an absolute mount point.
+/// `device` and `fstype` are required unless the state is `absent`.
 pub fn mount(resource: &Resource) -> Result<Mount, CompileError> {
     check_shared(resource)?;
     let fail = |rule: &rules::Rule, msg: String| CompileError::for_resource(resource, rule, msg);
@@ -1223,10 +1219,12 @@ pub fn mount(resource: &Resource) -> Result<Mount, CompileError> {
             ))
         }
     };
+    // A mount is removed by its path; what it held matters only to keep it.
+    let kept = if state == "absent" { Some("") } else { None };
     Ok(Mount {
         path,
-        device: word("device", None)?,
-        fstype: word("fstype", None)?,
+        device: word("device", kept)?,
+        fstype: word("fstype", kept)?,
         options: word("options", Some("defaults"))?,
         state,
     })
@@ -1568,6 +1566,16 @@ mod tests {
                 .collect(),
             ..Resource::default()
         }
+    }
+
+    #[test]
+    fn a_mount_is_removed_by_its_path_alone() {
+        let text = |s: &str| Value::String(s.to_owned());
+        let mut r = resource("mount", &[("path", text("/srv/data"))]);
+        assert_eq!(mount(&r).unwrap_err().rule, "missing-param");
+        r.state = "absent".to_owned();
+        let m = mount(&r).unwrap();
+        assert_eq!((m.state, m.device.as_str()), ("absent", ""));
     }
 
     #[test]

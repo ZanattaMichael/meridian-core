@@ -620,3 +620,11 @@ fn a_mount_is_ansible_posix_mount() {
         assert!(playbook.contains(line), "{line} in {playbook}");
     }
 }
+
+#[test]
+fn an_absent_mount_needs_only_its_path() {
+    let emitted = compile("    - id: data\n      type: mount\n      state: absent\n      params:\n        path: /srv/data\n").unwrap();
+    let playbook = &emitted.artifact.files["playbook.yml"];
+    assert!(playbook.contains("state: absent"), "{playbook}");
+    assert!(!playbook.contains("src:"), "{playbook}");
+}

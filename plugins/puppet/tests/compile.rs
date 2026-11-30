@@ -584,3 +584,18 @@ fn a_mount_is_puppets_mount() {
         assert!(squeezed.contains(line), "{line} in {site}");
     }
 }
+
+#[test]
+fn a_mount_requires_its_mount_point() {
+    let site = manifest("    - id: data\n      type: mount\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n");
+    let squeezed = site.split_whitespace().collect::<Vec<_>>().join(" ");
+    for line in [
+        "file { 'data': ensure => directory, path => '/srv/data',",
+        "require => File['data'],",
+    ] {
+        assert!(squeezed.contains(line), "{line} in {site}");
+    }
+    let site = manifest("    - id: data\n      type: mount\n      state: absent\n      params:\n        path: /srv/data\n");
+    assert!(!site.contains("file {"), "{site}");
+    assert!(site.contains("ensure => absent"), "{site}");
+}

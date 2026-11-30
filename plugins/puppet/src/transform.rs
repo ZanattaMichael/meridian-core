@@ -319,7 +319,11 @@ pub(crate) fn transform(graph: &ResourceGraph) -> Result<Manifest, CompileError>
             target: NAME.to_owned(),
             ..e
         })?;
-        resources.push(declaration_for(resource, &graph.secrets)?);
+        let declaration = declaration_for(resource, &graph.secrets)?;
+        if let Some(point) = mount_point(resource, &declaration) {
+            resources.push(point);
+        }
+        resources.push(declaration);
     }
     let mut notify = notifications(graph, &resources)?;
     for declaration in &mut resources {
@@ -557,17 +561,50 @@ fn mount_declaration(r: &Resource) -> Result<Declaration, CompileError> {
         ));
     }
     let text = |s: &str| Attr::Value(Value::String(s.to_owned()));
-    let attrs = BTreeMap::from([
+    let mut attrs = BTreeMap::from([
         ("ensure".to_owned(), Attr::Bare(m.state)),
         ("name".to_owned(), text(&m.path)),
-        ("device".to_owned(), text(&m.device)),
-        ("fstype".to_owned(), text(&m.fstype)),
-        ("options".to_owned(), text(&m.options)),
     ]);
+    let mut require = Vec::new();
+    if m.state != "absent" {
+        attrs.insert("device".to_owned(), text(&m.device));
+        attrs.insert("fstype".to_owned(), text(&m.fstype));
+        attrs.insert("options".to_owned(), text(&m.options));
+        require.push(Reference {
+            r#type: "file".to_owned(),
+            title: r.id.clone(),
+        });
+    }
     Ok(Declaration {
         r#type: "mount".to_owned(),
         title: r.id.clone(),
         attrs,
+        require,
+        notify: Vec::new(),
+        native: false,
+        resource_id: r.id.clone(),
+        pos: r.pos.clone(),
+    })
+}
+
+/// The directory a shared `mount` that is kept needs, declared before it:
+/// Puppet's `mount` fails on a missing mount point, where Ansible and
+/// cloud-init create it. The mount already requires it by its title.
+fn mount_point(r: &Resource, d: &Declaration) -> Option<Declaration> {
+    if d.r#type != "mount" || d.native || d.require.is_empty() {
+        return None;
+    }
+    let path = match d.attrs.get("name") {
+        Some(Attr::Value(v)) => v.clone(),
+        _ => return None,
+    };
+    Some(Declaration {
+        r#type: "file".to_owned(),
+        title: r.id.clone(),
+        attrs: BTreeMap::from([
+            ("ensure".to_owned(), Attr::Bare("directory")),
+            ("path".to_owned(), Attr::Value(path)),
+        ]),
         require: Vec::new(),
         notify: Vec::new(),
         native: false,

@@ -128,6 +128,8 @@ where the tools themselves differ; the cells say how, and the
 | `path`, `device` and `fstype` | yes | ok | ok | ok | ok | ok | ok |
 | state `unmounted` | no | ok | ok | `unsupported-state` | ok | ok | `unsupported-state` |
 | state `absent` | no | ok | ok | `unsupported-state` | ok | ok | ok |
+| state `absent` by `path` alone | no | ok | ok | `unsupported-state` | ok | ok | ok |
+| mount point does not exist yet | yes | ok | ok | ok | ok | ok | ok |
 | no `fstype` | yes | `missing-param` | `missing-param` | `missing-param` | `missing-param` | `missing-param` | `missing-param` |
 | a relative `path` | yes | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` |
 
