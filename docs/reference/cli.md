@@ -572,9 +572,13 @@ not be destroyed.
 [`Fault`](../operations/lab.md#faults) against a lifecycle case: it provisions
 the environment, injects the fault, checks the run then fails with the
 expected cause word and resource, checks `diagnose` names the resource first
-when the fault says so, and destroys the environment. `--case NAME` picks the
-lifecycle case (name or 1-based place; the first when not given). Exits `1`
-unless the proof passes.
+when the fault says so, and destroys the environment and whatever the
+injection document made. A command injection is refused for any target other
+than `fake`: the command would run on this machine, not on the endpoint.
+`expect.probe` and `expect.knownFailure` are not asserted yet, and the proof
+reports a skipped `probe`/`knownFailure` phase for each one the fault names.
+`--case NAME` picks the lifecycle case (name or 1-based place; the first when
+not given). Exits `1` unless the proof passes.
 
 ### `fmt`
 

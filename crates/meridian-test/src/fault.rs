@@ -38,10 +38,13 @@ pub struct Applies {
 /// `spec.inject`: exactly one way to break the environment.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Inject {
-    /// A command run on the endpoint, after provisioning.
+    /// A command run on the endpoint, after provisioning. Only the fake
+    /// target's endpoint is the machine the proof runs on, so a command
+    /// injection is refused for any other target.
     Command(Vec<String>),
-    /// A Meridian document applied outside the provisioned run's state, so
-    /// the tool's own record no longer matches the world.
+    /// A Meridian document applied against the proof's state and run id,
+    /// in a stage of its own, so the tool's own record is changed the way
+    /// the fault describes. It is destroyed with the environment.
     Document(PathBuf),
 }
 

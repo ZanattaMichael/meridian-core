@@ -558,8 +558,42 @@ fn runs(document: &meridian_ir::Document, selector: &Selector, data: &Data) -> b
                 .unwrap_or(true))
 }
 
+/// Every target a proof runs against: the selected documents', and — when the
+/// fault injects a document — that document's too. Each is applied, so each
+/// must be able to destroy.
+fn proof_targets<'a>(
+    bundle: &'a Bundle,
+    selector: &Selector,
+    data: &Data,
+    injected: Option<&'a Bundle>,
+) -> Vec<&'a str> {
+    let mut targets: Vec<&str> = bundle
+        .documents
+        .iter()
+        .filter(|d| runs(d, selector, data))
+        .map(|d| d.target())
+        .collect();
+    if let Some(injected) = injected {
+        // The injection document is applied whole, so every document it
+        // holds that runs, runs.
+        let all = Selector::all();
+        targets.extend(
+            injected
+                .documents
+                .iter()
+                .filter(|d| runs(d, &all, data))
+                .map(|d| d.target()),
+        );
+    }
+    targets
+}
+
 /// The file in a lifecycle case's scratch directory that holds its run id.
 const RUN_ID_FILE: &str = "run-id";
+
+/// The one target whose endpoint is the machine the proof runs on, so the one
+/// a command injection is proven against.
+const FAKE_TARGET: &str = "fake";
 
 /// A run id no other run is likely to have: `t` and 8 hex digits, from the
 /// time, the process and the case's directory.
@@ -728,6 +762,42 @@ mod tests {
             .join(format!("{}-{}", 1, slug("..")));
         assert!(dir.starts_with("state/tests"));
     }
+
+    #[test]
+    fn a_proof_checks_what_an_injection_document_targets_too() {
+        let dir = std::env::temp_dir().join("meridian-test-proof-targets");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, target: &str| {
+            let path = dir.join(format!("{name}.yaml"));
+            let document = r#"apiVersion: meridian/v1
+kind: Infrastructure
+metadata: { name: NAME }
+spec:
+  target: TARGET
+  resources:
+    - id: motd
+      type: file
+      params:
+        content: hello
+"#
+            .replace("NAME", name)
+            .replace("TARGET", target);
+            std::fs::write(&path, document).unwrap();
+            path
+        };
+        let bundle = meridian_ir::load(&[write("site", FAKE_TARGET)]).unwrap();
+        let injected = meridian_ir::load(&[write("extra", "elsewhere")]).unwrap();
+        let data = Data::new();
+        assert_eq!(
+            proof_targets(&bundle, &Selector::all(), &data, None),
+            vec![FAKE_TARGET]
+        );
+        assert_eq!(
+            proof_targets(&bundle, &Selector::all(), &data, Some(&injected)),
+            vec![FAKE_TARGET, "elsewhere"]
+        );
+    }
 }
 
 /// What proving one fault against a lifecycle environment came to.
@@ -895,13 +965,38 @@ fn fault_run(
             scratch.display()
         ));
     }
+    // A document injection is applied, and so destroyed, as its own document:
+    // load it with the rest, so a fault that cannot be proven is refused
+    // before anything is provisioned.
+    let injection = match &fault.inject {
+        crate::fault::Inject::Document(path) => {
+            let shown = path.display().to_string();
+            match meridian_ir::load(std::slice::from_ref(path)) {
+                Ok(injected) => match injected.validate() {
+                    Ok(()) => Some(injected),
+                    Err(e) => {
+                        return Err(format!("the injection document {shown} is not valid: {e}"))
+                    }
+                },
+                Err(e) => return Err(format!("the injection document {shown} does not load: {e}")),
+            }
+        }
+        crate::fault::Inject::Command(_) => None,
+    };
+    let targets = proof_targets(&bundle, &selector, &data, injection.as_ref());
+    // A command injection runs where the proof runs: on this machine, in the
+    // scratch directory. Only the fake target's endpoint is this machine.
+    if matches!(fault.inject, crate::fault::Inject::Command(_)) {
+        if let Some(other) = targets.iter().copied().find(|t| *t != FAKE_TARGET) {
+            return Err(format!(
+                "the injection command runs on this machine, in the scratch directory, and not \
+                 on the endpoint the document targeting {other:?} names: a command injection is \
+                 only proven against the fake target today"
+            ));
+        }
+    }
     let mut cannot: Vec<String> = Vec::new();
-    for document in bundle
-        .documents
-        .iter()
-        .filter(|d| runs(d, &selector, &data))
-    {
-        let target = document.target();
+    for &target in &targets {
         match runner.registry.target(target) {
             Some(t) if t.info().destroys => {}
             Some(_) => {
@@ -996,29 +1091,18 @@ fn fault_run(
                     }
                 }
             }
-            crate::fault::Inject::Document(path) => {
-                let shown = path.display().to_string();
-                match meridian_ir::load(std::slice::from_ref(path)) {
-                    Ok(injected) => match injected.validate() {
-                        Ok(()) => {
-                            let report = run_selected(
-                                &injected,
-                                runner.registry,
-                                Mode::Apply,
-                                &options(&data),
-                                &Selector::all(),
-                                &mut Quiet,
-                            );
-                            if let Some(refusal) = &report.refused {
-                                failures
-                                    .push(format!("the injection document was refused: {refusal}"));
-                            }
-                        }
-                        Err(e) => failures
-                            .push(format!("the injection document {shown} is not valid: {e}")),
-                    },
-                    Err(e) => {
-                        failures.push(format!("the injection document {shown} does not load: {e}"))
+            crate::fault::Inject::Document(_) => {
+                if let Some(injection) = injection.as_ref() {
+                    let report = run_selected(
+                        injection,
+                        runner.registry,
+                        Mode::Apply,
+                        &options(&data),
+                        &Selector::all(),
+                        &mut Quiet,
+                    );
+                    if let Some(refusal) = &report.refused {
+                        failures.push(format!("the injection document was refused: {refusal}"));
                     }
                 }
             }
@@ -1138,6 +1222,27 @@ fn fault_run(
     ran.run_id = check_id.clone();
     ran.phase("check", started, failures);
 
+    // An expectation nothing asserts yet is said so, not passed over: a fault
+    // that names a probe or a known failure must not pass silently.
+    if let Some(probe) = &fault.expect.probe {
+        ran.skip(
+            "probe",
+            format!(
+                "expect.probe {probe:?} is not asserted yet (issue 223): a probe that does not \
+                 find the fault does not fail this proof"
+            ),
+        );
+    }
+    if let Some(known) = &fault.expect.known_failure {
+        ran.skip(
+            "knownFailure",
+            format!(
+                "expect.knownFailure {known:?} is not asserted yet (issue 225): the known-failure \
+                 registry is not consulted"
+            ),
+        );
+    }
+
     // Diagnose: the command the issue says must find the fault.
     let started = Instant::now();
     let mut failures = Vec::new();
@@ -1186,8 +1291,27 @@ fn fault_run(
         );
         return Ok(ran);
     }
-    let destroyed = run(Mode::Destroy, &data);
     let mut failures = Vec::new();
+    // What the injection document made is destroyed too, first: it was
+    // applied last, and its resources are its own stage's, which the
+    // environment's destroy does not reach.
+    if let Some(injection) = &injection {
+        let undone = run_selected(
+            injection,
+            runner.registry,
+            Mode::Destroy,
+            &options(&data),
+            &Selector::all(),
+            &mut Quiet,
+        );
+        if let Some(refusal) = &undone.refused {
+            failures.push(format!(
+                "the injection document's destroy was refused: {refusal}"
+            ));
+        }
+        failures.extend(stage_failures(&undone));
+    }
+    let destroyed = run(Mode::Destroy, &data);
     if let Some(refusal) = &destroyed.refused {
         failures.push(format!("the destroy was refused: {refusal}"));
     }

@@ -189,3 +189,113 @@ fn the_catalogue_parses_and_every_fault_names_a_finder() {
     }
     assert!(count > 0, "the catalogue holds no faults");
 }
+
+/// Writes the fault file again with `inject` in place of the command, and
+/// `expect_extra` appended to `spec.expect`.
+fn write_fault(dir: &Path, inject: &str, expect_extra: &str) {
+    let fault = format!(
+        "\
+apiVersion: meridian/v1
+kind: Fault
+metadata:
+  name: content-turns-fail
+spec:
+  applies: {{ category: infrastructure }}
+  inject:
+    {inject}
+  expect:
+    run: failed
+    cause: resource-failed
+    resource: data.json
+    diagnose: {{ first: data.json }}
+{expect_extra}"
+    );
+    fs::write(dir.join("content-turns-fail.fault.yaml"), fault).unwrap();
+}
+
+#[test]
+fn a_command_injection_is_refused_where_it_would_not_run_on_the_endpoint() {
+    let dir = scratch("elsewhere", "sh, -c, \"true\"", "resource-failed");
+    let site = fs::read_to_string(dir.join("site.yaml")).unwrap();
+    fs::write(
+        dir.join("site.yaml"),
+        site.replace("target: fake", "target: ssh"),
+    )
+    .unwrap();
+    let out = meridian(
+        &dir,
+        &[
+            "lab",
+            "fault",
+            "content-turns-fail.fault.yaml",
+            "--environment",
+            "site.test.yaml",
+        ],
+    );
+    let shown = text(&out);
+    assert!(!out.status.success(), "{shown}");
+    assert!(
+        shown.contains("only proven against the fake target today"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn an_injection_documents_targets_are_checked_before_anything_is_provisioned() {
+    let dir = scratch("injection-elsewhere", "sh, -c, \"true\"", "resource-failed");
+    fs::write(
+        dir.join("extra.yaml"),
+        SITE.replace("name: site", "name: extra")
+            .replace("target: fake", "target: ssh"),
+    )
+    .unwrap();
+    write_fault(&dir, "document: extra.yaml", "");
+    let out = meridian(
+        &dir,
+        &[
+            "lab",
+            "fault",
+            "content-turns-fail.fault.yaml",
+            "--environment",
+            "site.test.yaml",
+        ],
+    );
+    let shown = text(&out);
+    assert!(!out.status.success(), "{shown}");
+    assert!(
+        shown.contains("no plugin serves the target \"ssh\""),
+        "{shown}"
+    );
+    assert!(
+        !shown.contains("provision:"),
+        "nothing may be provisioned before the injection document is checked: {shown}"
+    );
+}
+
+#[test]
+fn an_expectation_nothing_asserts_is_reported_and_does_not_fail_the_proof() {
+    let dir_str = scratch_dir("unasserted").display().to_string();
+    let words = format!("sh, -c, \"printf 'text: FAIL\\\\n' > {dir_str}/site.data.yaml\"");
+    let dir = scratch("unasserted", &words, "resource-failed");
+    write_fault(
+        &dir,
+        &format!("command: [{words}]"),
+        "    probe: service-running\n    knownFailure: registry\n",
+    );
+    let out = meridian(
+        &dir,
+        &[
+            "lab",
+            "fault",
+            "content-turns-fail.fault.yaml",
+            "--environment",
+            "site.test.yaml",
+        ],
+    );
+    let shown = text(&out);
+    assert!(out.status.success(), "{shown}");
+    assert!(shown.contains("probe: skipped:"), "{shown}");
+    assert!(shown.contains("knownFailure: skipped:"), "{shown}");
+    assert!(shown.contains("issue 223"), "{shown}");
+    assert!(shown.contains("issue 225"), "{shown}");
+}

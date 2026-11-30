@@ -19,6 +19,14 @@ test refuses a catalogue entry that names neither.
 [issue 223](https://github.com/ZanattaMichael/meridian-core/issues/223)
 (engine probes) and [issue 225](https://github.com/ZanattaMichael/meridian-core/issues/225)
 (known failures per engine) land; a fault names them so the assertions switch
-on without changing the files.
+on without changing the files, and the proof reports each one it names as a
+skipped `probe`/`knownFailure` phase.
+
+A fault that injects with a command is proven against the `fake` target only:
+the command runs on the machine the proof runs on, which is the endpoint there
+and nowhere else, so any other target is refused. A fault for a real machine
+injects with a document
+([issue 238](https://github.com/ZanattaMichael/meridian-core/issues/238) brings
+those machines).
 
 See [decision 0063](../decisions/0063-a-fault-is-a-document-the-lab-proves.md).
