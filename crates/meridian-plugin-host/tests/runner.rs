@@ -57,6 +57,7 @@ fn context(test: &str) -> RunContext {
         save_plan: false,
         saved_plan: None,
         debug_level: 0,
+        narrow: None,
     }
 }
 
@@ -138,6 +139,8 @@ fn a_rust_plugin_describes_its_category_and_operations() {
             secrets: true,
             credentials: true,
             cloud_credentials: true,
+            narrow_endpoint: false,
+            narrow_resource: false,
             adopt: meridian_sdk::Adoption::Import,
         }
     );

@@ -284,6 +284,20 @@ general! {
         "the target cannot read this resource alone, so `meridian inspect` cannot show it",
         "run `meridian drift` on the step's document, which says whether the step still matches"
     );
+    /// A run narrowed to named endpoints for a target whose runner cannot
+    /// narrow its tool, so the tool would run against every endpoint.
+    UNSUPPORTED_NARROW_ENDPOINT = (
+        "unsupported-narrow-endpoint",
+        "the target's runner cannot narrow its tool to the named endpoints, so the tool would run against every one",
+        "run the whole step, or use a target that maps `--endpoint` onto its tool"
+    );
+    /// A run narrowed to named resources for a target whose runner cannot
+    /// narrow its tool, so the tool would run against every resource.
+    UNSUPPORTED_NARROW_RESOURCE = (
+        "unsupported-narrow-resource",
+        "the target's runner cannot narrow its tool to the named resources, so the tool would run against every one",
+        "run the whole step, or use a target that maps `--resource` onto its tool"
+    );
 }
 
 /// The general rule of this name, if there is one.

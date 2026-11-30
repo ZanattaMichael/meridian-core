@@ -91,6 +91,8 @@ fn the_binary_is_discovered_by_name_and_says_what_it_is() {
             secrets: true,
             credentials: true,
             cloud_credentials: false,
+            narrow_endpoint: false,
+            narrow_resource: false,
             adopt: meridian_sdk::Adoption::Converge,
         }
     );

@@ -566,6 +566,7 @@ pub fn identifiers(
         save_plan: false,
         saved_plan: None,
         debug_level: 0,
+        narrow: None,
     };
     plugin
         .identifiers(&context)

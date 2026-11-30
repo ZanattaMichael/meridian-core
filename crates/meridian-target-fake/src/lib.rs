@@ -101,6 +101,12 @@ impl Emitter for Fake {
             // A cloud credential is handed over the same way as a host's:
             // the fake has no provider to tell, so it records the handover.
             cloud_credentials: std::env::var("FAKE_SECRETS").as_deref() != Ok("none"),
+            // FAKE_NARROW=on makes it a target whose runner can narrow its
+            // tool to named endpoints and resources, as Terraform's -target
+            // and Ansible's --limit do. Default: it cannot, so a narrowed
+            // run of it is refused.
+            narrow_endpoint: std::env::var("FAKE_NARROW").as_deref() == Ok("on"),
+            narrow_resource: std::env::var("FAKE_NARROW").as_deref() == Ok("on"),
             // Adopts as a stateful tool does: the identifier is written
             // beside the file, and the first plan reports an adoption.
             // FAKE_ADOPT stands it in for a target that adopts by
@@ -415,6 +421,40 @@ fn files_of(artifact: &Artifact) -> Value {
     )
 }
 
+/// The artifact a narrowed run acts on: only the named resources' files, and
+/// nothing at all when the stage's host is not one of the named endpoints.
+/// The fake narrows the way a tool does, so a host can be tested end to end.
+fn narrowed(context: &RunContext, artifact: &Artifact) -> Artifact {
+    let Some(narrow) = context.narrow.as_ref() else {
+        return artifact.clone();
+    };
+    if !narrow.endpoints.is_empty()
+        && !context.host.is_empty()
+        && !narrow.endpoints.iter().any(|e| e == &context.host)
+    {
+        return Artifact::default();
+    }
+    if narrow.resources.is_empty() {
+        return artifact.clone();
+    }
+    // A resource's files are named `files/<id>`, `tags/<id>` or `adopt/<id>`;
+    // anything with no path separator (the credential record) is kept.
+    let keep = |path: &str| {
+        !path.contains('/')
+            || path
+                .rsplit('/')
+                .next()
+                .is_some_and(|id| narrow.resources.iter().any(|r| r == id))
+    };
+    let files = artifact
+        .files
+        .iter()
+        .filter(|(path, _)| keep(path))
+        .map(|(path, content)| (path.clone(), content.clone()))
+        .collect();
+    Artifact { files }
+}
+
 fn read_state(work_dir: &Path) -> Result<BTreeMap<String, Value>, RunError> {
     match fs::read(work_dir.join("state.json")) {
         Ok(bytes) => decode_map(&bytes).map_err(RunError::new),
@@ -567,6 +607,8 @@ impl Runner for FakeRunner {
         let _secrets = hand_over_secrets(context, log)?;
         let _credential = hand_over_credential(context, log)?;
         debug_output(context, log);
+        let narrowed_artifact = narrowed(context, artifact);
+        let artifact = &narrowed_artifact;
         log.out(&format!(
             "comparing {} files for {} on {}",
             artifact.files.len(),
@@ -608,6 +650,8 @@ impl Runner for FakeRunner {
         let _secrets = hand_over_secrets(context, log)?;
         let _credential = hand_over_credential(context, log)?;
         debug_output(context, log);
+        let narrowed_artifact = narrowed(context, artifact);
+        let artifact = &narrowed_artifact;
         // A saved plan is applied as the tool would apply its own: for the
         // files it was taken for and no others, and what was handed over is
         // recorded where a host test can read it. The record holds no value.

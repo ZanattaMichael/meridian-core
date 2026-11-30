@@ -84,3 +84,4 @@ page it affects. The pull request template asks for it.
 | [Kubernetes applies `dependsOn` in waves and waits between them](0057-kubernetes-applies-depends-on-in-waves-and-waits-between.md) | Runs | proposed |
 | [A run appends its events, and is held to scale budgets](0058-a-run-appends-its-events-and-is-held-to-scale-budgets.md) | Runs | proposed |
 | [A tool that saves no plan is planned again and must match](0059-a-tool-that-saves-no-plan-is-planned-again-and-must-match.md) | Runs | accepted |
+| [A plan or an apply can be narrowed to named endpoints and resources](0066-a-plan-or-an-apply-can-be-narrowed-to-endpoints-and-resources.md) | Runs | proposed |

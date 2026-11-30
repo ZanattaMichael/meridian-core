@@ -66,3 +66,20 @@ differ. It compiles only the step that declares the resource and changes nothing
 lock is taken. Secrets are masked and never compared. See
 [`inspect`](../reference/cli.md#inspect); targets that can are in the
 [capability matrix](../reference/capability-matrix.md).
+
+## Narrow to one resource on one machine
+
+`plan` and `apply` take `--endpoint HOST` and `--resource ID` to run a step's tool
+against only part of it, and `--exact` to run exactly the named resources:
+
+```
+meridian plan site.yaml --step web --resource nginx_conf
+meridian apply site.yaml --step web --endpoint 203.0.113.10 --resource nginx_conf
+```
+
+The step's target maps the names onto its tool's own narrowing (Ansible's `--limit` and
+tags, Terraform's `-target`); a target that cannot narrow is refused with
+`unsupported-narrow-endpoint` / `unsupported-narrow-resource`, never run whole. A
+narrowed apply is part of the step — it is not recorded as applied, so a full apply still
+has work. See [`--endpoint`, `--resource`](../reference/cli.md) and
+[decision 0066](../decisions/0066-a-plan-or-an-apply-can-be-narrowed-to-endpoints-and-resources.md).

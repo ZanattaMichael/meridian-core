@@ -218,6 +218,19 @@ message Capabilities {
   // target that does not say so. A plugin built before this field existed
   // reports false.
   bool cloud_credentials = 7;
+  // narrow_endpoint says the runner can narrow its tool to the endpoints a
+  // run names (RunContext.narrow.endpoints): it maps them onto the tool's
+  // own narrowing, such as Ansible's --limit. A host refuses a run narrowed
+  // by --endpoint for a target that does not say so, because the tool would
+  // otherwise run against every endpoint. A plugin built before this field
+  // existed reports false, so the protocol version did not change.
+  bool narrow_endpoint = 8;
+  // narrow_resource says the runner can narrow its tool to the resources a
+  // run names (RunContext.narrow.resources): it maps them onto the tool's
+  // own narrowing, such as Terraform's -target. A host refuses a run
+  // narrowed by --resource for a target that does not say so. A plugin
+  // built before this field existed reports false.
+  bool narrow_resource = 9;
 }
 
 // Adoption is how a target takes a thing that already exists under
@@ -591,6 +604,29 @@ message RunContext {
   // debug_levels say. A plugin that declares fewer levels uses its highest
   // for a level above it, and one that declares none ignores it.
   uint32 debug_level = 9;
+  // narrow asks the runner to run its tool against only part of the artifact:
+  // the named endpoints and the named resources. It is set only when the run
+  // was narrowed with --endpoint or --resource, and only sent to a plugin
+  // whose capabilities say narrow_endpoint or narrow_resource respectively;
+  // the host refuses a narrowed run for a plugin that does not, so the tool
+  // never silently runs against more than was asked for. A plugin built
+  // before this field existed is never sent one.
+  Narrowing narrow = 10;
+}
+
+// Narrowing is the part of an artifact a narrowed run asks the tool to act
+// on. Empty endpoints means every endpoint; empty resources means every
+// resource. A run that sets neither is not narrowed and carries no Narrowing.
+message Narrowing {
+  // endpoints is the targetHost hosts to act on, as the run named them with
+  // --endpoint. The runner maps them onto its tool's own narrowing.
+  repeated string endpoints = 1;
+  // resources is the resource ids to act on, as the run named them with
+  // --resource.
+  repeated string resources = 2;
+  // exact says not to add a resource's dependsOn ancestors: run exactly the
+  // named resources and nothing else. Meridian warns when it is set.
+  bool exact = 3;
 }
 
 // SavedPlan is a tool's own saved plan, as the plugin chose to keep it: a

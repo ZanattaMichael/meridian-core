@@ -317,6 +317,8 @@ impl Emitter for Pulumi {
             synthetic_notify: true,
             secrets: true,
             cloud_credentials: true,
+            narrow_endpoint: false,
+            narrow_resource: false,
             adopt: Adoption::Import,
             ..Capabilities::default()
         }

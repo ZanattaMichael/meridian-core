@@ -109,6 +109,23 @@ struct Cli {
 /// frame, outgrew; the stack is set here rather than by each platform.
 const STACK: usize = 16 * 1024 * 1024;
 
+/// The narrowing `--endpoint`, `--resource` and `--exact` ask for, or `None`
+/// when neither endpoint nor resource is named.
+fn narrowing(
+    endpoints: Vec<String>,
+    resources: Vec<String>,
+    exact: bool,
+) -> Option<meridian_sdk::Narrowing> {
+    if endpoints.is_empty() && resources.is_empty() {
+        return None;
+    }
+    Some(meridian_sdk::Narrowing {
+        endpoints,
+        resources,
+        exact,
+    })
+}
+
 fn main() -> ExitCode {
     match std::thread::Builder::new()
         .name("meridian".to_owned())
@@ -172,16 +189,23 @@ fn run() -> ExitCode {
             detailed_exitcode,
             out,
             destroy,
-        } => orchestrate(
-            &workflow,
-            Mode::Plan,
-            &How {
-                detailed_exitcode,
-                plan_out: out.as_deref(),
-                destroy,
-                ..How::default()
-            },
-        ),
+            endpoint,
+            resource,
+            exact,
+        } => {
+            let narrow = narrowing(endpoint, resource, exact);
+            orchestrate(
+                &workflow,
+                Mode::Plan,
+                &How {
+                    detailed_exitcode,
+                    plan_out: out.as_deref(),
+                    destroy,
+                    narrow: narrow.as_ref(),
+                    ..How::default()
+                },
+            )
+        }
         Command::Destroy { workflow, yes } => orchestrate(
             &workflow,
             Mode::Destroy,
@@ -196,17 +220,24 @@ fn run() -> ExitCode {
             on_failure,
             plan,
             accept_unknown,
-        } => orchestrate(
-            &workflow,
-            Mode::Apply,
-            &How {
-                resume: resume.as_deref(),
-                rollback_on_failure: on_failure == FailureAction::Rollback,
-                from_plan: plan.as_deref(),
-                accept_unknown,
-                ..How::default()
-            },
-        ),
+            endpoint,
+            resource,
+            exact,
+        } => {
+            let narrow = narrowing(endpoint, resource, exact);
+            orchestrate(
+                &workflow,
+                Mode::Apply,
+                &How {
+                    resume: resume.as_deref(),
+                    rollback_on_failure: on_failure == FailureAction::Rollback,
+                    from_plan: plan.as_deref(),
+                    accept_unknown,
+                    narrow: narrow.as_ref(),
+                    ..How::default()
+                },
+            )
+        }
         Command::Drift { workflow } => orchestrate(&workflow, Mode::Drift, &How::default()),
         Command::Rollback { workflow, run } => orchestrate(
             &workflow,

@@ -66,6 +66,20 @@ pub(crate) enum Command {
         /// first
         #[arg(long, conflicts_with = "out")]
         destroy: bool,
+        /// Run only the endpoints named, as `targetHost.host`; may be given
+        /// more than once. The step's target must be able to narrow its tool
+        /// to them, or the run is refused
+        #[arg(long, value_name = "HOST")]
+        endpoint: Vec<String>,
+        /// Run only the resources named, by id; may be given more than once.
+        /// The step's target must be able to narrow its tool to them, or the
+        /// run is refused
+        #[arg(long, value_name = "ID")]
+        resource: Vec<String>,
+        /// With --resource: run exactly the named resources and no others,
+        /// without adding their `dependsOn` ancestors
+        #[arg(long, requires = "resource")]
+        exact: bool,
     },
     /// Make the documents' desired state real
     Apply {
@@ -101,6 +115,22 @@ pub(crate) enum Command {
         /// cannot be checked against the plan
         #[arg(long, requires = "plan")]
         accept_unknown: bool,
+        /// Run only the endpoints named, as `targetHost.host`; may be given
+        /// more than once. The step's target must be able to narrow its tool
+        /// to them, or the run is refused. A narrowed apply is part of the
+        /// step: it is not recorded as applied
+        #[arg(long, value_name = "HOST")]
+        endpoint: Vec<String>,
+        /// Run only the resources named, by id; may be given more than once.
+        /// The step's target must be able to narrow its tool to them, or the
+        /// run is refused. A narrowed apply is part of the step: it is not
+        /// recorded as applied
+        #[arg(long, value_name = "ID")]
+        resource: Vec<String>,
+        /// With --resource: run exactly the named resources and no others,
+        /// without adding their `dependsOn` ancestors
+        #[arg(long, requires = "resource")]
+        exact: bool,
     },
     /// Check whether what was applied is still what is there, changing
     /// nothing; exits 2 when something has drifted
