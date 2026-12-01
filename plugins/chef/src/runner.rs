@@ -242,6 +242,19 @@ impl ChefRunner {
     }
 }
 
+/// Names each resource the inverse could not remove, so a destroy's preview
+/// says what it would leave in place just as the destroy itself does.
+fn name_kept(kept: &[inverse::Kept], log: &dyn Log) {
+    for k in kept {
+        log.err(&format!(
+            "meridian: [{}]: {} was not removed: {}",
+            meridian_sdk::rules::UNSUPPORTED_DESTROY.name,
+            k.resource,
+            k.reason
+        ));
+    }
+}
+
 /// The name of the cookbook the artifact holds: the one directory under
 /// `cookbooks/` with a `recipes/default.rb`.
 fn cookbook_of(artifact: &Artifact) -> Result<String, RunError> {
@@ -563,7 +576,8 @@ impl Runner for ChefRunner {
         artifact: &Artifact,
         log: &dyn Log,
     ) -> Result<Plan, RunError> {
-        let (cookbook, _) = self.prepare_destroy(context, artifact)?;
+        let (cookbook, kept) = self.prepare_destroy(context, artifact)?;
+        name_kept(&kept, log);
         match self.transport_for(&context.host) {
             Transport::Local => Ok(Plan {
                 changes: self.converge_here(context, &cookbook, true, log)?.0,
@@ -591,14 +605,7 @@ impl Runner for ChefRunner {
         log: &dyn Log,
     ) -> Result<Vec<Change>, RunError> {
         let (cookbook, kept) = self.prepare_destroy(context, artifact)?;
-        for k in &kept {
-            log.err(&format!(
-                "meridian: [{}]: {} was not removed: {}",
-                meridian_sdk::rules::UNSUPPORTED_DESTROY.name,
-                k.resource,
-                k.reason
-            ));
-        }
+        name_kept(&kept, log);
         let changes = match self.transport_for(&context.host) {
             Transport::Local => self.converge_here(context, &cookbook, false, log)?.0,
             Transport::Remote => {

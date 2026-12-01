@@ -289,14 +289,18 @@ document's **inverse** into a manifest at destroy time and applies it
 
 | Declaration | Its inverse |
 |---|---|
-| a declaration that carries `ensure` | the same type with `ensure => absent` |
+| a declaration that carries `ensure` | the same type with `ensure => absent`, keeping the attributes that find it: the namevar, and `user`/`target` for a `cron`, `provider` for a `package` |
 | `service` | `ensure => stopped` and `enable => false` |
+| a `file` whose `ensure` is `directory` | left in place: `absent` removes a directory recursively, so Meridian removes only what the document made |
 | a declaration with no `ensure` — `exec`, or a native type written without a state | left in place, and named in the output with `unsupported-destroy` |
 
 The declarations run in the reverse of the manifest's order, so a service is stopped before the
-package it needs is removed. A declaration keeps its namevar — `path` for a `file`, `name`
-otherwise — and drops everything else. The compiled artifact is unchanged: the inverse manifest
-stands in for `manifests/init.pp` only when a destroy runs.
+package it needs is removed. A declaration keeps its namevar and the attributes that find the
+resource — `user` and `target` for a `cron`, `provider` for a `package` — and drops the rest. A
+resource that carries `runtimeWhen` never reaches the inverse: a Puppet catalog is compiled
+before it reaches the node, so the compile refuses that condition rather than compile it away.
+The compiled artifact is unchanged: the inverse manifest stands in for `manifests/init.pp` only
+when a destroy runs.
 
 ## Settings
 

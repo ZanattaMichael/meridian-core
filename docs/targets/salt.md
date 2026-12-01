@@ -683,18 +683,21 @@ Salt keeps no record of what a state file made, so `meridian destroy` compiles t
 |---|---|
 | `pkg.installed`, `pkg.latest`, `pkg.uptodate` | `pkg.removed` |
 | `pkgrepo.managed` | `pkgrepo.absent` |
-| `file.managed`, `file.symlink`, `file.directory`, `file.append` and Salt's other file states | `file.absent` |
+| `file.managed`, `file.symlink` | `file.absent` |
+| `file.directory`, `file.recurse`, and the states that edit a file in place (`file.append`, `file.blockreplace`, `file.comment`, `file.uncomment`, `file.touch`) | left in place: `file.absent` removes a directory recursively and would delete a file that existed before |
 | `user.present` | `user.absent` |
 | `group.present` | `group.absent` |
-| `cron.present` | `cron.absent` |
+| `cron.present` | `cron.absent`, carrying the job's `identifier` and `user` |
+| `mount.mounted`, `mount.unmounted` | `mount.unmounted` with `persist: true`, which removes the /etc/fstab line |
 | `service.running`, `service.enabled` | `service.dead` with `enable: false` |
-| `cmd.run`, or a function with no absent counterpart | left in place, and named in the output with `unsupported-destroy` |
+| `cmd.run`, a state that runs only under a condition, or a function with no absent counterpart | left in place, and named in the output with `unsupported-destroy` |
 
 The states run in the reverse of the file's order, so a service is stopped before the package
-it needs is removed. The conditions and requisites of the forward file have no meaning in the
-inverse, so it is written as plain `#!yaml`, never Jinja. The compiled artifact is unchanged:
-the inverse is written beside the forward file, `states/<document>.destroy.sls`, only when a
-destroy runs.
+it needs is removed. A state that runs only when a condition holds is left in place: the inverse
+cannot tell whether the condition held on the host, so it removes nothing rather than remove
+something a branch the condition excluded never made. For that reason the inverse is written as
+plain `#!yaml`, never Jinja. The compiled artifact is unchanged: the inverse is written beside
+the forward file, `states/<document>.destroy.sls`, only when a destroy runs.
 
 ## Credentials
 

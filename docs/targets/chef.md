@@ -280,8 +280,10 @@ Chef keeps no record of what a recipe declared, so `meridian destroy` compiles t
 | Resource | Its inverse |
 |---|---|
 | `package`, `user`, `group`, `cron`, `apt_repository`, `yum_repository` | `action :remove` |
-| `file`, `directory`, `template`, `cookbook_file`, `remote_file`, `link` | `action :delete` |
+| `file`, `template`, `cookbook_file`, `remote_file`, `link` | `action :delete` |
 | `service` | `action [:stop, :disable]` |
+| `mount` | `action [:umount, :disable]`, which removes the mount and its /etc/fstab line |
+| `directory` | left in place: `action :delete` fails on a non-empty directory, so Meridian removes only what the document made |
 | `execute`, or a resource with no absent action | left in place, and named in the output with `unsupported-destroy` |
 
 The resources run in the reverse of the recipe's order, so a service is stopped before the

@@ -303,3 +303,35 @@ resources:
     assert!(text.contains("unsupported-destroy"), "{text}");
     assert!(text.contains("reindex"), "{text}");
 }
+
+#[test]
+fn a_plan_destroy_names_what_it_leaves_in_place() {
+    let dir = scratch(TMP, "plan-destroy-kept");
+    let node = "\
+resources:
+  - name: w3svc
+    type: PSDscResources/Service
+    properties:
+      Name: W3SVC
+      StartupType: Automatic
+      State: Running
+  - name: reindex
+    type: Datum/InvokeCommand
+    properties:
+      Command: /usr/local/bin/reindex
+";
+    let artifact = artifact(&[
+        ("Datum.yml", "PipelineRunnerSettings: {}\n"),
+        ("Projects/Present/web.yml", node),
+    ]);
+    let test_said = r#"{"ResourceType":"PSDscResources/Service","InstanceName":"w3svc","Status":"OK","ErrorMessage":null,"Drifted":true,"SetInvoked":false}"#;
+    let cases = format!("*'-Mode Test'*) {} ;;", result(test_said));
+    let log = KeptLog::default();
+    runner(&dir, &cases)
+        .plan_destroy(&context(&dir), &artifact, &log)
+        .unwrap();
+    // The preview names what the destroy will leave, before it runs.
+    let text = log.text().join("\n");
+    assert!(text.contains("unsupported-destroy"), "{text}");
+    assert!(text.contains("reindex"), "{text}");
+}

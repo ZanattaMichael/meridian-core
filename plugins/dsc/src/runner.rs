@@ -14,6 +14,19 @@ use crate::DATUM_PATH;
 
 use crate::inverse;
 
+/// Names each resource the inverse could not remove, so a destroy's preview
+/// says what it would leave in place just as the destroy itself does.
+fn name_kept(kept: &[inverse::Kept], log: &dyn Log) {
+    for k in kept {
+        log.err(&format!(
+            "meridian: [{}]: {} was not removed: {}",
+            meridian_sdk::rules::UNSUPPORTED_DESTROY.name,
+            k.resource,
+            k.reason
+        ));
+    }
+}
+
 /// What `--tool-debug` sets in the PowerShell that runs DscPipelineRunner,
 /// level 1 first. PowerShell writes the verbose and debug streams to its
 /// output, beside the runner's own lines.
@@ -441,7 +454,8 @@ impl Runner for DscRunner {
         artifact: &Artifact,
         log: &dyn Log,
     ) -> Result<Plan, RunError> {
-        let (on_disk, _) = self.with_inverse(artifact)?;
+        let (on_disk, kept) = self.with_inverse(artifact)?;
+        name_kept(&kept, log);
         self.prepare(context, &on_disk)?;
         log.out("testing every resource for removal");
         let changes = drift(&self.invoke(context, "Test", log)?);
@@ -462,14 +476,7 @@ impl Runner for DscRunner {
         log: &dyn Log,
     ) -> Result<Vec<Change>, RunError> {
         let (on_disk, kept) = self.with_inverse(artifact)?;
-        for k in &kept {
-            log.err(&format!(
-                "meridian: [{}]: {} was not removed: {}",
-                meridian_sdk::rules::UNSUPPORTED_DESTROY.name,
-                k.resource,
-                k.reason
-            ));
-        }
+        name_kept(&kept, log);
         self.prepare(context, &on_disk)?;
         log.out("removing the resources the document made");
         let (drifted, outcomes) = self.invoke_apply(context, log)?;

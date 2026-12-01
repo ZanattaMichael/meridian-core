@@ -284,12 +284,14 @@ DscPipelineRunner ([decision 0061](../decisions/0061-a-configuration-management-
 |---|---|
 | `Ensure` | `Ensure = 'Absent'` |
 | `_exist` | `_exist = false` |
-| a `Service` (`State`/`StartupType`) | `State = 'Stopped'`, `StartupType = 'Disabled'` |
+| a `Service` | `State = 'Stopped'` and `StartupType = 'Disabled'`, with `Ensure` dropped: `Ensure = 'Absent'` deletes the registration, which breaks a built-in service |
 | a resource with none of these | left in place, and named in the output with `unsupported-destroy` |
 
 The resources run in the reverse of the configuration's order, so a service is stopped before
-the feature it needs is removed. The compiled artifact is unchanged: the inverse replaces the
-node file of the project only when a destroy runs.
+the feature it needs is removed. A resource's `preCondition` is carried into the inverse, so the
+removal runs only where the resource was applied, not on a branch the condition excluded. The
+compiled artifact is unchanged: the inverse replaces the node file of the project only when a
+destroy runs.
 
 ## Inspecting one resource
 

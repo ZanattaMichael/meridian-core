@@ -21,6 +21,19 @@ use crate::{MANIFEST_PATH, SITE_PATH};
 
 use crate::inverse;
 
+/// Names each resource the inverse could not remove, so a destroy's preview
+/// says what it would leave in place just as the destroy itself does.
+fn name_kept(kept: &[inverse::Kept], log: &dyn Log) {
+    for k in kept {
+        log.err(&format!(
+            "meridian: [{}]: {} was not removed: {}",
+            meridian_sdk::rules::UNSUPPORTED_DESTROY.name,
+            k.resource,
+            k.reason
+        ));
+    }
+}
+
 /// What `--tool-debug` adds to `puppet apply` on this machine, level 1 first.
 pub const DEBUG: &[meridian_sdk::debug::DebugLevel] = &[
     meridian_sdk::debug::DebugLevel::args(&["--evaltrace"]),
@@ -473,7 +486,8 @@ impl Runner for PuppetRunner {
         artifact: &Artifact,
         log: &dyn Log,
     ) -> Result<Plan, RunError> {
-        let (on_disk, _) = self.with_inverse(artifact)?;
+        let (on_disk, kept) = self.with_inverse(artifact)?;
+        name_kept(&kept, log);
         let report = self.run(context, &on_disk, true, log)?;
         Ok(Plan {
             changes: report.changes,
@@ -489,15 +503,8 @@ impl Runner for PuppetRunner {
         log: &dyn Log,
     ) -> Result<Vec<Change>, RunError> {
         let (on_disk, kept) = self.with_inverse(artifact)?;
+        name_kept(&kept, log);
         let report = self.run(context, &on_disk, false, log)?;
-        for k in &kept {
-            log.err(&format!(
-                "meridian: [{}]: {} was not removed: {}",
-                meridian_sdk::rules::UNSUPPORTED_DESTROY.name,
-                k.resource,
-                k.reason
-            ));
-        }
         let mut changes = report.changes;
         for change in &mut changes {
             change.action = ChangeAction::Delete;

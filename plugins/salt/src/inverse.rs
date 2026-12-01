@@ -79,6 +79,18 @@ fn inverse_state(id: &str, body: &meridian_import::yaml::Node) -> Result<String,
         .and_then(|entries| entries.first())
         .ok_or_else(|| "the state names no function".to_owned())?;
     let (function, args) = (&call.0, &call.1);
+    // A state that runs only when a condition holds carries the marker
+    // `emit` writes beside it: `- unless: exit 0`, added when the condition
+    // is false. The inverse cannot tell whether the condition held on the
+    // host, so it leaves the state in place rather than remove something a
+    // branch or platform the condition excluded never made.
+    if is_conditional(args) {
+        return Err(
+            "the state runs only when a condition holds, so the inverse cannot say whether it \
+             was applied; remove it by hand"
+                .to_owned(),
+        );
+    }
     match function.as_str() {
         // A service is stopped and left disabled, so a host that boots does
         // not start again what a destroy removed.
@@ -90,7 +102,31 @@ fn inverse_state(id: &str, body: &meridian_import::yaml::Node) -> Result<String,
                 ("enable".to_owned(), Yaml::Bool(false)),
             ],
         )),
+        // `cron.absent` finds the job by its `identifier` and `user`, not by
+        // the command that sits in `name`; both are carried over, or a job
+        // for another user is looked for in the wrong crontab and stays.
+        "cron.present" | "cron.absent" => Ok(state(
+            id,
+            "cron.absent",
+            vec![
+                ("identifier".to_owned(), argument(args, "identifier")?),
+                ("user".to_owned(), argument(args, "user")?),
+            ],
+        )),
+        // `mount.unmounted` leaves the /etc/fstab line unless `persist` is
+        // set, so the mount would come back on reboot; it is passed.
+        "mount.mounted" | "mount.unmounted" => Ok(state(
+            id,
+            "mount.unmounted",
+            vec![
+                ("name".to_owned(), argument(args, "name")?),
+                ("persist".to_owned(), Yaml::Bool(true)),
+            ],
+        )),
         function => {
+            if let Some(reason) = removes_more_than_it_made(function) {
+                return Err(format!("{function} is left in place: {reason}"));
+            }
             let inverse = absent_function(function).ok_or_else(|| {
                 format!("{function} has no absent state, so Meridian cannot remove what it made")
             })?;
@@ -103,17 +139,42 @@ fn inverse_state(id: &str, body: &meridian_import::yaml::Node) -> Result<String,
     }
 }
 
-/// The state function that removes what `function` made, when Salt has one.
+/// Whether a state carries the marker `emit` writes for a runtime
+/// condition: the `unless: exit 0` it adds when the condition is false.
+fn is_conditional(args: &meridian_import::yaml::Node) -> bool {
+    args.as_seq()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.as_map())
+        .flatten()
+        .any(|(key, value)| key == "unless" && value.as_str() == Some("exit 0"))
+}
+
+/// Whether inverting `function` would remove more than the state made, and
+/// why it is left in place instead.
+fn removes_more_than_it_made(function: &str) -> Option<&'static str> {
+    Some(match function {
+        "file.directory" | "file.recurse" => {
+            "`file.absent` removes a directory recursively, together with whatever else was put \
+             inside it"
+        }
+        "file.append" | "file.blockreplace" | "file.comment" | "file.uncomment" | "file.touch" => {
+            "the state edits a file that usually existed before, and `file.absent` would delete \
+             the whole file"
+        }
+        _ => return None,
+    })
+}
+
+/// The state function that removes what `function` made, when Salt has one
+/// that removes no more than the state made.
 fn absent_function(function: &str) -> Option<&'static str> {
     Some(match function {
         "pkg.installed" | "pkg.latest" | "pkg.uptodate" => "pkg.removed",
         "pkgrepo.managed" => "pkgrepo.absent",
-        "file.managed" | "file.symlink" | "file.directory" | "file.recurse" | "file.append"
-        | "file.blockreplace" | "file.comment" | "file.uncomment" | "file.touch" => "file.absent",
+        "file.managed" | "file.symlink" => "file.absent",
         "user.present" => "user.absent",
         "group.present" => "group.absent",
-        "cron.present" => "cron.absent",
-        "mount.mounted" => "mount.unmounted",
         "host.present" => "host.absent",
         _ => return None,
     })
@@ -259,14 +320,100 @@ migrate:
 nginx_repo:
   pkgrepo.managed:
     - name: deb http://nginx.org/packages/debian bookworm nginx
-{%- if not (grains['os_family'] == 'Debian') %}
-    - unless: exit 0
-{%- endif %}
 ";
         let (yaml, kept) = invert(sls);
         assert!(kept.is_empty(), "{kept:?}");
         assert!(yaml.starts_with("#!yaml\n"), "{yaml}");
         assert!(yaml.contains("pkgrepo.absent"), "{yaml}");
         assert!(!yaml.contains("{%"), "{yaml}");
+    }
+
+    #[test]
+    fn an_editing_or_recursive_state_is_left_in_place() {
+        let sls = "\
+#!yaml
+hosts_line:
+  file.append:
+    - name: /etc/hosts
+    - text: 10.0.0.1 host
+
+confs:
+  file.directory:
+    - name: /etc/nginx/conf.d
+";
+        let (yaml, kept) = invert(sls);
+        assert_eq!(kept.len(), 2, "{kept:?}");
+        assert!(
+            kept.iter()
+                .any(|k| k.resource == "hosts_line" && k.reason.contains("whole file")),
+            "{kept:?}"
+        );
+        assert!(
+            kept.iter()
+                .any(|k| k.resource == "confs" && k.reason.contains("recursively")),
+            "{kept:?}"
+        );
+        // Neither becomes `file.absent`, which would delete the whole file.
+        assert!(!yaml.contains("file.absent"), "{yaml}");
+    }
+
+    #[test]
+    fn a_cron_is_found_by_its_identifier_and_user() {
+        let sls = "\
+#!yaml
+nightly:
+  cron.present:
+    - name: /usr/local/bin/backup
+    - identifier: nightly
+    - user: deploy
+";
+        let (yaml, kept) = invert(sls);
+        assert!(kept.is_empty(), "{kept:?}");
+        assert!(yaml.contains("cron.absent"), "{yaml}");
+        assert!(yaml.contains("nightly"), "{yaml}");
+        assert!(yaml.contains("deploy"), "{yaml}");
+    }
+
+    #[test]
+    fn a_mount_is_unmounted_with_persist() {
+        let sls = "\
+#!yaml
+data:
+  mount.mounted:
+    - name: /mnt/data
+    - device: /dev/sdb1
+    - fstype: ext4
+";
+        let (yaml, kept) = invert(sls);
+        assert!(kept.is_empty(), "{kept:?}");
+        assert!(yaml.contains("mount.unmounted"), "{yaml}");
+        // Without `persist`, the /etc/fstab entry stays and the mount comes
+        // back on reboot.
+        assert!(yaml.contains("persist: true"), "{yaml}");
+    }
+
+    #[test]
+    fn a_conditional_state_is_left_in_place() {
+        // `emit` writes the `unless: exit 0` marker beside a state that
+        // carries a runtime condition, so `strip_jinja` leaves it in the
+        // body it parses.
+        let sls = "\
+#!jinja|yaml
+# Generated by Meridian. Do not edit; this file is compiled from a Meridian document.
+
+apache:
+  pkg.installed:
+    - name: apache2
+{%- if not (grains['os_family'] == 'Debian') %}
+    - unless: exit 0
+{%- endif %}
+";
+        let (yaml, kept) = invert(sls);
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert_eq!(kept[0].resource, "apache");
+        assert!(kept[0].reason.contains("condition"), "{kept:?}");
+        // Removed unconditionally it would remove apache2 on a host the
+        // condition excluded, so it is not inverted at all.
+        assert!(!yaml.contains("pkg.removed"), "{yaml}");
     }
 }

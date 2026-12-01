@@ -22,6 +22,19 @@ use crate::{STATES_DIR, TOP_PATH};
 use crate::emit::sls_path;
 use crate::inverse;
 
+/// Names each resource the inverse could not remove, so a destroy's preview
+/// says what it would leave in place just as the destroy itself does.
+fn name_kept(kept: &[inverse::Kept], log: &dyn Log) {
+    for k in kept {
+        log.err(&format!(
+            "meridian: [{}]: {} was not removed: {}",
+            meridian_sdk::rules::UNSUPPORTED_DESTROY.name,
+            k.resource,
+            k.reason
+        ));
+    }
+}
+
 /// What `--tool-debug` adds to the tool, level 1 first. Salt logs to standard error; the JSON result on standard output is unchanged.
 pub const DEBUG: &[meridian_sdk::debug::DebugLevel] = &[
     meridian_sdk::debug::DebugLevel::args(&["-l", "info"]),
@@ -364,7 +377,8 @@ impl Runner for SaltRunner {
         artifact: &Artifact,
         log: &dyn Log,
     ) -> Result<Plan, RunError> {
-        let (on_disk, name, _) = self.with_inverse(artifact)?;
+        let (on_disk, name, kept) = self.with_inverse(artifact)?;
+        name_kept(&kept, log);
         let report = self.run_sls(context, &on_disk, &name, true, log)?;
         Ok(Plan {
             changes: report.changes,
@@ -381,14 +395,7 @@ impl Runner for SaltRunner {
     ) -> Result<Vec<Change>, RunError> {
         let (on_disk, name, kept) = self.with_inverse(artifact)?;
         let report = self.run_sls(context, &on_disk, &name, false, log)?;
-        for k in &kept {
-            log.err(&format!(
-                "meridian: [{}]: {} was not removed: {}",
-                meridian_sdk::rules::UNSUPPORTED_DESTROY.name,
-                k.resource,
-                k.reason
-            ));
-        }
+        name_kept(&kept, log);
         // What a destroy removed is a `delete`, not the `update` a state's
         // `changed` reads as.
         let mut changes = report.changes;
