@@ -151,6 +151,10 @@ fn inverse_task(task: &meridian_import::yaml::Node) -> Result<Yaml, (String, Str
         "ansible.builtin.copy" | "ansible.builtin.get_url" => {
             ("ansible.builtin.file".to_owned(), absent("dest")?)
         }
+        // A `mount` writes the /etc/fstab entry and mounts the device;
+        // `state: absent` on the same `path` removes both, so the inverse
+        // removes what the resource made.
+        "ansible.posix.mount" => (module.clone(), absent("path")?),
         other => {
             return Err((
                 resource,
@@ -291,6 +295,29 @@ mod tests {
         assert!(kept.is_empty(), "{kept:?}");
         assert!(yaml.contains("ansible.builtin.file"), "{yaml}");
         assert!(yaml.contains("/tmp/payload.tar.gz"), "{yaml}");
+        assert!(yaml.contains("state: absent"), "{yaml}");
+    }
+
+    #[test]
+    fn a_mount_is_removed_by_its_path() {
+        let play = "\
+---
+- name: web
+  hosts: web01
+  tasks:
+    - name: data
+      ansible.posix.mount:
+        path: /mnt/data
+        src: /dev/sdb1
+        fstype: ext4
+        state: mounted
+";
+        let (yaml, kept) = invert(play);
+        assert!(kept.is_empty(), "{kept:?}");
+        // `state: absent` on the same path removes the mount and the
+        // /etc/fstab entry the resource wrote, so nothing of it stays.
+        assert!(yaml.contains("ansible.posix.mount"), "{yaml}");
+        assert!(yaml.contains("/mnt/data"), "{yaml}");
         assert!(yaml.contains("state: absent"), "{yaml}");
     }
 }

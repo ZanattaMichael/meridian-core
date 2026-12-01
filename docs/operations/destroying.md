@@ -40,6 +40,11 @@ Meridian compiles the document's inverse and applies it (see [the Ansible target
 A resource with no absent state — an `exec`, or a native module with none — is left in place
 and named in the output with the rule `unsupported-destroy`.
 
+A configuration-management target keeps no state, so its inverse removes what the document
+**declares**, not only what Meridian made. A package, user or file the document set `present` is
+removed even when it existed on the host before Meridian ran. Review the document before
+destroying a host that runs other things.
+
 ## What a stage can end as
 
 | Status | Meaning |
