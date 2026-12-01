@@ -327,7 +327,8 @@ impl Runner for AnsibleRunner {
         artifact: &Artifact,
         log: &dyn Log,
     ) -> Result<Plan, RunError> {
-        let (report, _) = self.run_destroy(context, artifact, true, log)?;
+        let (report, kept) = self.run_destroy(context, artifact, true, log)?;
+        name_kept(&kept, log);
         Ok(Plan {
             changes: report.changes,
             unknown: report.skipped,
@@ -342,14 +343,7 @@ impl Runner for AnsibleRunner {
         log: &dyn Log,
     ) -> Result<Vec<Change>, RunError> {
         let (report, kept) = self.run_destroy(context, artifact, false, log)?;
-        for k in &kept {
-            log.err(&format!(
-                "meridian: [{}]: {} was not removed: {}",
-                meridian_sdk::rules::UNSUPPORTED_DESTROY.name,
-                k.resource,
-                k.reason
-            ));
-        }
+        name_kept(&kept, log);
         Ok(report.changes)
     }
 
@@ -365,6 +359,19 @@ impl Runner for AnsibleRunner {
         _endpoint: &str,
     ) -> Result<meridian_sdk::Inspection, RunError> {
         crate::inspect::inspect(self, context, artifact, resource)
+    }
+}
+
+/// Names each resource the inverse could not remove, so a destroy's preview
+/// says what it would leave in place just as the destroy itself does.
+fn name_kept(kept: &[Kept], log: &dyn Log) {
+    for k in kept {
+        log.err(&format!(
+            "meridian: [{}]: {} was not removed: {}",
+            meridian_sdk::rules::UNSUPPORTED_DESTROY.name,
+            k.resource,
+            k.reason
+        ));
     }
 }
 

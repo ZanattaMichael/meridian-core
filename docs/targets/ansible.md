@@ -260,10 +260,10 @@ document's **inverse** into a play at destroy time and applies it
 | Resource | Its inverse |
 |---|---|
 | `package`, `user`, `group`, `packageRepository` | that module's `state: absent` |
-| `file` | `file` with `state: absent` on the `path` |
-| a `file` with literal `content` (a `copy`) | `file` with `state: absent` on the `dest` |
+| `file` | `file` with `state: absent` on the `path`. A `file` whose `state` is `directory` is left in place: `state: absent` removes a directory recursively, taking whatever else was put in it, which the document did not make |
+| a `file` with literal `content` (a `copy`), or a download (a `get_url`) | `file` with `state: absent` on the `dest` |
 | `service` | `service` with `state: stopped` and `enabled: false` |
-| `cron` | `cron` with `state: absent` |
+| `cron` | `cron` with `state: absent`, carrying the `user` the job was made for, which `state: absent` matches on |
 | `exec`, or a module with no absent state | left in place, and named in the output with `unsupported-destroy` |
 
 The inverse runs in the reverse of the play's order, so a service is stopped before the package
