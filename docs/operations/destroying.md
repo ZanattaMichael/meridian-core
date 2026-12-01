@@ -45,6 +45,10 @@ state and a `service` stopped and disabled, in the reverse of the document's ord
 that stored document, so a hand-adjustment persists. **A file you write yourself takes
 precedence** and is never overwritten; delete it to have Meridian write a fresh inverse.
 
+A teardown document is never run as an ordinary one: `load` skips any document carrying the
+`meridian.io/teardown` label, so a glob such as `meridian apply *.yaml` cannot pick one up, and
+`destroy` reaches the stored teardown through its source document.
+
 The resource types the six configuration management targets share become the tool's own absent
 state. A resource with no absent state — an `exec`, or a native type with none — is left in place
 and named in the output with the rule `unsupported-destroy`; add it to the teardown document by

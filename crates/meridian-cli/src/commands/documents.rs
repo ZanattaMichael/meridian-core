@@ -13,7 +13,11 @@ use crate::*;
 /// remove what the source just made (decision 0062). Such a document is
 /// skipped, with a warning, unless `destroy` is the mode, which alone runs a
 /// teardown.
-pub(crate) fn load(files: &[PathBuf], state_dir: &Path, allow_teardown: bool) -> Result<Bundle, Failure> {
+pub(crate) fn load(
+    files: &[PathBuf],
+    state_dir: &Path,
+    allow_teardown: bool,
+) -> Result<Bundle, Failure> {
     let problems = |errors: meridian_ir::ErrorList| {
         eprintln!("error: {errors}");
         // A document that does not read is this command's whole result,
@@ -39,8 +43,11 @@ pub(crate) fn load(files: &[PathBuf], state_dir: &Path, allow_teardown: bool) ->
     if !allow_teardown {
         let before = bundle.documents.len();
         bundle.documents.retain(|doc| {
-            !doc.as_resource_set()
-                .is_some_and(|set| set.metadata.labels.contains_key(meridian_ir::TEARDOWN_LABEL))
+            !doc.as_resource_set().is_some_and(|set| {
+                set.metadata
+                    .labels
+                    .contains_key(meridian_ir::TEARDOWN_LABEL)
+            })
         });
         let skipped = before - bundle.documents.len();
         if skipped > 0 {

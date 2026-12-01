@@ -153,10 +153,7 @@ fn inverse(resource: &Resource) -> Result<Yaml, String> {
     // A resource guarded by `runtimeWhen` is removed only where the condition
     // held, so the teardown carries the condition with it.
     if !resource.runtime_when.is_empty() {
-        fields.push((
-            "runtimeWhen".to_owned(),
-            Yaml::str(&resource.runtime_when),
-        ));
+        fields.push(("runtimeWhen".to_owned(), Yaml::str(&resource.runtime_when)));
     }
     fields.push(("state".to_owned(), Yaml::str(state)));
     fields.push(("params".to_owned(), params));
