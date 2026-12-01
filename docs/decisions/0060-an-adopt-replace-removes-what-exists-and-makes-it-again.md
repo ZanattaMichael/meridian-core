@@ -24,11 +24,18 @@ pretend it manages one the tool then leaves alone.
   value crosses the protocol as `ADOPTION_REPLACE`, a value a plugin built
   before it reads as `none`, so nothing is adopted by a plugin that cannot.
 - **The removal is Meridian's, not the tool's.** Before `docker compose up`, the
-  runner runs `docker compose rm --stop --force <service>` for each service that
-  carries `adopt: replace`, so `up` makes the container again from the document
-  rather than Compose deciding the file matches and leaving the old one. The
-  plan reports such a service as `adopt`, so the removal is shown before it
-  happens.
+  runner runs `docker rm --force <container>` for each service that carries
+  `adopt: replace`, so `up` makes the container again from the document rather
+  than Compose deciding the file matches and leaving the old one. Docker's own
+  listing is asked for the container, not Compose's, because Compose reports
+  nothing it did not make. The plan reports such a service as `adopt`, so the
+  removal is shown before it happens.
+- **The service must name its container.** The takeover removes the container
+  the service's `container_name` names, and only that one; Compose names its own
+  containers `<project>-<id>-1`, so a service with no `container_name` would be
+  taken over by a guess at a name. A service carrying `adopt: replace` without a
+  `container_name` is refused (`invalid-adopt`), as is one whose name a Compose
+  project already owns.
 - **A separate value from `converge`.** `converge` accepts an identifier and
   changes nothing, because the tool makes the thing what the document says
   anyway. `replace` destroys and recreates, which is a stronger promise a user
@@ -46,11 +53,16 @@ pretend it manages one the tool then leaves alone.
   when the configuration hash changes, so an unchanged file would leave the
   existing container alone and silently adopt nothing.
 
-## Still open
+## The confirmation
 
-The owner settled (2026-11-25) that the first `adopt: replace` should require an
-explicit confirmation, as `destroy` does. That confirmation is a run-level
-feature, not a target one, and is not in this first part: today `meridian plan`
-shows the `adopt` line and the Docker target page says the container is removed.
-It is to be built with the CloudFormation, Helm and Podman parts of issue 269, so
-that it covers every `replace` target at once.
+The owner settled (2026-11-25) that an apply which takes over by replacing must
+confirm first, as `destroy` does. It is a run-level feature, so it is the same
+for every `replace` target. Before an unconfirmed apply runs, it previews its
+stages and asks about the resources whose plan reports an `adopt`: what the run
+would actually take over, not what a document declares, so a document whose
+takeover is already done is applied again without asking. At a terminal
+`meridian apply` prompts and needs `yes`; where standard input is not a
+terminal, or with `--output json`, it is refused and `meridian apply --yes` is
+the only answer. `meridian plan` changes nothing, so it never asks. It is in
+this first part, so the Podman, CloudFormation and Helm parts of issue 269 reuse
+it.

@@ -90,6 +90,22 @@ pub(crate) fn transform(graph: &ResourceGraph) -> Result<Composition, CompileErr
                     ),
                 ));
             }
+            // A takeover removes a container by the name the service gives
+            // it. Compose names its own container `<project>-<service>-1`,
+            // so a service with no `container_name` would be taken over by
+            // a guess at a name that may belong to anything; refuse it.
+            if !r.params.contains_key("container_name") {
+                return Err(refuse(
+                    r,
+                    &rules::INVALID_ADOPT,
+                    format!(
+                        "adopt: replace on {:?}: a takeover removes the container the service \
+                         names by `container_name`, so set `container_name` to the container to \
+                         take over",
+                        r.id
+                    ),
+                ));
+            }
             true
         };
         let mut body = BTreeMap::new();

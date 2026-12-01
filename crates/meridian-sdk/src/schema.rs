@@ -482,6 +482,10 @@ const SHARED_TYPES: &[(&str, &str)] = &[
     ),
     ("group", "A local group."),
     (
+        "mount",
+        "A filesystem mount: its line in /etc/fstab, and whether it is mounted.",
+    ),
+    (
         "package",
         "A package installed through the system's package manager.",
     ),
@@ -654,6 +658,25 @@ const SHARED_PARAMS: &[(&str, &str, ParamKind, &str)] = &[
         "Create a system group, with an id from the system range.",
     ),
     ("package", "name", ParamKind::String, "The package's name."),
+    (
+        "mount",
+        "device",
+        ParamKind::String,
+        "What is mounted: a device such as /dev/sdb1, UUID=..., or server:/export.",
+    ),
+    (
+        "mount",
+        "fstype",
+        ParamKind::String,
+        "The filesystem type, such as ext4, xfs or nfs.",
+    ),
+    (
+        "mount",
+        "options",
+        ParamKind::String,
+        "Mount options, comma-separated. Default `defaults`.",
+    ),
+    ("mount", "path", ParamKind::String, "The mount point."),
     (
         "package",
         "version",
@@ -1096,6 +1119,117 @@ pub fn cron_job(resource: &Resource) -> Result<CronJob, CompileError> {
     })
 }
 
+/// The params a `mount` takes.
+pub const MOUNT_PARAMS: &[&str] = &["device", "fstype", "options", "path"];
+/// The states a `mount` takes; `mounted` is the default.
+pub const MOUNT_STATES: &[&str] = &["absent", "mounted", "unmounted"];
+
+/// A `mount` read once, so every target refuses the same documents.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mount {
+    pub path: String,
+    /// Empty for `absent` when not given.
+    pub device: String,
+    /// Empty for `absent` when not given.
+    pub fstype: String,
+    pub options: String,
+    /// `mounted`, `unmounted` or `absent`.
+    pub state: &'static str,
+}
+
+/// What a `mount` takes, for a target's editor schemas.
+/// `states` is what the target takes: [`MOUNT_STATES`], or fewer.
+pub fn mount_schema(states: &[&str]) -> ResourceSchema {
+    shared("mount", MOUNT_PARAMS, &["path"], states, "mounted", &[])
+}
+
+/// Puts [`mount_schema`] in its place among the shared types in a target's list.
+pub fn insert_mount_schema(schemas: &mut Vec<ResourceSchema>, states: &[&str]) {
+    let at = schemas
+        .iter()
+        .position(|s| s.r#type.as_str() > "mount" && !s.r#type.contains('<'))
+        .unwrap_or(schemas.len());
+    schemas.insert(at, mount_schema(states));
+}
+
+/// Reads a `mount`: required params, one word each, an absolute mount point.
+/// `device` and `fstype` are required unless the state is `absent`.
+pub fn mount(resource: &Resource) -> Result<Mount, CompileError> {
+    check_shared(resource)?;
+    let fail = |rule: &rules::Rule, msg: String| CompileError::for_resource(resource, rule, msg);
+    for name in resource.params.keys() {
+        if !MOUNT_PARAMS.contains(&name.as_str()) {
+            return Err(fail(
+                &rules::UNSUPPORTED_PARAM,
+                format!(
+                    "resource type \"mount\" does not accept param {name:?} (accepted: {})",
+                    MOUNT_PARAMS.join(", ")
+                ),
+            ));
+        }
+    }
+    let word = |name: &str, default: Option<&str>| -> Result<String, CompileError> {
+        let value = match resource.params.get(name) {
+            None => default.map(str::to_owned).ok_or_else(|| {
+                fail(
+                    &rules::MISSING_PARAM,
+                    format!("resource type \"mount\" requires param {name:?}"),
+                )
+            })?,
+            Some(Value::String(s)) if !s.is_empty() => s.clone(),
+            Some(Value::Secret(_)) => {
+                return Err(fail(
+                    &rules::UNSUPPORTED_SECRET_PLACE,
+                    format!("param {name:?} of a mount is written into /etc/fstab, where a secret would be in the open"),
+                ))
+            }
+            Some(_) => {
+                return Err(fail(
+                    &rules::EMPTY_PARAM,
+                    format!("param {name:?} on resource type \"mount\" has no value"),
+                ))
+            }
+        };
+        if value.contains(char::is_whitespace) {
+            return Err(fail(
+                &rules::INVALID_PARAM,
+                format!("param {name:?} is one /etc/fstab field, with no spaces, not {value:?}"),
+            ));
+        }
+        Ok(value)
+    };
+    let path = word("path", None)?;
+    if !path.starts_with('/') {
+        return Err(fail(
+            &rules::INVALID_PARAM,
+            format!("param \"path\" of a mount is an absolute path, not {path:?}"),
+        ));
+    }
+    let state = match resource.state.as_str() {
+        "" | "mounted" => "mounted",
+        "unmounted" => "unmounted",
+        "absent" => "absent",
+        other => {
+            return Err(fail(
+                &rules::UNSUPPORTED_STATE,
+                format!(
+                    "resource type \"mount\" does not accept state {other:?} (accepted: {})",
+                    MOUNT_STATES.join(", ")
+                ),
+            ))
+        }
+    };
+    // A mount is removed by its path; what it held matters only to keep it.
+    let kept = if state == "absent" { Some("") } else { None };
+    Ok(Mount {
+        path,
+        device: word("device", kept)?,
+        fstype: word("fstype", kept)?,
+        options: word("options", Some("defaults"))?,
+        state,
+    })
+}
+
 /// What a `packageRepository` takes, for a target's editor schemas.
 pub fn repository_schema() -> ResourceSchema {
     shared(
@@ -1435,6 +1569,16 @@ mod tests {
     }
 
     #[test]
+    fn a_mount_is_removed_by_its_path_alone() {
+        let text = |s: &str| Value::String(s.to_owned());
+        let mut r = resource("mount", &[("path", text("/srv/data"))]);
+        assert_eq!(mount(&r).unwrap_err().rule, "missing-param");
+        r.state = "absent".to_owned();
+        let m = mount(&r).unwrap();
+        assert_eq!((m.state, m.device.as_str()), ("absent", ""));
+    }
+
+    #[test]
     fn a_download_needs_a_sha256_checksum_and_nothing_that_contradicts_it() {
         let text = |s: &str| Value::String(s.to_owned());
         let sum = format!("sha256:{}", "A".repeat(64));
@@ -1744,6 +1888,7 @@ mod tests {
                 "exec",
                 "file",
                 "group",
+                "mount",
                 "package",
                 "packageRepository",
                 "service",

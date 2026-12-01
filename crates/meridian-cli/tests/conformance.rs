@@ -443,6 +443,49 @@ const CASES: &[Case] = &[
         Same,
         "    - id: a\n      type: cron\n      params:\n        name: logrotate\n        command: /bin/true\n        hour: \"1 2\"\n",
     ),
+    // ---- mount ---------------------------------------------------------
+    case(
+        "mount",
+        "`path`, `device` and `fstype`",
+        Same,
+        "    - id: a\n      type: mount\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n",
+    ),
+    case(
+        "mount",
+        "state `unmounted`",
+        Varies,
+        "    - id: a\n      type: mount\n      state: unmounted\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n",
+    ),
+    case(
+        "mount",
+        "state `absent`",
+        Varies,
+        "    - id: a\n      type: mount\n      state: absent\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n",
+    ),
+    case(
+        "mount",
+        "state `absent` by `path` alone",
+        Varies,
+        "    - id: a\n      type: mount\n      state: absent\n      params:\n        path: /srv/data\n",
+    ),
+    case(
+        "mount",
+        "mount point does not exist yet",
+        Same,
+        "    - id: a\n      type: mount\n      params:\n        path: /mnt/new/data\n        device: UUID=3e6be9de-8139-4a1b-9106-a43f08d823a6\n        fstype: ext4\n",
+    ),
+    case(
+        "mount",
+        "no `fstype`",
+        Same,
+        "    - id: a\n      type: mount\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n",
+    ),
+    case(
+        "mount",
+        "a relative `path`",
+        Same,
+        "    - id: a\n      type: mount\n      params:\n        path: srv/data\n        device: /dev/sdb1\n        fstype: ext4\n",
+    ),
     // ---- exec ----------------------------------------------------------
     case(
         "exec",
@@ -1230,6 +1273,7 @@ fn every_target_declares_its_segment_and_its_types() {
                 "exec",
                 "file",
                 "group",
+                "mount",
                 "package",
                 "packageRepository",
                 "service",

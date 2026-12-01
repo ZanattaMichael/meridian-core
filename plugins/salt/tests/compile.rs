@@ -159,6 +159,7 @@ fn the_plugin_says_what_it_is() {
             "exec",
             "file",
             "group",
+            "mount",
             "package",
             "packageRepository",
             "service",
@@ -384,7 +385,7 @@ fn an_unknown_type_names_the_types_that_work_and_the_line() {
     assert_eq!(
         err.msg,
         "unsupported resource type \"firewall_rule\" on this target: it is not one of the \
-         shared types (cron, exec, file, group, package, packageRepository, service, user), and a Salt state is \
+         shared types (cron, exec, file, group, mount, package, packageRepository, service, user), and a Salt state is \
          written by its dotted name, such as pkgrepo.managed"
     );
     assert_eq!((err.pos.file.as_str(), err.pos.line), ("site.yaml", 11));
@@ -1091,4 +1092,28 @@ fn a_download_is_file_managed_with_a_source_hash() {
     ] {
         assert!(text.contains(line), "{line} in {text}");
     }
+}
+
+#[test]
+fn a_mount_is_mount_mounted_and_persisted() {
+    let text = sls("    - id: data\n      type: mount\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n");
+    for line in [
+        "mount.mounted:",
+        "name: /srv/data",
+        "device: /dev/sdb1",
+        "fstype: ext4",
+        "persist: true",
+    ] {
+        assert!(text.contains(line), "{line} in {text}");
+    }
+    let err = refusal("    - id: data\n      type: mount\n      state: unmounted\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n");
+    assert_eq!(err.rule, "unsupported-state", "{}", err.msg);
+}
+
+#[test]
+fn a_mount_point_is_made_and_absent_needs_only_the_path() {
+    assert!(sls("    - id: data\n      type: mount\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n").contains("mkmnt: true"));
+    let text = sls("    - id: data\n      type: mount\n      state: absent\n      params:\n        path: /srv/data\n");
+    assert!(text.contains("mount.unmounted:"), "{text}");
+    assert!(!text.contains("mkmnt"), "{text}");
 }
