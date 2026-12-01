@@ -598,3 +598,27 @@ fn inspect_reads_one_task_in_check_mode_and_changes_nothing() {
         "inspect changes nothing"
     );
 }
+
+#[ignore = "needs a real ansible-playbook; see docs/contributing/real-tool-tests.md"]
+#[test]
+fn a_preview_names_what_a_destroy_would_leave_in_place() {
+    let Some(runner) = ansible() else { return };
+    let dir = scratch(TMP, "real-destroy-preview");
+    let root = dir.display();
+    let artifact = compile(&format!(
+        "    - id: conf\n      type: file\n      params:\n        path: {root}/app.conf\n        content: x\n    - id: migrate\n      type: exec\n      params:\n        command: /bin/sh -c 'echo migrate'\n"
+    ));
+    // A preview of the destroy names what it cannot remove, exactly as the
+    // destroy itself does after the fact.
+    let log = KeptLog::default();
+    runner
+        .plan_destroy(&context(&dir), &artifact, &log)
+        .unwrap_or_else(|e| panic!("{e}\n{}", log.text().join("\n")));
+    assert!(
+        log.text()
+            .iter()
+            .any(|line| line.contains("unsupported-destroy") && line.contains("migrate")),
+        "the preview names what it leaves in place: {}",
+        log.text().join("\n")
+    );
+}

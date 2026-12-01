@@ -84,14 +84,18 @@ fn inverse_resource(resource: &meridian_import::yaml::Node) -> Result<Yaml, (Str
         .iter()
         .map(|(k, v)| (k.clone(), node_yaml(v)))
         .collect();
-    if has("Ensure") {
+    if r#type.rsplit('/').next() == Some("Service") {
+        // A service the document started is stopped and left disabled. Its
+        // registration is kept: `Ensure: Absent` deletes it, which for a
+        // built-in service such as W3SVC or Spooler breaks the host, so
+        // `Ensure` is dropped rather than set.
+        props.remove("Ensure");
+        props.insert("StartupType".to_owned(), Yaml::str("Disabled"));
+        props.insert("State".to_owned(), Yaml::str("Stopped"));
+    } else if has("Ensure") {
         props.insert("Ensure".to_owned(), Yaml::str("Absent"));
     } else if has("_exist") {
         props.insert("_exist".to_owned(), Yaml::Bool(false));
-    } else if r#type.rsplit('/').next() == Some("Service") {
-        // A service the document started is stopped and left disabled.
-        props.insert("StartupType".to_owned(), Yaml::str("Disabled"));
-        props.insert("State".to_owned(), Yaml::str("Stopped"));
     } else {
         return Err((
             name,
@@ -103,11 +107,16 @@ fn inverse_resource(resource: &meridian_import::yaml::Node) -> Result<Yaml, (Str
         ("name".to_owned(), Yaml::str(name)),
         ("type".to_owned(), Yaml::str(r#type)),
     ];
-    // The target reaches the same node the forward resource did; the
-    // conditions and the ordering that placed it have no meaning in an
-    // inverse.
+    // The target reaches the same node the forward resource did. The
+    // ordering that placed it has no meaning in an inverse, but a
+    // `preCondition` guards the resource, so it is carried too: the removal
+    // runs only where the resource was applied, not on a branch the
+    // condition excluded.
     if let Some(target) = field("target") {
         fields.push(("target".to_owned(), node_yaml(target)));
+    }
+    if let Some(condition) = field("preCondition") {
+        fields.push(("preCondition".to_owned(), node_yaml(condition)));
     }
     fields.push((
         "properties".to_owned(),
@@ -194,5 +203,49 @@ resources:
         let (yaml, kept) = invert(node);
         assert!(kept.is_empty(), "{kept:?}");
         assert!(yaml.contains("_exist: false"), "{yaml}");
+    }
+
+    #[test]
+    fn a_service_with_ensure_present_is_stopped_not_deleted() {
+        let node = "\
+resources:
+  - name: w3svc
+    type: PSDscResources/Service
+    properties:
+      Name: W3SVC
+      Ensure: Present
+      StartupType: Automatic
+      State: Running
+";
+        let (yaml, kept) = invert(node);
+        assert!(kept.is_empty(), "{kept:?}");
+        // The service is stopped and left disabled; `Ensure: Absent` would
+        // delete the registration, breaking the host.
+        assert!(yaml.contains("State: Stopped"), "{yaml}");
+        assert!(yaml.contains("StartupType: Disabled"), "{yaml}");
+        assert!(!yaml.contains("Ensure"), "Ensure is left out: {yaml}");
+        assert!(!yaml.contains("Absent"), "{yaml}");
+    }
+
+    #[test]
+    fn a_pre_condition_is_carried_into_the_inverse() {
+        let node = "\
+resources:
+  - name: web
+    type: PSDscResources/WindowsFeature
+    preCondition: $env:COMPUTERNAME -eq 'WEB01'
+    properties:
+      Ensure: Present
+      Name: Web-Server
+";
+        let (yaml, kept) = invert(node);
+        assert!(kept.is_empty(), "{kept:?}");
+        assert!(yaml.contains("Ensure: Absent"), "{yaml}");
+        // The removal runs only where the resource was applied; a branch the
+        // condition excluded is not touched.
+        assert!(
+            yaml.contains("preCondition: $env:COMPUTERNAME -eq 'WEB01'"),
+            "{yaml}"
+        );
     }
 }

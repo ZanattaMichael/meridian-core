@@ -761,3 +761,32 @@ class meridian_web {
     assert!(text.contains("unsupported-destroy"), "{text}");
     assert!(text.contains("warm_cache"), "{text}");
 }
+
+#[test]
+fn a_plan_destroy_names_what_it_leaves_in_place() {
+    let dir = scratch(TMP, "plan-destroy-kept");
+    let manifest = "\
+class meridian_web {
+  package { 'app_pkg':
+    ensure => present,
+    name   => 'app',
+  }
+
+  exec { 'warm_cache':
+    command => '/usr/local/bin/warm-cache',
+  }
+}
+";
+    let artifact = artifact(&[
+        ("manifests/init.pp", manifest),
+        ("site.pp", "node 'web01' {\n  include meridian_web\n}\n"),
+    ]);
+    let log = KeptLog::default();
+    runner(&dir, "exit 0", "exit 9")
+        .plan_destroy(&context(&dir, "localhost"), &artifact, &log)
+        .unwrap();
+    // The preview names what the destroy will leave, before it runs.
+    let text = log.text().join("\n");
+    assert!(text.contains("unsupported-destroy"), "{text}");
+    assert!(text.contains("warm_cache"), "{text}");
+}

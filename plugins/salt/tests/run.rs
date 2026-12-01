@@ -864,3 +864,23 @@ fn a_state_with_no_absent_function_is_left_in_place_and_reported() {
     assert!(text.contains("unsupported-destroy"), "{text}");
     assert!(text.contains("migrate"), "{text}");
 }
+
+#[test]
+fn a_plan_destroy_names_what_it_leaves_in_place() {
+    let dir = scratch(TMP, "plan-destroy-kept");
+    let log = KeptLog::default();
+    let unremovable = artifact(&[
+        (
+            "states/web.sls",
+            "#!yaml\n\nmigrate:\n  cmd.run:\n    - name: /usr/local/bin/migrate\n",
+        ),
+        ("states/top.sls", "#!yaml\n"),
+    ]);
+    runner(&dir, &print(DRY_RUN))
+        .plan_destroy(&context(&dir, "localhost"), &unremovable, &log)
+        .unwrap();
+    // The preview names what the destroy will leave, before it runs.
+    let text = log.text().join("\n");
+    assert!(text.contains("unsupported-destroy"), "{text}");
+    assert!(text.contains("migrate"), "{text}");
+}

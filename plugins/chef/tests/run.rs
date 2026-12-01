@@ -555,3 +555,35 @@ end
     assert!(text.contains("unsupported-destroy"), "{text}");
     assert!(text.contains("open_firewall"), "{text}");
 }
+
+#[test]
+fn a_plan_destroy_names_what_it_leaves_in_place() {
+    let dir = scratch(TMP, "plan-destroy-kept");
+    let recipe = "\
+package 'nginx_pkg' do
+  package_name 'nginx'
+  action :install
+end
+
+execute 'open_firewall' do
+  command 'ufw allow 80/tcp'
+  action :run
+end
+";
+    let artifact = artifact(&[
+        (
+            "cookbooks/meridian_web/metadata.rb",
+            "name 'meridian_web'\n",
+        ),
+        ("cookbooks/meridian_web/recipes/default.rb", recipe),
+    ]);
+    let report = "cat <<'OUT'\nRecipe: meridian_web_destroy::default\nOUT";
+    let log = KeptLog::default();
+    runner(&dir, report, "exit 9")
+        .plan_destroy(&context(&dir, "localhost"), &artifact, &log)
+        .unwrap();
+    // The preview names what the destroy will leave, before it runs.
+    let text = log.text().join("\n");
+    assert!(text.contains("unsupported-destroy"), "{text}");
+    assert!(text.contains("open_firewall"), "{text}");
+}

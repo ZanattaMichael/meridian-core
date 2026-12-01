@@ -10,7 +10,7 @@ the machine Meridian runs on.
 | | |
 |---|---|
 | Category | Configuration management |
-| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `exec` ([reference](../reference/resource-types.md)), and any module by its full name, such as `ansible.builtin.lineinfile` ([modules beside the six](#modules-beside-the-six)) |
+| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount`, `exec` ([reference](../reference/resource-types.md)), and any module by its full name, such as `ansible.builtin.lineinfile` ([modules beside the six](#modules-beside-the-six)) |
 | `dependsOn` | Yes, as task order. A play runs top to bottom, so independent resources still run in sequence; a warning says which |
 | `notifies` | Native: handlers. Actions `restart`, `reload`, `start`, `stop` on a service, `run` on an exec or on a module. The action is kept: a reload stays a reload |
 | `runtimeWhen` | Yes: a task's `when:`, as an Ansible expression |
@@ -144,6 +144,7 @@ Unlisted params (`unsupported-param`) and states (`unsupported-state`) are refus
 | `user` | `ansible.builtin.user` | `present` (default), `absent` | `name`, `uid`, `home`, `shell`, `system`, `groups` | `name` |
 | `group` | `ansible.builtin.group` | `present` (default), `absent` | `name`, `gid`, `system` | `name` |
 | `cron` | `ansible.builtin.cron` | `present` (default), `absent` | `name`, `command` (`job`), `user`, `minute`, `hour`, `day`, `month`, `weekday` | `name`, `command` |
+| `mount` | `ansible.posix.mount` (needs the `ansible.posix` collection: in the `ansible` package, not in `ansible-core`) | `mounted` (default), `unmounted`, `absent` | `path`, `device` (`src`), `fstype`, `options` (`opts`) | `path`; `device`, `fstype` unless `absent` |
 | `exec` | `ansible.builtin.command`, or `ansible.builtin.shell` with `shell: true` | none; an exec has no state | `command` (`cmd`), `chdir`, `creates`, `removes`, `shell` | `command` |
 
 - The **id is the task name** (one line, not empty); changes are read back by it.
@@ -260,16 +261,22 @@ document's **inverse** into a play at destroy time and applies it
 | Resource | Its inverse |
 |---|---|
 | `package`, `user`, `group`, `packageRepository` | that module's `state: absent` |
-| `file` | `file` with `state: absent` on the `path` |
-| a `file` with literal `content` (a `copy`) | `file` with `state: absent` on the `dest` |
+| `file` | `file` with `state: absent` on the `path`. A `file` whose `state` is `directory` is left in place: `state: absent` removes a directory recursively, taking whatever else was put in it, which the document did not make |
+| a `file` with literal `content` (a `copy`), or a download (a `get_url`) | `file` with `state: absent` on the `dest` |
 | `service` | `service` with `state: stopped` and `enabled: false` |
-| `cron` | `cron` with `state: absent` |
+| `cron` | `cron` with `state: absent`, carrying the `user` the job was made for, which `state: absent` matches on |
+| `mount` | `ansible.posix.mount` with `state: absent` on the `path`, which removes both the mount and the `/etc/fstab` entry the resource wrote |
 | `exec`, or a module with no absent state | left in place, and named in the output with `unsupported-destroy` |
 
 The inverse runs in the reverse of the play's order, so a service is stopped before the package
 it needs is removed. The compiled artifact is unchanged: the inverse is not part of
 `playbook.yml`, it is written beside it (`playbook.destroy.yml`) only when a destroy runs. A
 resource the inverse cannot express is removed by hand; the message names it and the rule.
+
+Ansible keeps no state, so the inverse removes what the **document declares**, not only what
+Meridian made: a package, user or file the document set `present` is removed even when it
+existed on the host before Meridian ran. Review the play before destroying a host that runs
+other things.
 
 ## Importing
 

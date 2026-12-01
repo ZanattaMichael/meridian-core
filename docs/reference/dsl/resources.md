@@ -161,6 +161,10 @@ By target (the `adopt` column of the [capability matrix](../capability-matrix.md
 - On a target that says `replace`, the value must be the word `replace`; any
   other value, or `adopt: replace` on something that is not a container, is
   refused as `invalid-adopt`.
+- On a target that says `replace`, an apply asks before it removes what exists,
+  as `destroy` does: at a terminal it prompts, and without one it needs
+  `meridian apply --yes`. `meridian plan` shows the `adopt` line and changes
+  nothing.
 - `adopt` can stay after the import; it then does nothing.
 - [`meridian retarget`](../../operations/retargeting.md) writes `adopt` lines when a
   document moves to another tool.
