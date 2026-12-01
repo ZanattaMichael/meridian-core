@@ -59,6 +59,9 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/ansible"
           "$RUNNER_TEMP/ansible/bin/pip" install --quiet 'ansible-core==2.19.*'
           echo "$RUNNER_TEMP/ansible/bin" >> "$GITHUB_PATH"
+          # The shared mount type compiles to ansible.posix.mount, which
+          # ships in the ansible package but not in ansible-core.
+          "$RUNNER_TEMP/ansible/bin/ansible-galaxy" collection install ansible.posix
 
       - name: Show the version under test
         run: ansible-playbook --version

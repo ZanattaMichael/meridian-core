@@ -10,7 +10,7 @@ Compiles a ResourceSet into a Puppet class and node statement, applied with
 | | |
 |---|---|
 | Category | Configuration management |
-| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `exec` ([reference](../reference/resource-types.md)), and any Puppet type beside them: `augeas`, `mysql::db`, `native/file` ([Puppet types beside the six](#puppet-types-beside-the-six)) |
+| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount`, `exec` ([reference](../reference/resource-types.md)), and any Puppet type beside them: `augeas`, `mysql::db`, `native/file` ([Puppet types beside the six](#puppet-types-beside-the-six)) |
 | `dependsOn` | Yes, as `require`. Puppet orders by declared relationships, so the dependency graph survives into the manifest intact |
 | `notifies` | Native: `notify`. A service can be restarted (`restart` or `refresh`); an exec can be `run`; a Puppet type of its own can be refreshed (`refresh`) |
 | `runtimeWhen` | No. A catalog is compiled before it reaches the node, so there is nothing left to evaluate at apply time. Refused |
@@ -133,6 +133,7 @@ Unlisted params (`unsupported-param`) and states (`unsupported-state`) are refus
 | `user` | `user` | `present` (default), `absent` | `name`, `uid`, `home`, `shell`, `system`, `groups` | `name` |
 | `group` | `group` | `present` (default), `absent` | `name`, `gid`, `system` | `name` |
 | `cron` | `cron` | `present` (default), `absent` | `name`, `command`, `user`, `minute`, `hour`, `day` (`monthday`), `month`, `weekday` | `name`, `command` |
+| `mount` | `mount` | `mounted` (default), `unmounted`, `absent` | `path` (`name`), `device`, `fstype`, `options`; a `file` directory for the mount point, required first | `path`; `device`, `fstype` unless `absent` |
 | `exec` | `exec` | none; an exec has no state | `command`, `chdir` (`cwd`), `creates`, `shell` | `command` |
 
 - The **id is the Puppet title**; the managed name comes from `name` or `path`. Two

@@ -18,7 +18,7 @@ There is no separate `compose` target.
 | `dependsOn` | Between two services, Compose's own `depends_on`, waiting for the other service to be healthy when it declares a healthcheck. Anything else Compose already creates before it starts a service |
 | `notifies` | The action `restart`, aimed at a service. Native from a service, synthetic from anything else. See [Notifications](#notifications) |
 | `runtimeWhen` | No. Refused |
-| `adopt` | Only `adopt: replace`. The existing container of that service is stopped and removed, then made again from the document. A plain `adopt` (an identifier) is refused: Compose refuses a container it did not create. See [Adopting what exists](#adopting-what-exists) |
+| `adopt` | Only `adopt: replace`, on a service that sets `container_name`. A container no Compose project owns that carries that name is removed with `docker rm --force`, then made again from the document. A plain `adopt` (an identifier) is refused: Compose refuses a container it did not create. See [Adopting what exists](#adopting-what-exists) |
 | `state: absent` | No. Remove the resource from the document; bringing the project up removes services the document no longer declares |
 | Plan | Yes: the file is compared with what Docker is running. See [Running](#running) |
 | Outputs | Yes: a published port, or a path into `docker inspect` |
@@ -394,8 +394,9 @@ A document needs at least one service (`empty-document`).
 Docker keeps no record of what it manages, and Compose will not take over a
 container it did not create, so Meridian cannot import an existing container by
 an identifier. It can take one over by replacing it: `adopt: replace` on a
-service stops and removes the existing container of that service's name, then
-makes it again from the document.
+service removes the container its `container_name` names — one made by
+`docker run`, and owned by no Compose project — and makes it again from the
+document.
 
 ```yaml
 - id: web
@@ -403,23 +404,34 @@ makes it again from the document.
   adopt: replace
   params:
     image: nginx:1.27
+    container_name: web
 ```
 
 - Only `replace` is accepted on this target; any other `adopt` value is refused
   (`invalid-adopt`), because Docker has no identifier to import.
 - `adopt: replace` is only meaningful on a `service`. On a network, volume,
   config or secret it is refused (`invalid-adopt`).
+- The service must set `container_name`: the takeover removes the container
+  that name identifies, and Compose names its own containers `<project>-<id>-1`,
+  so a service with no `container_name` would be taken over by a guess. It is
+  refused (`invalid-adopt`) without one.
+- The container taken over is the one named, and only when no Compose project
+  owns it. Docker's own listing is asked, not Compose's, which reports nothing
+  it did not make. A container carrying any `com.docker.compose.project` label
+  is some stack's, this one's or another's, and is left alone; so an
+  `adopt: replace` left on a document does nothing after the first apply.
 - The plan reports the service as `adopt` and names the container that will be
   removed, before anything runs.
-- What runs is `docker compose rm --stop --force <service>`, before
-  `docker compose up`. What was in the container is lost; a volume it used is
-  not.
-- A first `adopt: replace` removes a container Meridian did not make, so read the
-  plan. An explicit confirmation, as `destroy` has, is part of the remaining work
-  on [issue 269](https://github.com/ZanattaMichael/meridian-core/issues/269).
+- What runs is `docker rm --force <container>`, before `docker compose up`.
+  What was in the container is lost; a volume it used is not.
+- A first `adopt: replace` removes a container Meridian did not make, so an
+  apply asks first: it asks only when the plan reports the removal, so a later
+  apply of the same document, which has nothing left to take over, does not ask
+  again. At a terminal it prompts, and without one it needs `meridian apply
+  --yes`. `meridian plan` shows the line and changes nothing, so it never asks.
 
 [Podman](podman.md) takes `adopt: replace` the same way in a following part of
-that issue.
+[issue 269](https://github.com/ZanattaMichael/meridian-core/issues/269).
 
 ## What is checked at compile time
 
@@ -448,7 +460,7 @@ Refused at compile, against your line:
 | has a `dependsOn` or `notifies` on a service whose `depends_on` is neither a list of names nor a map, or a synthetic notify on a service whose `labels` is neither a map nor a list | `invalid-param` |
 | uses `state: absent`, or a state other than `present` and `running` | `unsupported-state` |
 | uses `runtimeWhen` | `unsupported-runtime-condition` |
-| uses `adopt` with a value other than `replace`, or `adopt: replace` on something that is not a service | `invalid-adopt` |
+| uses `adopt` with a value other than `replace`, `adopt: replace` on something that is not a service, or `adopt: replace` on a service that sets no `container_name` | `invalid-adopt` |
 | has an output that names something that is not a service, or is not a port or an inspect path | `invalid-reference` |
 
 ```yaml

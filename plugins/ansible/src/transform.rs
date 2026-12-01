@@ -206,6 +206,7 @@ const SHARED: &[&str] = &[
     "exec",
     "file",
     "group",
+    "mount",
     "package",
     "packageRepository",
     "service",
@@ -293,6 +294,7 @@ pub fn resource_schemas() -> Vec<ResourceSchema> {
     }));
     meridian_sdk::schema::insert_repository_schema(&mut schemas);
     meridian_sdk::schema::insert_cron_schema(&mut schemas);
+    meridian_sdk::schema::insert_mount_schema(&mut schemas, meridian_sdk::schema::MOUNT_STATES);
     schemas
 }
 
@@ -434,6 +436,9 @@ fn task_for(r: &Resource, state: &str) -> Result<Task, CompileError> {
     if r.r#type == "packageRepository" {
         return repository_task(r);
     }
+    if r.r#type == "mount" {
+        return mount_task(r);
+    }
     if r.r#type == "cron" {
         return cron_task(r);
     }
@@ -489,6 +494,35 @@ fn task_for(r: &Resource, state: &str) -> Result<Task, CompileError> {
     Ok(Task {
         name: r.id.clone(),
         module: module.to_owned(),
+        args,
+        notify: Vec::new(),
+        when: r.runtime_when.clone(),
+        native: false,
+        resource_id: r.id.clone(),
+        pos: r.pos.clone(),
+    })
+}
+
+/// A `mount`: `ansible.posix.mount`, which keeps /etc/fstab and the mount
+/// in step.
+fn mount_task(r: &Resource) -> Result<Task, CompileError> {
+    let m = meridian_sdk::schema::mount(r).map_err(|e| CompileError {
+        target: NAME.to_owned(),
+        ..e
+    })?;
+    let text = |s: &str| Value::String(s.to_owned());
+    let mut args = BTreeMap::from([
+        ("path".to_owned(), text(&m.path)),
+        ("state".to_owned(), text(m.state)),
+    ]);
+    if m.state != "absent" {
+        args.insert("src".to_owned(), text(&m.device));
+        args.insert("fstype".to_owned(), text(&m.fstype));
+        args.insert("opts".to_owned(), text(&m.options));
+    }
+    Ok(Task {
+        name: r.id.clone(),
+        module: "ansible.posix.mount".to_owned(),
         args,
         notify: Vec::new(),
         when: r.runtime_when.clone(),

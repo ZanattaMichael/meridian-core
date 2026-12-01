@@ -134,9 +134,11 @@ Refused.
 
 ## `adopt`
 
-Docker takes `adopt: replace` only: it stops and removes the existing container
-of that service's name, then makes it again from the document, because Compose
-will not take over a container it did not create. A plain `adopt` (an
+Docker takes `adopt: replace` only: it removes a container of that service's
+name that Compose does not manage — one made outside Compose — then makes it
+again from the document, because Compose will not take over a container it did
+not create. An apply of a document that declares it asks first, as `destroy`
+does (`meridian apply --yes` without a terminal). A plain `adopt` (an
 identifier) is refused. Podman still refuses `adopt` — a Quadlet unit refuses a
 container of the same name it did not create — and takes `adopt: replace` in a
 following part of
