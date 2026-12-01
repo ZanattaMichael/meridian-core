@@ -210,4 +210,7 @@ fn an_apply_that_takes_over_by_replacing_asks_first() {
     assert!(said.contains("apply --yes"), "{said}");
     // --yes confirms it, and the apply runs.
     ok(&meridian(&dir, "replace", &["apply", "site.yaml", "--yes"]));
+    // The takeover is done: nothing is left to adopt, so a second apply of
+    // the same document is not asked again.
+    ok(&meridian(&dir, "replace", &["apply", "site.yaml"]));
 }

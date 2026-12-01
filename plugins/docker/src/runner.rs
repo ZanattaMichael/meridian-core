@@ -347,16 +347,7 @@ impl DockerRunner {
             .services
             .iter()
             .filter(|s| desired.adopt.iter().any(|a| a == &s.name))
-            .map(|s| {
-                (
-                    s.name.as_str(),
-                    if s.container.is_empty() {
-                        s.name.as_str()
-                    } else {
-                        s.container.as_str()
-                    },
-                )
-            })
+            .map(|s| (s.name.as_str(), s.container.as_str()))
             .collect();
         if wanted.is_empty() {
             return Ok(Vec::new());
@@ -380,8 +371,11 @@ impl DockerRunner {
             let owner = fields.next().unwrap_or("").trim();
             // Compose's own container is already the project's: a later plan
             // sees it and adopts nothing, which is the point of "adopt then
-            // does nothing".
-            if name.is_empty() || owner == project.name {
+            // does nothing". A container that carries any project label
+            // belongs to a Compose project, this one or another stack, and is
+            // not Meridian's to remove on a guess; only a container no project
+            // owns is taken over.
+            if name.is_empty() || !owner.is_empty() {
                 continue;
             }
             if let Some((service, _)) = wanted.iter().find(|(_, wanted)| *wanted == name) {

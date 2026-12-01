@@ -115,6 +115,25 @@ pub fn replacing_resources(bundle: &Bundle, selector: &Selector, data: &Data) ->
     ids
 }
 
+/// The resources a plan reports as `adopt`: the ones an apply would take
+/// over as they are. What a plan would actually do, not what a document
+/// declares: an `adopt: replace` left on a document reports an adoption
+/// only while there is something to take over, and nothing after the first
+/// apply. An unconfirmed apply asks about these and no others.
+pub fn adopting(report: &RunReport) -> Vec<String> {
+    let mut ids = Vec::new();
+    for stage in &report.stages {
+        if let Outcome::Planned(plan) = &stage.outcome {
+            for change in &plan.changes {
+                if change.action == meridian_sdk::ChangeAction::Adopt {
+                    ids.push(change.resource.clone());
+                }
+            }
+        }
+    }
+    ids
+}
+
 /// Whether a document of this kind can be aimed at a target of this
 /// category, and if not, why.
 ///

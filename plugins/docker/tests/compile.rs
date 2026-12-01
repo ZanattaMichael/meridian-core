@@ -300,7 +300,7 @@ fn a_secret_in_the_projects_settings_is_refused_because_they_are_the_command_lin
 #[test]
 fn adopt_replace_is_kept_for_the_runner_and_only_for_the_adopted_service() {
     let emitted = compile(&format!(
-        "    - id: app\n      type: service\n      adopt: replace\n      params:\n        image: app:1\n{DB}"
+        "    - id: app\n      type: service\n      adopt: replace\n      params:\n        image: app:1\n        container_name: shop-app-1\n{DB}"
     ))
     .unwrap();
     let project = &emitted.artifact.files["project.json"];
@@ -318,12 +318,21 @@ fn adopt_replace_is_kept_for_the_runner_and_only_for_the_adopted_service() {
         ["app"],
         "{project}"
     );
-    // The Compose file itself is unchanged: adoption is Meridian's, not
-    // Compose's.
+    // The Compose file carries the service as written, `container_name` and
+    // all: adoption itself is Meridian's, not Compose's.
     assert_eq!(
         emitted.artifact.files["compose.yaml"],
-        "name: shop\nservices:\n  app:\n    image: app:1\n  db:\n    image: postgres:16\n"
+        "name: shop\nservices:\n  app:\n    image: app:1\n    container_name: shop-app-1\n  db:\n    image: postgres:16\n"
     );
+}
+
+#[test]
+fn adopt_replace_without_a_container_name_is_refused() {
+    let err = refusal(&format!(
+        "    - id: app\n      type: service\n      adopt: replace\n      params:\n        image: app:1\n{DB}"
+    ));
+    assert_eq!(err.rule, "invalid-adopt");
+    assert!(err.msg.contains("container_name"), "{err}");
 }
 
 #[test]

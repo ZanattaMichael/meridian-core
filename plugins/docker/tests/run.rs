@@ -629,9 +629,23 @@ fn compiled_adopting(service: &str) -> Artifact {
     artifact(&[("compose.yaml", "name: shop\n"), ("project.json", &project)])
 }
 
-/// A container named `app` that the Compose project does not own: one made
+/// The file as Compose reads it, with the adopted service naming its
+/// container: `adopt: replace` takes over the container `container_name`
+/// identifies, so the service carries one.
+fn config_container_named() -> String {
+    CONFIG.replace(
+        r#""app":{"image":"app:1"}"#,
+        r#""app":{"container_name":"shop-app-1","image":"app:1"}"#,
+    )
+}
+
+/// A container named `shop-app-1` that no Compose project owns: one made
 /// outside Compose, which `up` would leave alone.
-const ADOPTED: &str = r#"*"filter name="*) echo 'app|other' ;;"#;
+const ADOPTED: &str = r#"*"filter name="*) echo 'shop-app-1|' ;;"#;
+
+/// A container of that name owned by another Compose project: another
+/// stack's, which Meridian must not remove.
+const ADOPTED_OTHER: &str = r#"*"filter name="*) echo 'shop-app-1|other' ;;"#;
 
 /// No container of the adopted service's name exists on the daemon.
 const ADOPTED_NONE: &str = r#"*"filter name="*) echo '' ;;"#;
@@ -640,16 +654,17 @@ const ADOPTED_NONE: &str = r#"*"filter name="*) echo '' ;;"#;
 fn an_adopted_service_takes_over_a_container_made_outside_compose() {
     let dir = scratch(TMP, "adopt");
     let log = KeptLog::default();
-    let applied = runner(
-        &dir,
-        &format!("{CONFIG}\n{ADOPTED}\n{RUNNING}\n{UP}\n{READS}"),
-    )
-    .apply(&context(&dir), &compiled_adopting("app"), &log)
-    .unwrap();
+    let cases = format!(
+        "{}\n{ADOPTED}\n{RUNNING}\n{UP}\n{READS}",
+        config_container_named()
+    );
+    let applied = runner(&dir, &cases)
+        .apply(&context(&dir), &compiled_adopting("app"), &log)
+        .unwrap();
     // The plan reports the adoption, and names the container taken over.
     assert_eq!(
         shown(&applied.changes),
-        ["adopt app: its existing container app is replaced, taking it over (image app:1)"]
+        ["adopt app: its existing container shop-app-1 is replaced, taking it over (image app:1)"]
     );
     let all = calls(&dir);
     assert_eq!(all[..SURVEY.len()], SURVEY);
@@ -657,7 +672,7 @@ fn an_adopted_service_takes_over_a_container_made_outside_compose() {
     // with `docker compose rm`, which would not find it.
     let rm = all
         .iter()
-        .position(|c| c == "rm --force app")
+        .position(|c| c == "rm --force shop-app-1")
         .unwrap_or_else(|| panic!("no removal of the adopted container: {all:#?}"));
     let up = all
         .iter()
@@ -678,15 +693,36 @@ fn an_adopted_service_takes_over_a_container_made_outside_compose() {
 }
 
 #[test]
+fn another_projects_container_is_not_taken_over() {
+    let dir = scratch(TMP, "adopt-other");
+    let log = KeptLog::default();
+    let cases = format!(
+        "{}\n{ADOPTED_OTHER}\n{RUNNING}\n{UP}\n{READS}",
+        config_container_named()
+    );
+    let plan = runner(&dir, &cases)
+        .plan(&context(&dir), &compiled_adopting("app"), &log)
+        .unwrap();
+    // The container carries another project's label, so it is that stack's
+    // and not Meridian's to remove: nothing is adopted.
+    assert!(plan.in_sync(), "{:?}", shown(&plan.changes));
+    assert!(
+        !calls(&dir).iter().any(|c| c.starts_with("rm ")),
+        "another project's container is left alone"
+    );
+}
+
+#[test]
 fn a_service_compose_already_runs_is_not_taken_over_again() {
     let dir = scratch(TMP, "adopt-managed");
     let log = KeptLog::default();
-    let plan = runner(
-        &dir,
-        &format!("{CONFIG}\n{ADOPTED_NONE}\n{RUNNING}\n{UP}\n{READS}"),
-    )
-    .plan(&context(&dir), &compiled_adopting("app"), &log)
-    .unwrap();
+    let cases = format!(
+        "{}\n{ADOPTED_NONE}\n{RUNNING}\n{UP}\n{READS}",
+        config_container_named()
+    );
+    let plan = runner(&dir, &cases)
+        .plan(&context(&dir), &compiled_adopting("app"), &log)
+        .unwrap();
     // The container Compose made is the project's own, so a later plan adopts
     // nothing and the document is in sync: `adopt` stays on and does nothing.
     assert!(plan.in_sync(), "{:?}", shown(&plan.changes));
