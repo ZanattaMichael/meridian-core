@@ -46,6 +46,11 @@ a native type with none — is left in place and named in the output with the ru
 and Packer stay kept: their host or image goes with what made it, so destroying the image is
 destroying the configuration.
 
+A configuration-management target keeps no state, so its inverse removes what the document
+**declares**, not only what Meridian made. A package, user or file the document set `present` is
+removed even when it existed on the host before Meridian ran. Review the document before
+destroying a host that runs other things.
+
 ## What a stage can end as
 
 | Status | Meaning |
