@@ -72,6 +72,7 @@ fn the_plugin_describes_itself_as_openvox() {
             "exec",
             "file",
             "group",
+            "mount",
             "package",
             "packageRepository",
             "service",
