@@ -142,7 +142,7 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
             }
         )));
     }
-    let mut bundle = load(&files, &workflow.state.state_dir)?;
+    let mut bundle = load(&files, &workflow.state.state_dir, mode == Mode::Destroy)?;
     // A configuration management document's teardown is stored beside it when
     // it is first read, so a user can adjust it before a destroy runs it
     // (decision 0062). Compiling and inspecting write nothing but their own

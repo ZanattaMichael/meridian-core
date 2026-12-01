@@ -27,8 +27,18 @@ fn teardown_for(
     let Some((text, kept)) = meridian_ir::teardown_document(source) else {
         return (None, Vec::new());
     };
-    let Ok(documents) = meridian_ir::parse("teardown", text.as_bytes()) else {
-        return (None, Vec::new());
+    let documents = match meridian_ir::parse("teardown", text.as_bytes()) {
+        Ok(documents) => documents,
+        Err(e) => {
+            // Never silent: the user should know the destroy fell back to the
+            // inverse the tool derives itself rather than the stored document.
+            eprintln!(
+                "warning: the teardown Meridian computed for {:?} does not parse ({e}); the \
+                 destroy uses the inverse the tool derives itself",
+                source.metadata.name
+            );
+            return (None, Vec::new());
+        }
     };
     let set = documents.into_iter().find_map(|document| match document {
         Document::ResourceSet(set) => Some(set),

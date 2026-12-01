@@ -134,7 +134,7 @@ fn run() -> ExitCode {
     settle_output(cli.output, &cli.command.name());
     settle_pipeline(cli.annotations);
     let outcome = settle(cli.trust).and_then(|()| match cli.command {
-        Command::Validate { files, state_dir } => load(&files, &state_dir).map(|bundle| {
+        Command::Validate { files, state_dir } => load(&files, &state_dir, false).map(|bundle| {
             if json_output() {
                 emit(
                     true,

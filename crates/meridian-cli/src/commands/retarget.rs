@@ -19,7 +19,7 @@ pub(crate) fn retarget(
     let text = std::fs::read_to_string(file)
         .map_err(|e| Failure::Message(format!("{name}: cannot read file: {e}")))?;
     // Only a document that reads is moved.
-    let bundle = load(&[file.to_path_buf()], state_dir)?;
+    let bundle = load(&[file.to_path_buf()], state_dir, false)?;
     let registry = registry(plugins)?;
     let Some(new) = registry.target(to) else {
         return Err(Failure::Message(format!(

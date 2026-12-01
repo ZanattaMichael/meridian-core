@@ -89,9 +89,8 @@ pub fn document(doc: &ResourceSet) -> Option<(String, Vec<Kept>)> {
     let header = format!(
         "# The inverse of {name}, written by Meridian when the document was first read.\n\
          # `meridian destroy` runs this document, last stage first, so what it says is what\n\
-         # is removed. Edit it to change that: set a resource's `state` back to `present` to\n\
-         # keep it, or add a resource Meridian left out. Meridian does not overwrite a file\n\
-         # that is already here.\n",
+         # is removed. Edit it to change that: delete an entry to keep that resource, or add a\n\
+         # resource Meridian left out. Meridian does not overwrite a file that is already here.\n",
         name = doc.metadata.name,
     );
     Some((format!("{header}{}", write(&document)), kept))
@@ -110,12 +109,27 @@ fn inverse(resource: &Resource) -> Result<Yaml, String> {
     }
     let (state, params) =
         match r#type {
-            "package" | "packageRepository" | "user" | "group" | "cron" => {
-                ("absent", identity(resource, "name")?)
+            // `cron` is found by `name` **and** `user`; `packageRepository` by
+            // `name` and its `format`. An identity that drops either removes
+            // the wrong thing, or nothing.
+            "cron" => ("absent", identity(resource, "name", &["user"])?),
+            "packageRepository" => ("absent", identity(resource, "name", &["format"])?),
+            "package" | "user" | "group" => ("absent", identity(resource, "name", &[])?),
+            // A directory is removed recursively by `absent`, together with
+            // whatever else was put inside it, so Meridian leaves it for the
+            // user to remove by hand.
+            "file" if resource.state == "directory" => {
+                return Err(
+                    "a `file` with `state: directory` is removed recursively by `absent`, so it \
+                     is left in place"
+                        .to_owned(),
+                )
             }
-            "file" => ("absent", identity(resource, "path")?),
+            "file" => ("absent", identity(resource, "path", &[])?),
+            // A `mount` is removed by `path`, the identity the type uses.
+            "mount" => ("absent", identity(resource, "path", &[])?),
             "service" => {
-                let name = identity(resource, "name")?;
+                let name = identity(resource, "name", &[])?;
                 let Yaml::Map(mut pairs) = name else {
                     unreachable!("identity is a map")
                 };
@@ -132,33 +146,54 @@ fn inverse(resource: &Resource) -> Result<Yaml, String> {
                 ))
             }
         };
-    Ok(Yaml::Map(vec![
+    let mut fields = vec![
         ("id".to_owned(), Yaml::str(&resource.id)),
         ("type".to_owned(), Yaml::str(r#type)),
-        ("state".to_owned(), Yaml::str(state)),
-        ("params".to_owned(), params),
-    ]))
+    ];
+    // A resource guarded by `runtimeWhen` is removed only where the condition
+    // held, so the teardown carries the condition with it.
+    if !resource.runtime_when.is_empty() {
+        fields.push((
+            "runtimeWhen".to_owned(),
+            Yaml::str(&resource.runtime_when),
+        ));
+    }
+    fields.push(("state".to_owned(), Yaml::str(state)));
+    fields.push(("params".to_owned(), params));
+    Ok(Yaml::Map(fields))
 }
 
-/// The one param the tool needs to find what it made, as a one-entry map.
-/// It must be a literal: an identity built from `${...}` is not carried into
-/// the teardown document, where the value it read may no longer be in scope.
-fn identity(resource: &Resource, key: &str) -> Result<Yaml, String> {
+/// The params the tool needs to find what it made: the identity `key`, and any
+/// `extra` a target also matches on. Each must be a literal: an identity built
+/// from `${...}` is not carried into the teardown document, where the value it
+/// read may no longer be in scope.
+fn identity(resource: &Resource, key: &str, extra: &[&str]) -> Result<Yaml, String> {
     let value = resource.params.get(key).ok_or_else(|| {
         format!(
             "the {} has no `{key}`, so Meridian cannot identify what to remove",
             resource.r#type
         )
     })?;
+    let mut pairs = vec![(key.to_owned(), literal(key, value)?)];
+    for name in extra {
+        if let Some(value) = resource.params.get(*name) {
+            pairs.push(((*name).to_owned(), literal(name, value)?));
+        }
+    }
+    Ok(Yaml::Map(pairs))
+}
+
+/// A param value as YAML, refused when it is not a literal.
+fn literal(name: &str, value: &Value) -> Result<Yaml, String> {
     if let Value::String(text) = value {
         if text.contains("${") {
             return Err(format!(
-                "the {key} is not a literal, so Meridian will not guess it into the teardown \
+                "the {name} is not a literal, so Meridian will not guess it into the teardown \
                  document"
             ));
         }
     }
-    Ok(Yaml::Map(vec![(key.to_owned(), value_node(value))]))
+    Ok(value_node(value))
 }
 
 /// A host the document is applied to, carried into the teardown document
@@ -302,5 +337,61 @@ mod tests {
         assert_eq!(kept.len(), 1);
         assert!(kept[0].reason.contains("not a literal"), "{kept:?}");
         assert!(!text.contains("pkg"), "{text}");
+    }
+
+    #[test]
+    fn a_cron_carries_its_user_and_a_repository_its_format() {
+        let doc = set(
+            "salt",
+            vec![
+                resource("job", "cron", &[("name", "nightly"), ("user", "deploy")]),
+                resource(
+                    "repo",
+                    "packageRepository",
+                    &[("name", "nginx"), ("format", "deb822")],
+                ),
+            ],
+        );
+        let (text, kept) = document(&doc).unwrap();
+        assert!(kept.is_empty(), "{kept:?}");
+        // `cron.absent` is found by name and user; a repository by its format.
+        assert!(text.contains("user: deploy"), "{text}");
+        assert!(text.contains("format: deb822"), "{text}");
+    }
+
+    #[test]
+    fn a_directory_is_left_in_place() {
+        let mut confs = resource("confs", "file", &[("path", "/etc/nginx/conf.d")]);
+        confs.state = "directory".to_owned();
+        let (text, kept) = document(&set("ansible", vec![confs])).unwrap();
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert!(kept[0].reason.contains("recursively"), "{kept:?}");
+        assert!(!text.contains("confs"), "{text}");
+    }
+
+    #[test]
+    fn a_when_is_carried_into_the_inverse() {
+        let mut job = resource("pkg", "package", &[("name", "httpd")]);
+        job.runtime_when = "ansible_os_family == 'RedHat'".to_owned();
+        let (text, kept) = document(&set("ansible", vec![job])).unwrap();
+        assert!(kept.is_empty(), "{kept:?}");
+        // The removal runs only where the condition held.
+        assert!(
+            text.contains("runtimeWhen: ansible_os_family == 'RedHat'"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_mount_is_removed_by_its_path() {
+        let doc = set(
+            "chef",
+            vec![resource("data", "mount", &[("path", "/mnt/data")])],
+        );
+        let (text, kept) = document(&doc).unwrap();
+        assert!(kept.is_empty(), "{kept:?}");
+        assert!(text.contains("type: mount"), "{text}");
+        assert!(text.contains("path: /mnt/data"), "{text}");
+        assert!(text.contains("state: absent"), "{text}");
     }
 }

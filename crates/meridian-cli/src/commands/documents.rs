@@ -5,7 +5,15 @@ use crate::*;
 
 /// Reads and validates the documents. Every problem is reported, each at its
 /// own line, before anything else happens.
-pub(crate) fn load(files: &[PathBuf], state_dir: &Path) -> Result<Bundle, Failure> {
+///
+/// A document carrying the teardown label is not a document to run: it is
+/// stored beside a source and reached through it. Naming one on the command
+/// line — by a glob such as `*.yaml`, or the `imported/*.yaml` a guide
+/// suggests — would otherwise run a teardown as an ordinary document and
+/// remove what the source just made (decision 0062). Such a document is
+/// skipped, with a warning, unless `destroy` is the mode, which alone runs a
+/// teardown.
+pub(crate) fn load(files: &[PathBuf], state_dir: &Path, allow_teardown: bool) -> Result<Bundle, Failure> {
     let problems = |errors: meridian_ir::ErrorList| {
         eprintln!("error: {errors}");
         // A document that does not read is this command's whole result,
@@ -27,7 +35,22 @@ pub(crate) fn load(files: &[PathBuf], state_dir: &Path) -> Result<Bundle, Failur
         Failure::Reported
     };
     let files = in_modules(files, state_dir)?;
-    let bundle = meridian_ir::load(&files).map_err(problems)?;
+    let mut bundle = meridian_ir::load(&files).map_err(problems)?;
+    if !allow_teardown {
+        let before = bundle.documents.len();
+        bundle.documents.retain(|doc| {
+            !doc.as_resource_set()
+                .is_some_and(|set| set.metadata.labels.contains_key(meridian_ir::TEARDOWN_LABEL))
+        });
+        let skipped = before - bundle.documents.len();
+        if skipped > 0 {
+            eprintln!(
+                "warning: skipped {}, named on the command line: a teardown runs only through \
+                 `meridian destroy` on its source document",
+                count(skipped, "teardown document")
+            );
+        }
+    }
     bundle.validate().map_err(problems)?;
     // Once per run, however many documents: see the versioning policy.
     if let Some(warning) = bundle.deprecation_warning() {
@@ -64,9 +87,26 @@ pub(crate) fn attach_teardowns(bundle: &mut Bundle, files: &[PathBuf]) -> Result
         }
         let path = teardown_path(file);
         if !path.exists() {
-            std::fs::write(&path, inverses.concat())
-                .map_err(|e| Failure::Message(format!("writing {}: {e}", path.display())))?;
-            outln!("wrote {}", path.display());
+            // A write that fails does not fail the run: `plan` on a read-only
+            // checkout changes nothing, and a destroy still has the inverse
+            // Meridian computes from the source. The line goes to standard
+            // error under `--output json`, so the one JSON object on standard
+            // output still parses.
+            match std::fs::write(&path, inverses.concat()) {
+                Ok(()) if json_output() => eprintln!("meridian: wrote {}", path.display()),
+                Ok(()) => outln!("wrote {}", path.display()),
+                Err(e) => eprintln!(
+                    "warning: cannot write {}: {e}; the teardown is not stored, so destroy will \
+                     compute the inverse",
+                    path.display()
+                ),
+            }
+        }
+        // A file that is not there — the write above failed, or the user
+        // deleted it — leaves `destroy` to compute the inverse from the
+        // source.
+        if !path.exists() {
+            continue;
         }
         let stored = meridian_ir::parse_file(&path)
             .map_err(|e| Failure::Message(format!("reading {}: {e}", path.display())))?;
@@ -473,5 +513,28 @@ spec:
         let stored = bundle.teardown("web").expect("the user's document");
         assert_eq!(stored.spec.resources.len(), 1);
         assert_eq!(stored.spec.resources[0].id, "keep_this");
+    }
+
+    #[test]
+    fn a_teardown_document_named_on_the_command_line_is_not_run() {
+        let dir = scratch("labelled");
+        let source = dir.join("web.yaml");
+        std::fs::write(&source, SOURCE).unwrap();
+        let teardown = dir.join("web.teardown.yaml");
+        std::fs::write(&teardown, OURS).unwrap();
+        // `meridian apply *.yaml` names both files; the labelled one is not a
+        // document to run, so it is skipped.
+        let bundle = match load(&[source.clone(), teardown.clone()], &dir, false) {
+            Ok(bundle) => bundle,
+            Err(_) => panic!("the documents load"),
+        };
+        assert!(bundle.resource_set("web").is_some());
+        assert!(bundle.resource_set("web_teardown").is_none());
+        // `destroy` is the one mode that reads it.
+        let bundle = match load(&[source, teardown], &dir, true) {
+            Ok(bundle) => bundle,
+            Err(_) => panic!("the documents load"),
+        };
+        assert!(bundle.resource_set("web_teardown").is_some());
     }
 }
