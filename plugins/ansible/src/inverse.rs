@@ -56,7 +56,7 @@ pub(crate) fn destroy_playbook(playbook: &str) -> Result<(String, Vec<Kept>), St
     // Reverse order: what was made last is removed first.
     for task in tasks.iter().rev() {
         match inverse_task(task) {
-            Ok(node) => inverse.push(node),
+            Ok(nodes) => inverse.extend(nodes),
             Err((resource, reason)) => kept.push(Kept { resource, reason }),
         }
     }
@@ -69,9 +69,9 @@ pub(crate) fn destroy_playbook(playbook: &str) -> Result<(String, Vec<Kept>), St
     Ok((format!("---\n{}", meridian_yaml::write(&document)), kept))
 }
 
-/// The task that removes what `task` made, or the resource and the reason it
-/// cannot.
-fn inverse_task(task: &meridian_import::yaml::Node) -> Result<Yaml, (String, String)> {
+/// The tasks that remove what `task` made, or the resource and the reason it
+/// cannot. Almost always one task; a mount takes two.
+fn inverse_task(task: &meridian_import::yaml::Node) -> Result<Vec<Yaml>, (String, String)> {
     let map = task
         .as_map()
         .ok_or_else(|| (String::new(), "a task is not a mapping".to_owned()))?;
@@ -99,36 +99,45 @@ fn inverse_task(task: &meridian_import::yaml::Node) -> Result<Yaml, (String, Str
             ("state".to_owned(), Yaml::str("absent")),
         ])
     };
+    let when = field("when").and_then(|n| n.as_str());
 
-    let (module, args): (String, Vec<(String, Yaml)>) = match module.as_str() {
+    match module.as_str() {
         "ansible.builtin.service" => {
             let name = arg("name")
                 .ok_or_else(|| (resource.clone(), "the service task has no name".to_owned()))?;
-            (
-                "ansible.builtin.service".to_owned(),
+            Ok(vec![task_node(
+                &resource,
+                "ansible.builtin.service",
                 vec![
                     ("name".to_owned(), value_node(&name.value())),
                     ("state".to_owned(), Yaml::str("stopped")),
                     ("enabled".to_owned(), Yaml::Bool(false)),
                 ],
-            )
+                when,
+            )])
         }
         "ansible.builtin.package"
         | "ansible.builtin.user"
         | "ansible.builtin.group"
         | "ansible.builtin.deb822_repository"
-        | "ansible.builtin.yum_repository" => (module.clone(), absent("name")?),
+        | "ansible.builtin.yum_repository" => {
+            Ok(vec![task_node(&resource, &module, absent("name")?, when)])
+        }
         // A `cron` job with `state: absent` is found by `name` **and** `user`
         // (and by `cron_file` when one is used). The forward task carries the
-        // user it ran the job as, so the inverse carries it too; without it a
-        // job for any user other than the connecting one is looked for in the
-        // wrong crontab and stays behind.
+        // user it ran the job as and the file it wrote to, so the inverse
+        // carries them too; without them a job for any user other than the
+        // connecting one, or in a file of its own, is looked for in the wrong
+        // crontab and stays behind.
         "ansible.builtin.cron" => {
             let mut args = absent("name")?;
             if let Some(user) = arg("user") {
                 args.insert(1, ("user".to_owned(), value_node(&user.value())));
             }
-            (module.clone(), args)
+            if let Some(cron_file) = arg("cron_file") {
+                args.push(("cron_file".to_owned(), value_node(&cron_file.value())));
+            }
+            Ok(vec![task_node(&resource, &module, args, when)])
         }
         // A directory with `state: absent` is removed recursively, together
         // with whatever else was put inside it (`/etc/nginx/conf.d`,
@@ -137,40 +146,82 @@ fn inverse_task(task: &meridian_import::yaml::Node) -> Result<Yaml, (String, Str
         "ansible.builtin.file"
             if arg("state").and_then(|state| state.as_str()) == Some("directory") =>
         {
-            return Err((
+            Err((
                 resource,
                 "a directory is removed recursively, so Meridian will not remove what a \
                  directory resource made; remove it by hand"
                     .to_owned(),
             ))
         }
-        "ansible.builtin.file" => ("ansible.builtin.file".to_owned(), absent("path")?),
+        "ansible.builtin.file" => Ok(vec![task_node(
+            &resource,
+            "ansible.builtin.file",
+            absent("path")?,
+            when,
+        )]),
         // A file written with literal content is a `copy`, a download is a
         // `get_url`; removing either is the `file` module's absent state on
         // the path it wrote.
-        "ansible.builtin.copy" | "ansible.builtin.get_url" => {
-            ("ansible.builtin.file".to_owned(), absent("dest")?)
+        "ansible.builtin.copy" | "ansible.builtin.get_url" => Ok(vec![task_node(
+            &resource,
+            "ansible.builtin.file",
+            absent("dest")?,
+            when,
+        )]),
+        // A `mount` writes an /etc/fstab entry and mounts the device. Its
+        // `state: absent` removes both **and** the mount point when it is an
+        // empty directory — a path such as `/srv` or `/var/lib/docker` that
+        // usually existed before Meridian. Meridian removes only what the
+        // document made, so the inverse unmounts, then removes the fstab
+        // entry alone, and leaves the mount point (as Chef, Puppet, OpenVox
+        // and Salt do).
+        "ansible.posix.mount" => {
+            let path = arg("path").ok_or_else(|| {
+                (
+                    resource.clone(),
+                    "the ansible.posix.mount task has no path to identify what it made".to_owned(),
+                )
+            })?;
+            let path = value_node(&path.value());
+            Ok(vec![
+                task_node(
+                    &resource,
+                    &module,
+                    vec![
+                        ("path".to_owned(), path.clone()),
+                        ("state".to_owned(), Yaml::str("unmounted")),
+                    ],
+                    when,
+                ),
+                task_node(
+                    &resource,
+                    &module,
+                    vec![
+                        ("path".to_owned(), path),
+                        ("state".to_owned(), Yaml::str("absent_from_fstab")),
+                    ],
+                    when,
+                ),
+            ])
         }
-        // A `mount` writes the /etc/fstab entry and mounts the device;
-        // `state: absent` on the same `path` removes both, so the inverse
-        // removes what the resource made.
-        "ansible.posix.mount" => (module.clone(), absent("path")?),
-        other => {
-            return Err((
-                resource,
-                format!("{other} has no absent state, so Meridian cannot remove what it made"),
-            ))
-        }
-    };
+        other => Err((
+            resource,
+            format!("{other} has no absent state, so Meridian cannot remove what it made"),
+        )),
+    }
+}
 
+/// One task of the inverse: named after the resource, carrying the module and
+/// its arguments, and the forward task's `when` when it had one.
+fn task_node(resource: &str, module: &str, args: Vec<(String, Yaml)>, when: Option<&str>) -> Yaml {
     let mut pairs = vec![
         ("name".to_owned(), Yaml::str(resource)),
-        (module, Yaml::Map(args)),
+        (module.to_owned(), Yaml::Map(args)),
     ];
-    if let Some(when) = field("when").and_then(|n| n.as_str()) {
+    if let Some(when) = when {
         pairs.push(("when".to_owned(), Yaml::str(when)));
     }
-    Ok(Yaml::Map(pairs))
+    Yaml::Map(pairs)
 }
 
 #[cfg(test)]
@@ -260,6 +311,27 @@ mod tests {
     }
 
     #[test]
+    fn a_cron_job_carries_the_file_it_wrote_to() {
+        let play = "\
+---
+- name: web
+  hosts: web01
+  tasks:
+    - name: nightly
+      ansible.builtin.cron:
+        name: nightly
+        job: /usr/local/bin/backup
+        cron_file: ansible_backup
+        state: present
+";
+        let (yaml, kept) = invert(play);
+        assert!(kept.is_empty(), "{kept:?}");
+        // A job written to its own file is found there, not in the user
+        // crontab; without `cron_file` it would stay behind.
+        assert!(yaml.contains("cron_file: ansible_backup"), "{yaml}");
+    }
+
+    #[test]
     fn a_directory_is_kept_rather_than_removed_recursively() {
         let play = "\
 ---
@@ -299,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mount_is_removed_by_its_path() {
+    fn a_mount_leaves_its_mount_point_but_not_its_fstab_entry() {
         let play = "\
 ---
 - name: web
@@ -314,10 +386,15 @@ mod tests {
 ";
         let (yaml, kept) = invert(play);
         assert!(kept.is_empty(), "{kept:?}");
-        // `state: absent` on the same path removes the mount and the
-        // /etc/fstab entry the resource wrote, so nothing of it stays.
-        assert!(yaml.contains("ansible.posix.mount"), "{yaml}");
-        assert!(yaml.contains("/mnt/data"), "{yaml}");
-        assert!(yaml.contains("state: absent"), "{yaml}");
+        // The device is unmounted and the /etc/fstab entry the resource
+        // wrote is removed, but the mount point is left: `state: absent`
+        // would delete it when it is an empty directory, and a path such as
+        // `/srv` usually existed before Meridian.
+        assert_eq!(yaml.matches("ansible.posix.mount").count(), 2, "{yaml}");
+        assert!(yaml.contains("state: unmounted"), "{yaml}");
+        assert!(yaml.contains("state: absent_from_fstab"), "{yaml}");
+        assert!(!yaml.contains("state: absent\n"), "{yaml}");
+        assert!(!yaml.contains("state: absent "), "{yaml}");
+        assert_eq!(yaml.matches("/mnt/data").count(), 2, "{yaml}");
     }
 }
