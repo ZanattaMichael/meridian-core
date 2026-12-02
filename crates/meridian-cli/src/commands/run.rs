@@ -602,13 +602,20 @@ fn confirm_adopt(
     // left on a document that is already in place does nothing, and must
     // not ask. A preview that did not run to the end cannot say there is
     // nothing to take over, so the document's own declaration is the safe
-    // answer then.
+    // answer then. That holds for a stage the plan could not reach — one
+    // that failed, and equally one that was deferred because it reads an
+    // output that does not exist yet (a resource set on an infrastructure
+    // document that has not been applied): it holds a declared
+    // `adopt: replace`, yet reports no `adopt` change, so without the
+    // fallback the apply would remove its container unasked.
     let plan = run_selected(bundle, registry, Mode::Plan, options, selector, &mut Quiet);
+    let replace_stages = stages_replacing(bundle, selector, &options.data);
     let unfinished = plan.refused.is_some()
-        || plan
-            .stages
-            .iter()
-            .any(|stage| matches!(stage.outcome, Outcome::Failed(_)));
+        || plan.stages.iter().any(|stage| {
+            matches!(stage.outcome, Outcome::Failed(_))
+                || (replace_stages.contains(&stage.id)
+                    && !matches!(stage.outcome, Outcome::Planned(_)))
+        });
     let replacing = if unfinished {
         replacing_resources(bundle, selector, &options.data)
     } else {

@@ -284,7 +284,7 @@ DscPipelineRunner ([decision 0061](../decisions/0061-a-configuration-management-
 |---|---|
 | `Ensure` | `Ensure = 'Absent'` |
 | `_exist` | `_exist = false` |
-| a `Service` | `State = 'Stopped'` and `StartupType = 'Disabled'`, with `Ensure` dropped: `Ensure = 'Absent'` deletes the registration, which breaks a built-in service |
+| a `Service` | `State = 'Stopped'` and `StartupType = 'Disabled'`, with `Ensure` dropped: `Ensure = 'Absent'` deletes the registration, which breaks a built-in service. A `Service` whose document already removes it (`Ensure = 'Absent'`) is left in place: there is nothing to undo, and the inverse would create it again |
 | a resource with none of these | left in place, and named in the output with `unsupported-destroy` |
 
 The resources run in the reverse of the configuration's order, so a service is stopped before

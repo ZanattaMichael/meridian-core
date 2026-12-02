@@ -33,8 +33,9 @@ pretend it manages one the tool then leaves alone.
 - **The service must name its container.** The takeover removes the container
   the service's `container_name` names, and only that one; Compose names its own
   containers `<project>-<id>-1`, so a service with no `container_name` would be
-  taken over by a guess at a name. A service carrying `adopt: replace` without a
-  `container_name` is refused (`invalid-adopt`), as is one whose name a Compose
+  taken over by a guess at a name. A service carrying `adopt: replace` whose
+  `container_name` is missing, empty or not a string is refused (`invalid-adopt`)
+  — an empty one would match the empty string — as is one whose name a Compose
   project already owns.
 - **A separate value from `converge`.** `converge` accepts an identifier and
   changes nothing, because the tool makes the thing what the document says
@@ -60,9 +61,14 @@ confirm first, as `destroy` does. It is a run-level feature, so it is the same
 for every `replace` target. Before an unconfirmed apply runs, it previews its
 stages and asks about the resources whose plan reports an `adopt`: what the run
 would actually take over, not what a document declares, so a document whose
-takeover is already done is applied again without asking. At a terminal
-`meridian apply` prompts and needs `yes`; where standard input is not a
-terminal, or with `--output json`, it is refused and `meridian apply --yes` is
-the only answer. `meridian plan` changes nothing, so it never asks. It is in
-this first part, so the Podman, CloudFormation and Helm parts of issue 269 reuse
-it.
+takeover is already done is applied again without asking. A stage whose preview
+did not reach a plan — it failed, or it was deferred because it reads an output
+that does not exist yet — reports no `adopt`, so for a stage that declares
+`adopt: replace` the document's own declaration is the safe answer and the apply
+asks. At a terminal `meridian apply` prompts and needs `yes`; where standard
+input is not a terminal, or with `--output json`, it is refused and `meridian
+apply --yes` is the only answer. `meridian plan` changes nothing, so it never
+asks. The preview and the apply are separate runs and the state lock is released
+between them, so a container created in that window was not seen by the preview
+and is removed without being asked about. It is in this first part, so the
+Podman, CloudFormation and Helm parts of issue 269 reuse it.

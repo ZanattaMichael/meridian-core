@@ -105,14 +105,28 @@ fn inverse_state(id: &str, body: &meridian_import::yaml::Node) -> Result<String,
         // `cron.absent` finds the job by its `identifier` and `user`, not by
         // the command that sits in `name`; both are carried over, or a job
         // for another user is looked for in the wrong crontab and stays.
-        "cron.present" | "cron.absent" => Ok(state(
-            id,
-            "cron.absent",
-            vec![
-                ("identifier".to_owned(), argument(args, "identifier")?),
-                ("user".to_owned(), argument(args, "user")?),
-            ],
-        )),
+        // Meridian writes both `name` and `identifier`, but a native state
+        // often writes only `name` (Salt then matches by the command) or
+        // omits `user` (Salt then uses root), so what is there is carried and
+        // `name` stands in where `identifier` is missing.
+        "cron.present" | "cron.absent" => {
+            let mut out = Vec::new();
+            if let Some(name) = argument_opt(args, "name") {
+                out.push(("name".to_owned(), name));
+            }
+            if let Some(identifier) = argument_opt(args, "identifier") {
+                out.push(("identifier".to_owned(), identifier));
+            }
+            if out.is_empty() {
+                return Err(
+                    "the cron state has no identifier or name to find the job by".to_owned(),
+                );
+            }
+            if let Some(user) = argument_opt(args, "user") {
+                out.push(("user".to_owned(), user));
+            }
+            Ok(state(id, "cron.absent", out))
+        }
         // `mount.unmounted` leaves the /etc/fstab line unless `persist` is
         // set, so the mount would come back on reboot; it is passed.
         "mount.mounted" | "mount.unmounted" => Ok(state(
@@ -139,15 +153,17 @@ fn inverse_state(id: &str, body: &meridian_import::yaml::Node) -> Result<String,
     }
 }
 
-/// Whether a state carries the marker `emit` writes for a runtime
-/// condition: the `unless: exit 0` it adds when the condition is false.
+/// Whether a state carries a condition: the `unless: exit 0` marker `emit`
+/// writes for a runtime condition, or any `onlyif`/`unless` a native state
+/// has of its own. A conditional state may not have run on this host, so the
+/// inverse cannot tell whether it made anything to remove.
 fn is_conditional(args: &meridian_import::yaml::Node) -> bool {
     args.as_seq()
         .into_iter()
         .flatten()
         .filter_map(|entry| entry.as_map())
         .flatten()
-        .any(|(key, value)| key == "unless" && value.as_str() == Some("exit 0"))
+        .any(|(key, _)| key == "unless" || key == "onlyif")
 }
 
 /// Whether inverting `function` would remove more than the state made, and
@@ -180,20 +196,22 @@ fn absent_function(function: &str) -> Option<&'static str> {
     })
 }
 
-/// The `name` argument of a state, as the YAML value to write.
-fn argument(args: &meridian_import::yaml::Node, key: &str) -> Result<Yaml, String> {
-    let found = args
-        .as_seq()
+/// The `name` argument of a state, as the YAML value to write, when it is
+/// there.
+fn argument_opt(args: &meridian_import::yaml::Node, key: &str) -> Option<Yaml> {
+    args.as_seq()
         .into_iter()
         .flatten()
         .filter_map(|entry| entry.as_map())
         .flatten()
         .find(|(k, _)| k == key)
-        .map(|(_, value)| value.value());
-    match found {
-        Some(value) => Ok(yaml_value(&value)),
-        None => Err(format!("the state has no {key} to identify what it made")),
-    }
+        .map(|(_, value)| yaml_value(&value.value()))
+}
+
+/// The `name` argument of a state, as the YAML value to write.
+fn argument(args: &meridian_import::yaml::Node, key: &str) -> Result<Yaml, String> {
+    argument_opt(args, key)
+        .ok_or_else(|| format!("the state has no {key} to identify what it made"))
 }
 
 /// One state, as Salt's list of single-key mappings, written the way the
@@ -375,6 +393,24 @@ nightly:
     }
 
     #[test]
+    fn a_cron_without_identifier_or_user_is_still_removed() {
+        // A native state writes only the command: Salt then matches by it,
+        // and uses the connecting user's crontab. The inverse carries neither
+        // an `identifier` nor a `user` for it.
+        let sls = "\
+#!yaml
+nightly:
+  cron.present:
+    - name: /usr/local/bin/backup
+";
+        let (yaml, kept) = invert(sls);
+        assert!(kept.is_empty(), "{kept:?}");
+        assert!(yaml.contains("cron.absent"), "{yaml}");
+        assert!(yaml.contains("/usr/local/bin/backup"), "{yaml}");
+        assert!(!yaml.contains("user:"), "{yaml}");
+    }
+
+    #[test]
     fn a_mount_is_unmounted_with_persist() {
         let sls = "\
 #!yaml
@@ -414,6 +450,25 @@ apache:
         assert!(kept[0].reason.contains("condition"), "{kept:?}");
         // Removed unconditionally it would remove apache2 on a host the
         // condition excluded, so it is not inverted at all.
+        assert!(!yaml.contains("pkg.removed"), "{yaml}");
+    }
+
+    #[test]
+    fn a_native_onlyif_state_is_left_in_place() {
+        // A hand-written state may carry its own `onlyif`; like Meridian's
+        // marker it means the state may not have run on this host, so the
+        // inverse leaves it.
+        let sls = "\
+#!yaml
+apache:
+  pkg.installed:
+    - name: apache2
+    - onlyif: grep -q Debian /etc/os-release
+";
+        let (yaml, kept) = invert(sls);
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert_eq!(kept[0].resource, "apache");
+        assert!(kept[0].reason.contains("condition"), "{kept:?}");
         assert!(!yaml.contains("pkg.removed"), "{yaml}");
     }
 }
