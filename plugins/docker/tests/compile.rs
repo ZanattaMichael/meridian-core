@@ -336,6 +336,24 @@ fn adopt_replace_without_a_container_name_is_refused() {
 }
 
 #[test]
+fn adopt_replace_with_an_empty_container_name_is_refused() {
+    let err = refusal(&format!(
+        "    - id: app\n      type: service\n      adopt: replace\n      params:\n        image: app:1\n        container_name: \"\"\n{DB}"
+    ));
+    assert_eq!(err.rule, "invalid-adopt");
+    assert!(err.msg.contains("container_name"), "{err}");
+}
+
+#[test]
+fn adopt_replace_with_a_non_string_container_name_is_refused() {
+    let err = refusal(&format!(
+        "    - id: app\n      type: service\n      adopt: replace\n      params:\n        image: app:1\n        container_name: 7\n{DB}"
+    ));
+    assert_eq!(err.rule, "invalid-adopt");
+    assert!(err.msg.contains("container_name"), "{err}");
+}
+
+#[test]
 fn adopt_with_an_identifier_is_refused_because_docker_cannot_import_a_container() {
     let err = refusal(&format!(
         "    - id: app\n      type: service\n      adopt: shop-app-1\n      params:\n        image: app:1\n{DB}"

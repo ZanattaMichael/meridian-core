@@ -264,8 +264,8 @@ document's **inverse** into a play at destroy time and applies it
 | `file` | `file` with `state: absent` on the `path`. A `file` whose `state` is `directory` is left in place: `state: absent` removes a directory recursively, taking whatever else was put in it, which the document did not make |
 | a `file` with literal `content` (a `copy`), or a download (a `get_url`) | `file` with `state: absent` on the `dest` |
 | `service` | `service` with `state: stopped` and `enabled: false` |
-| `cron` | `cron` with `state: absent`, carrying the `user` the job was made for, which `state: absent` matches on |
-| `mount` | `ansible.posix.mount` with `state: absent` on the `path`, which removes both the mount and the `/etc/fstab` entry the resource wrote |
+| `cron` | `cron` with `state: absent`, carrying the `user` the job was made for and the `cron_file` it was written to, which `state: absent` matches on |
+| `mount` | `ansible.posix.mount` with `state: unmounted` then `state: absent_from_fstab` on the `path`: the device is unmounted and the `/etc/fstab` entry the resource wrote is removed, but the mount point is left. `state: absent` would remove an empty mount point as well, and a path such as `/srv` usually existed before Meridian. `absent_from_fstab` needs `ansible.posix` 1.5 |
 | `exec`, or a module with no absent state | left in place, and named in the output with `unsupported-destroy` |
 
 The inverse runs in the reverse of the play's order, so a service is stopped before the package

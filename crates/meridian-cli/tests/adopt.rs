@@ -71,6 +71,55 @@ fn scratch_replacing(test: &str) -> PathBuf {
     dir
 }
 
+/// A pipeline: an Infrastructure document whose output a ResourceSet reads,
+/// so the ResourceSet is deferred until the infrastructure is applied. Its
+/// `file` takes over by replacing, so an unconfirmed apply must ask even
+/// though the preview cannot see the adoption (the stage is deferred and
+/// reports no change).
+const PIPELINE_REPLACE: &str = r#"apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: net
+spec:
+  target: fake
+  resources:
+    - id: vm
+      type: file
+      params:
+        content: 10.0.0.5
+  outputs:
+    - name: address
+      value: "${vm.content}"
+---
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web
+spec:
+  target: fake
+  targetHost:
+    from: infrastructure
+    ref: net
+    output: address
+  resources:
+    - id: motd
+      type: file
+      adopt: replace
+      params:
+        content: "welcome\n"
+"#;
+
+/// The same, with the deferred pipeline that takes over by replacing.
+fn scratch_pipeline_replacing(test: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("adopt")
+        .join(test);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("site.yaml"), PIPELINE_REPLACE).unwrap();
+    dir
+}
+
 fn meridian(dir: &Path, adopt: &str, args: &[&str]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_meridian"));
     command
@@ -213,4 +262,20 @@ fn an_apply_that_takes_over_by_replacing_asks_first() {
     // The takeover is done: nothing is left to adopt, so a second apply of
     // the same document is not asked again.
     ok(&meridian(&dir, "replace", &["apply", "site.yaml"]));
+}
+
+#[test]
+fn an_apply_asks_when_a_replacing_stage_is_deferred() {
+    // The `web` stage reads the infrastructure's output, so the preview plan
+    // defers it: it reports no `adopt` change, yet the document declares
+    // `adopt: replace`. The apply must still ask, or it removes the container
+    // unasked once the infrastructure is applied and the stage really runs.
+    let dir = scratch_pipeline_replacing("deferred");
+    let refused = meridian(&dir, "replace", &["apply", "site.yaml"]);
+    assert!(!refused.status.success(), "{}", text(&refused));
+    let said = text(&refused);
+    assert!(said.contains("takes over"), "{said}");
+    assert!(said.contains("apply --yes"), "{said}");
+    // --yes confirms it, and the apply runs to the end.
+    ok(&meridian(&dir, "replace", &["apply", "site.yaml", "--yes"]));
 }
