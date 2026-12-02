@@ -687,13 +687,14 @@ Salt keeps no record of what a state file made, so `meridian destroy` compiles t
 | `file.directory`, `file.recurse`, and the states that edit a file in place (`file.append`, `file.blockreplace`, `file.comment`, `file.uncomment`, `file.touch`) | left in place: `file.absent` removes a directory recursively and would delete a file that existed before |
 | `user.present` | `user.absent` |
 | `group.present` | `group.absent` |
-| `cron.present` | `cron.absent`, carrying the job's `identifier` and `user` |
+| `cron.present` | `cron.absent`, carrying the job's `identifier` (or its command in `name` when it has none) and its `user` when it has one, which `cron.absent` matches on |
 | `mount.mounted`, `mount.unmounted` | `mount.unmounted` with `persist: true`, which removes the /etc/fstab line |
 | `service.running`, `service.enabled` | `service.dead` with `enable: false` |
 | `cmd.run`, a state that runs only under a condition, or a function with no absent counterpart | left in place, and named in the output with `unsupported-destroy` |
 
 The states run in the reverse of the file's order, so a service is stopped before the package
-it needs is removed. A state that runs only when a condition holds is left in place: the inverse
+it needs is removed. A state that runs only when a condition holds — Meridian's runtime condition,
+or a native `onlyif`/`unless` of its own — is left in place: the inverse
 cannot tell whether the condition held on the host, so it removes nothing rather than remove
 something a branch the condition excluded never made. For that reason the inverse is written as
 plain `#!yaml`, never Jinja. The compiled artifact is unchanged: the inverse is written beside

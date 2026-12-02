@@ -85,6 +85,16 @@ fn inverse_resource(resource: &meridian_import::yaml::Node) -> Result<Yaml, (Str
         .map(|(k, v)| (k.clone(), node_yaml(v)))
         .collect();
     if r#type.rsplit('/').next() == Some("Service") {
+        // A service the document removed — `Ensure: Absent` — is not made
+        // again: there is nothing to undo, and with a `Path` in its
+        // properties the inverse would create the service anew. Leave it.
+        if matches!(props.get("Ensure"), Some(Yaml::Str(s)) if s.eq_ignore_ascii_case("Absent")) {
+            return Err((
+                name,
+                "the document already removes this service, so the inverse has nothing to undo"
+                    .to_owned(),
+            ));
+        }
         // A service the document started is stopped and left disabled. Its
         // registration is kept: `Ensure: Absent` deletes it, which for a
         // built-in service such as W3SVC or Spooler breaks the host, so
@@ -225,6 +235,28 @@ resources:
         assert!(yaml.contains("StartupType: Disabled"), "{yaml}");
         assert!(!yaml.contains("Ensure"), "Ensure is left out: {yaml}");
         assert!(!yaml.contains("Absent"), "{yaml}");
+    }
+
+    #[test]
+    fn a_service_the_document_removed_is_not_made_again() {
+        let node = "\
+resources:
+  - name: spooler
+    type: PSDscResources/Service
+    properties:
+      Name: Spooler
+      Ensure: Absent
+      Path: C:\\\\Windows\\\\System32\\\\spoolsv.exe
+";
+        let (yaml, kept) = invert(node);
+        // The document already removes this service, so there is nothing to
+        // undo; a `State: Stopped` inverse with the `Path` would create it
+        // again. It is left in place.
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert_eq!(kept[0].resource, "spooler");
+        assert!(kept[0].reason.contains("removes"), "{kept:?}");
+        assert!(!yaml.contains("spooler"), "{yaml}");
+        assert!(!yaml.contains("State: Stopped"), "{yaml}");
     }
 
     #[test]
