@@ -93,15 +93,19 @@ pub(crate) fn transform(graph: &ResourceGraph) -> Result<Composition, CompileErr
             // A takeover removes a container by the name the service gives
             // it. Compose names its own container `<project>-<service>-1`,
             // so a service with no `container_name` would be taken over by
-            // a guess at a name that may belong to anything; refuse it.
-            if !r.params.contains_key("container_name") {
+            // a guess at a name that may belong to anything; refuse it. The
+            // value must be a non-empty string too: an empty one, or one
+            // that is not a string, would name no container and the runner
+            // would match the empty string.
+            if !matches!(r.params.get("container_name"), Some(Value::String(name)) if !name.is_empty())
+            {
                 return Err(refuse(
                     r,
                     &rules::INVALID_ADOPT,
                     format!(
                         "adopt: replace on {:?}: a takeover removes the container the service \
-                         names by `container_name`, so set `container_name` to the container to \
-                         take over",
+                         names by `container_name`, so set `container_name` to a non-empty \
+                         string, the container to take over",
                         r.id
                     ),
                 ));

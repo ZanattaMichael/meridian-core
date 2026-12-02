@@ -115,6 +115,24 @@ pub fn replacing_resources(bundle: &Bundle, selector: &Selector, data: &Data) ->
     ids
 }
 
+/// The stages a run picks that declare a resource taking over by replacing
+/// it: their ids. A preview that did not plan one of these cannot say whether
+/// it would take anything over, so an unconfirmed apply falls back to the
+/// document's own declaration for it.
+pub fn stages_replacing(bundle: &Bundle, selector: &Selector, data: &Data) -> Vec<StageId> {
+    stages(bundle, selector, data)
+        .into_iter()
+        .filter(|stage| {
+            let resources = match stage.document() {
+                Document::Infrastructure(d) => d.spec.resources,
+                Document::ResourceSet(d) => d.spec.resources,
+            };
+            resources.iter().any(|resource| resource.adopt == "replace")
+        })
+        .map(|stage| stage.id())
+        .collect()
+}
+
 /// The resources a plan reports as `adopt`: the ones an apply would take
 /// over as they are. What a plan would actually do, not what a document
 /// declares: an `adopt: replace` left on a document reports an adoption
