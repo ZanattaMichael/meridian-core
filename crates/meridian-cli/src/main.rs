@@ -46,11 +46,12 @@ use std::time::Duration;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use meridian_ir::Bundle;
 use meridian_orchestrator::{
-    adopting, describe_duration, file_hash, lock, record, replacing_resources, run_selected,
-    selected, stages_replacing, Analysis, Analyzer, Asked, Backend, Baseline, Decisions, Drift,
-    Event, ExecBackend, FailOn, Keeper, LocalBackend, LockInfo, Mode, Observer, OnFailure, Options,
-    Outcome, PlanFile, Policy, Quiet, Reason, Refusal, Resume, RollbackOutcome, RollbackReport,
-    RunRecord, RunReport, RunState, Selector, StageId, StageReport, Stop, MASK,
+    adopting, describe_duration, file_hash, lock, record, replacing_resources,
+    replacing_resources_of, run_selected, selected, stages_replacing, Analysis, Analyzer, Asked,
+    Backend, Baseline, Decisions, Drift, Event, ExecBackend, FailOn, Keeper, LocalBackend,
+    LockInfo, Mode, Observer, OnFailure, Options, Outcome, PlanFile, Policy, Quiet, Reason,
+    Refusal, Resume, RollbackOutcome, RollbackReport, RunRecord, RunReport, RunState, Selector,
+    StageId, StageReport, Stop, MASK,
 };
 use meridian_plugin_host::{
     signature::signature_path, Policy as SignaturePolicy, PublicKey, Registry, SecretKey,
