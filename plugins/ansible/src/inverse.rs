@@ -174,7 +174,10 @@ fn inverse_task(task: &meridian_import::yaml::Node) -> Result<Vec<Yaml>, (String
         // usually existed before Meridian. Meridian removes only what the
         // document made, so the inverse unmounts, then removes the fstab
         // entry alone, and leaves the mount point (as Chef, Puppet, OpenVox
-        // and Salt do).
+        // and Salt do). A native task may name a fstab of its own (`fstab:`);
+        // both tasks carry it, as the `cron` inverse carries `cron_file`, or
+        // `absent_from_fstab` edits `/etc/fstab` and the entry the resource
+        // wrote to another file stays and comes back on reboot.
         "ansible.posix.mount" => {
             let path = arg("path").ok_or_else(|| {
                 (
@@ -183,25 +186,22 @@ fn inverse_task(task: &meridian_import::yaml::Node) -> Result<Vec<Yaml>, (String
                 )
             })?;
             let path = value_node(&path.value());
+            let fstab = arg("fstab").map(|f| ("fstab".to_owned(), value_node(&f.value())));
+            let mut unmounted = vec![
+                ("path".to_owned(), path.clone()),
+                ("state".to_owned(), Yaml::str("unmounted")),
+            ];
+            let mut absent = vec![
+                ("path".to_owned(), path),
+                ("state".to_owned(), Yaml::str("absent_from_fstab")),
+            ];
+            if let Some(fstab) = fstab {
+                unmounted.push(fstab.clone());
+                absent.push(fstab);
+            }
             Ok(vec![
-                task_node(
-                    &resource,
-                    &module,
-                    vec![
-                        ("path".to_owned(), path.clone()),
-                        ("state".to_owned(), Yaml::str("unmounted")),
-                    ],
-                    when,
-                ),
-                task_node(
-                    &resource,
-                    &module,
-                    vec![
-                        ("path".to_owned(), path),
-                        ("state".to_owned(), Yaml::str("absent_from_fstab")),
-                    ],
-                    when,
-                ),
+                task_node(&resource, &module, unmounted, when),
+                task_node(&resource, &module, absent, when),
             ])
         }
         other => Err((
@@ -396,5 +396,30 @@ mod tests {
         assert!(!yaml.contains("state: absent\n"), "{yaml}");
         assert!(!yaml.contains("state: absent "), "{yaml}");
         assert_eq!(yaml.matches("/mnt/data").count(), 2, "{yaml}");
+    }
+
+    #[test]
+    fn a_mount_carries_the_fstab_it_wrote_to() {
+        // A native mount may write to a fstab of its own; `absent_from_fstab`
+        // must name the same file, or it edits `/etc/fstab` and the entry the
+        // resource wrote stays and comes back on reboot. Carried as a cron's
+        // `cron_file` is.
+        let play = "\
+---
+- name: web
+  hosts: web01
+  tasks:
+    - name: data
+      ansible.posix.mount:
+        path: /mnt/data
+        src: /dev/sdb1
+        fstype: ext4
+        fstab: /etc/fstab.d/data
+        state: mounted
+";
+        let (yaml, kept) = invert(play);
+        assert!(kept.is_empty(), "{kept:?}");
+        assert_eq!(yaml.matches("ansible.posix.mount").count(), 2, "{yaml}");
+        assert_eq!(yaml.matches("/etc/fstab.d/data").count(), 2, "{yaml}");
     }
 }

@@ -42,6 +42,7 @@ Not supported:
 | The machine Meridian runs on | `ansible-playbook` (ansible-core; `pip install ansible-core`) |
 | The host | What Ansible needs: SSH and Python, or `--connection local` for this machine. Connection settings go in [`MERIDIAN_ANSIBLE_ARGS`](#settings) |
 | To compile only | Nothing. `meridian compile` never runs Ansible |
+| To destroy a `mount` | `ansible.posix` 1.5 or later, for `state: absent_from_fstab`. On an earlier collection the device is unmounted, then the fstab edit fails and the entry the resource wrote stays |
 
 Tested with ansible-core 2.19.
 
