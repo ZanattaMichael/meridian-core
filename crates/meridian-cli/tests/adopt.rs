@@ -279,3 +279,99 @@ fn an_apply_asks_when_a_replacing_stage_is_deferred() {
     // --yes confirms it, and the apply runs to the end.
     ok(&meridian(&dir, "replace", &["apply", "site.yaml", "--yes"]));
 }
+
+/// Two documents applied in one run: `a.yaml` is already in place with an
+/// `adopt: replace` done, and `b.yaml` adds a stage that a preview defers —
+/// a resource set on an infrastructure document that has not been applied.
+const IN_PLACE_THEN_DEFERRED_A: &str = r#"apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web
+spec:
+  target: fake
+  targetHost:
+    from: inline
+    host: web01.example.com
+  resources:
+    - id: motd
+      type: file
+      adopt: replace
+      params:
+        content: "welcome\n"
+"#;
+
+const IN_PLACE_THEN_DEFERRED_B: &str = r#"apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: net2
+spec:
+  target: fake
+  resources:
+    - id: vm2
+      type: file
+      params:
+        content: 10.0.0.6
+  outputs:
+    - name: address2
+      value: "${vm2.content}"
+---
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web2
+spec:
+  target: fake
+  targetHost:
+    from: infrastructure
+    ref: net2
+    output: address2
+  resources:
+    - id: banner
+      type: file
+      adopt: replace
+      params:
+        content: "hello\n"
+"#;
+
+/// The two documents above, written side by side.
+fn scratch_in_place_then_deferred(test: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("adopt")
+        .join(test);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("a.yaml"), IN_PLACE_THEN_DEFERRED_A).unwrap();
+    fs::write(dir.join("b.yaml"), IN_PLACE_THEN_DEFERRED_B).unwrap();
+    dir
+}
+
+#[test]
+fn an_apply_does_not_name_a_replacing_stage_that_is_already_in_place() {
+    // Two selected stages declare `adopt: replace`. `web` (a.yaml) is already
+    // in place, so its preview reaches `Planned` and reports no adoption;
+    // `web2` (b.yaml) is deferred, because it reads an infrastructure output
+    // the preview has not applied. The confirmation must name what the
+    // deferred stage would take over, and must not name the one already done:
+    // the apply will not touch `web`'s container.
+    let dir = scratch_in_place_then_deferred("in_place_then_deferred");
+    // Apply `web` once, so its takeover is done and a later plan reports no
+    // adoption for it.
+    ok(&meridian(&dir, "replace", &["apply", "a.yaml", "--yes"]));
+    let refused = meridian(&dir, "replace", &["apply", "a.yaml", "b.yaml"]);
+    assert!(!refused.status.success(), "{}", text(&refused));
+    let said = text(&refused);
+    assert!(
+        said.contains("banner"),
+        "the deferred stage is named: {said}"
+    );
+    assert!(
+        !said.contains("motd"),
+        "the stage already in place is not named: {said}"
+    );
+    // --yes confirms it, and the apply runs to the end.
+    ok(&meridian(
+        &dir,
+        "replace",
+        &["apply", "a.yaml", "b.yaml", "--yes"],
+    ));
+}
