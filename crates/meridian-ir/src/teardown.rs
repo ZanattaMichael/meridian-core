@@ -3,12 +3,11 @@
 //! and run by `meridian destroy`.
 //!
 //! A configuration management tool keeps no record of what it made, so a
-//! `destroy` removes what the document declared by compiling the document's
-//! inverse and applying it (decision 0061). This module computes that inverse
-//! *once*, when the source is first read, as a document of its own:
-//! `<stem>.teardown.<ext>` beside the source. `destroy` runs the stored
-//! document, so an edit to it persists; a file the user wrote is never
-//! overwritten.
+//! `destroy` removes what the document declared by applying its inverse
+//! (decision 0061). This module computes that inverse as a document of its
+//! own, which `apply` stores as `<stem>.teardown.<ext>` beside the source
+//! (decision 0062). `destroy` runs the stored document, so an edit to it
+//! persists; an edited file is never overwritten.
 //!
 //! Only the six configuration management targets have such a document. Every
 //! other target destroys from the tool's own state (decision 0048), so this
@@ -87,10 +86,12 @@ pub fn document(doc: &ResourceSet) -> Option<(String, Vec<Kept>)> {
         ("spec".to_owned(), Yaml::Map(spec)),
     ]);
     let header = format!(
-        "# The inverse of {name}, written by Meridian when the document was first read.\n\
+        "# The inverse of {name}, written by Meridian on `apply`. Commit it with the source.\n\
          # `meridian destroy` runs this document, last stage first, so what it says is what\n\
          # is removed. Edit it to change that: delete an entry to keep that resource, or add a\n\
-         # resource Meridian left out. Meridian does not overwrite a file that is already here.\n",
+         # resource Meridian left out. Keep the hash line above: while this file is unedited,\n\
+         # Meridian rewrites it when the source changes; once edited, it is never overwritten,\n\
+         # and a destroy refuses it after the source changes unless given --yes.\n",
         name = doc.metadata.name,
     );
     Some((format!("{header}{}", write(&document)), kept))

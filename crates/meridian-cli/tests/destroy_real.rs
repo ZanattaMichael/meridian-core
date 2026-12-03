@@ -154,9 +154,16 @@ fn destroy_runs_the_stored_hand_edited_teardown_not_a_fresh_inverse() {
         "the inverse names the file that was made:\n{generated}"
     );
 
-    // The user adjusts it to remove a decoy of their own instead.
+    // The user adjusts it to remove a decoy of their own instead, keeping the
+    // hash line, so the edit runs without --yes for as long as the source is
+    // unchanged (the --yes below confirms the destroy itself).
     fs::write(&decoy, "hand-made").unwrap();
-    fs::write(&teardown, hand_edited(&decoy.display().to_string())).unwrap();
+    let hash_line = generated.lines().next().expect("the hash line");
+    fs::write(
+        &teardown,
+        format!("{hash_line}\n{}", hand_edited(&decoy.display().to_string())),
+    )
+    .unwrap();
 
     ok(&meridian(&dir, &["destroy", "--yes", "site.yaml"]));
 
