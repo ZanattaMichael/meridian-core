@@ -4,7 +4,7 @@
 meridian validate <files>...
 meridian compile  <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--out DIR]
 meridian plan     <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--strict-secrets] [--detailed-exitcode] [--destroy]
-meridian apply    <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--strict-secrets] [--resume | --resume=RUN] [--on-failure stop|rollback] [--stage-timeout DURATION]
+meridian apply    <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--strict-secrets] [--resume | --resume=RUN] [--on-failure stop|rollback] [--stage-timeout DURATION] [--yes]
 meridian drift    <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID]
 meridian rollback <files>... [--run RUN]
 meridian destroy  <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--yes]
@@ -131,6 +131,10 @@ declared, `-` for what the tool did not say. They are
 [what `apply --plan` checks](../operations/pull-requests.md#what-apply---plan-checks). Not with
 `--resume`. `--accept-unknown` (only with `--plan`) applies, with a warning, a stage whose tool
 cannot say what it would change; without it such a stage fails with `plan-unchecked`.
+
+An apply of a document that takes over what exists by replacing (`adopt: replace`)
+asks before it removes anything, as `destroy` does: at a terminal it prompts, and
+where standard input is not one it needs `--yes`.
 
 `--policy` checks every stage first; any denial applies nothing:
 
@@ -685,7 +689,7 @@ meridian signing verify --trusted-key acme.pub meridian-target-acme
 | `--stage-timeout DURATION` | | none | `plan`, `apply`, `drift`, `rollback`, `destroy`: stop a stage whose tool has run this long, as in `30m` or `2h`, and fail the run as `timed-out`. By default a tool may take as long as it takes |
 | `--run RUN` | | the last apply | `rollback` only: the apply to put back |
 | `--destroy` | | | `plan` only: preview `destroy` instead of `apply` |
-| `-y`, `--yes` | | | `destroy` only: destroy without asking |
+| `-y`, `--yes` | | | `destroy` without asking, or `apply` of a document that takes over by replacing (`adopt: replace`) without asking; needed where standard input is not a terminal, or with `--output json` |
 | `--policy PATH` | | no policy | `plan`, `apply`: a [policy](policy.md) file or directory every stage is checked against before anything is applied; may be repeated |
 | `--policy-engine NAME` | `MERIDIAN_POLICY_ENGINE` | `opa` | `plan`, `apply`: the program `meridian-policy-<NAME>` that reads the policies |
 | `--analyze NAME` | `MERIDIAN_ANALYZERS` | none | `compile`, `plan`, `apply`: an [analyzer](analyzers.md), the program `meridian-analyze-<NAME>`, every stage's compiled files are put through; may be repeated, or `checkov,trivy` |
