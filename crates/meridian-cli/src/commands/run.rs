@@ -602,25 +602,37 @@ fn confirm_adopt(
     // left on a document that is already in place does nothing, and must
     // not ask. A preview that did not run to the end cannot say there is
     // nothing to take over, so the document's own declaration is the safe
-    // answer then. That holds for a stage the plan could not reach — one
-    // that failed, and equally one that was deferred because it reads an
-    // output that does not exist yet (a resource set on an infrastructure
-    // document that has not been applied): it holds a declared
-    // `adopt: replace`, yet reports no `adopt` change, so without the
-    // fallback the apply would remove its container unasked.
+    // answer — but only for the stage it could not reach. A stage the
+    // preview did reach `Planned` reports what it would take over, even
+    // when that is nothing (its `adopt: replace` is already in place), and
+    // must not be named from its declaration: that would list a container
+    // the apply will not touch. So the two are joined: the plan's own
+    // adoptions, and the declaration of the replacing stages the plan did
+    // not reach (deferred, unrun, failed, or a plan that refused part way —
+    // a resource set on an infrastructure document that has not been
+    // applied: it holds a declared `adopt: replace`, yet reports no
+    // `adopt` change, so without the fallback the apply would remove its
+    // container unasked).
     let plan = run_selected(bundle, registry, Mode::Plan, options, selector, &mut Quiet);
-    let replace_stages = stages_replacing(bundle, selector, &options.data);
-    let unfinished = plan.refused.is_some()
-        || plan.stages.iter().any(|stage| {
-            matches!(stage.outcome, Outcome::Failed(_))
-                || (replace_stages.contains(&stage.id)
-                    && !matches!(stage.outcome, Outcome::Planned(_)))
-        });
-    let replacing = if unfinished {
-        replacing_resources(bundle, selector, &options.data)
-    } else {
-        adopting(&plan)
-    };
+    let planned: Vec<StageId> = plan
+        .stages
+        .iter()
+        .filter(|stage| matches!(stage.outcome, Outcome::Planned(_)))
+        .map(|stage| stage.id.clone())
+        .collect();
+    let unreached: Vec<StageId> = stages_replacing(bundle, selector, &options.data)
+        .into_iter()
+        .filter(|id| !planned.contains(id))
+        .collect();
+    let mut replacing = adopting(&plan);
+    replacing.extend(replacing_resources_of(
+        bundle,
+        selector,
+        &options.data,
+        &unreached,
+    ));
+    replacing.sort();
+    replacing.dedup();
     if replacing.is_empty() {
         return Ok(());
     }

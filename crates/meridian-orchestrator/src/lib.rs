@@ -100,7 +100,8 @@ pub use run::work_dir;
 pub use secrets::{check_declared, names_declared, places_declared, Declared};
 pub use select::Selector;
 pub use stages::{
-    adopting, kind_fits, replacing_resources, selected, stages_replacing, version_fits,
+    adopting, kind_fits, replacing_resources, replacing_resources_of, selected, stages_replacing,
+    version_fits,
 };
 pub use state::{artifact_hash, stage_key, RunState, StageRecord, STATE_KEY};
 

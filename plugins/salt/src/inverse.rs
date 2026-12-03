@@ -154,16 +154,29 @@ fn inverse_state(id: &str, body: &meridian_import::yaml::Node) -> Result<String,
 }
 
 /// Whether a state carries a condition: the `unless: exit 0` marker `emit`
-/// writes for a runtime condition, or any `onlyif`/`unless` a native state
-/// has of its own. A conditional state may not have run on this host, so the
-/// inverse cannot tell whether it made anything to remove.
+/// writes for a runtime condition, or any argument that means the state may
+/// not have run on this host — an `onlyif`/`unless` a native state has of its
+/// own, a requisite that runs the state only when another changed or failed
+/// (`onchanges`, `onfail`, `prereq`), and `creates`, which skips the state
+/// when the path exists. The inverse cannot tell whether any of them held, so
+/// it leaves the state in place.
 fn is_conditional(args: &meridian_import::yaml::Node) -> bool {
+    const KEYS: [&str; 8] = [
+        "unless",
+        "onlyif",
+        "onchanges",
+        "onchanges_any",
+        "onfail",
+        "onfail_any",
+        "prereq",
+        "creates",
+    ];
     args.as_seq()
         .into_iter()
         .flatten()
         .filter_map(|entry| entry.as_map())
         .flatten()
-        .any(|(key, _)| key == "unless" || key == "onlyif")
+        .any(|(key, _)| KEYS.contains(&key.as_str()))
 }
 
 /// Whether inverting `function` would remove more than the state made, and
@@ -395,8 +408,8 @@ nightly:
     #[test]
     fn a_cron_without_identifier_or_user_is_still_removed() {
         // A native state writes only the command: Salt then matches by it,
-        // and uses the connecting user's crontab. The inverse carries neither
-        // an `identifier` nor a `user` for it.
+        // and defaults `user` to root. The inverse carries neither an
+        // `identifier` nor a `user` for it.
         let sls = "\
 #!yaml
 nightly:
@@ -469,6 +482,34 @@ apache:
         assert_eq!(kept.len(), 1, "{kept:?}");
         assert_eq!(kept[0].resource, "apache");
         assert!(kept[0].reason.contains("condition"), "{kept:?}");
+        assert!(!yaml.contains("pkg.removed"), "{yaml}");
+    }
+
+    #[test]
+    fn a_state_that_runs_only_when_another_changed_is_left_in_place() {
+        // `onchanges` and `creates` both mean the state may not have run on
+        // this host, like a condition: the package is installed only where
+        // the watched file changed, or the command only where the path is
+        // absent. The inverse leaves it rather than remove a package this
+        // host never got.
+        let sls = "\
+#!yaml
+apache:
+  pkg.installed:
+    - name: apache2
+    - onchanges:
+      - file: /etc/apache2/apache2.conf
+nginx:
+  pkg.installed:
+    - name: nginx
+    - creates: /usr/sbin/nginx
+";
+        let (yaml, kept) = invert(sls);
+        assert_eq!(kept.len(), 2, "{kept:?}");
+        assert!(
+            kept.iter().all(|k| k.reason.contains("condition")),
+            "{kept:?}"
+        );
         assert!(!yaml.contains("pkg.removed"), "{yaml}");
     }
 }
