@@ -44,16 +44,18 @@ in the same DSL, with each resource in the tool's `absent` state and a `service`
 disabled, in the reverse of the document's order. Commit it with the source. `plan` writes
 nothing. `destroy` runs the stored document, so a hand-adjustment persists.
 
-The file's first line records a hash of what Meridian wrote. It tells Meridian whether the file
-was edited and whether the source changed since:
+The file's first line records two hashes: the source file it was computed from (`source=`) and
+what Meridian wrote below the line (`body=`). Line endings are ignored, so a CRLF checkout matches.
+They tell Meridian whether the source changed and whether the file was edited; a Meridian upgrade
+that changes the inverse's text alone counts as neither:
 
 | The source since the file was written | File unedited | File edited (or written by hand, with no hash line) |
 |---|---|---|
 | unchanged | runs | runs |
 | changed | rewritten from the source by `apply` and `destroy`, then runs | never overwritten; `destroy` refuses and names the resources that differ, unless `--yes`; `apply` and `plan --destroy` warn |
 
-To recover from a refusal, update the teardown, delete it, or run `meridian destroy --yes` to run
-it as it is. With no stored teardown, `destroy` runs the target's own inverse, derived from its
+A refused destroy writes nothing, not even the teardowns it would have rewritten. To recover,
+update the teardown, delete it, or run `meridian destroy --yes` to run it as it is. With no stored teardown, `destroy` runs the target's own inverse, derived from its
 compiled artifact ([decision 0061](../decisions/0061-a-configuration-management-target-destroys-by-applying-the-inverse.md)).
 
 A teardown document is never run as an ordinary one: `load` skips any document carrying the

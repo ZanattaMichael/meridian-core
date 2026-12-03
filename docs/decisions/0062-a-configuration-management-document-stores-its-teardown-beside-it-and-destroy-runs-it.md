@@ -36,13 +36,15 @@ is present. Decision 0061 explicitly deferred that shape to this record.
   with it. A write that fails is a warning: a destroy then runs the target's
   own inverse.
 - **A hash line tells an edited file and a changed source apart.** The file's
-  first line records the hash of what Meridian wrote. While the source is
-  unchanged, the stored file runs, edited or not. When the source changed and
+  first line records the hash of the source file (`source=`) and of what
+  Meridian wrote (`body=`), both ignoring line endings. While the source is
+  unchanged, the stored file runs, edited or not, even when a newer Meridian
+  would compute a different inverse. When the source changed and
   the file is unedited, `apply` and `destroy` rewrite it from the source. When
   the source changed and the file was edited — or was written by hand with no
   hash line — it is never overwritten: `destroy` refuses, naming the resources
   the file and the source's inverse disagree on, unless `--yes` is given;
-  `apply` and `plan --destroy` warn.
+  `apply` and `plan --destroy` warn. A refused destroy writes no file.
 - **The stored teardown runs.** `destroy` compiles the stored document with the
   same target and applies it, so what the file says is what is removed.
   `plan --destroy` previews the same document and changes nothing.
