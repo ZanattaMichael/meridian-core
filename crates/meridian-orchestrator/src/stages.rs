@@ -100,8 +100,30 @@ pub fn selected(bundle: &Bundle, selector: &Selector, data: &Data) -> usize {
 /// ids, in stage order. An apply of one of these removes and makes each again,
 /// so a caller asks before it runs.
 pub fn replacing_resources(bundle: &Bundle, selector: &Selector, data: &Data) -> Vec<String> {
+    let all: Vec<StageId> = stages(bundle, selector, data)
+        .iter()
+        .map(Stage::id)
+        .collect();
+    replacing_resources_of(bundle, selector, data, &all)
+}
+
+/// The resources the selected stages named in `of` declare as taking over by
+/// replacing: their ids, in stage order. The fallback for a stage a preview
+/// could not plan, which cannot say whether it would take anything over, so
+/// the document's own `adopt: replace` is the safe answer for it. Only the
+/// stages named are read, so a caller adds this for the stages the preview did
+/// not reach and leaves out the ones it did.
+pub fn replacing_resources_of(
+    bundle: &Bundle,
+    selector: &Selector,
+    data: &Data,
+    of: &[StageId],
+) -> Vec<String> {
     let mut ids = Vec::new();
     for stage in stages(bundle, selector, data) {
+        if !of.contains(&stage.id()) {
+            continue;
+        }
         let resources = match stage.document() {
             Document::Infrastructure(d) => d.spec.resources,
             Document::ResourceSet(d) => d.spec.resources,
