@@ -39,11 +39,22 @@ Infrastructure output still finds that output, because the Infrastructure is not
 
 Each configuration management target destroys by running the document's **teardown document**
 ([decision 0062](../decisions/0062-a-configuration-management-document-stores-its-teardown-beside-it-and-destroy-runs-it.md)).
-Meridian writes the document's inverse beside the source, once, when the document is first read:
-`site.yaml` gets `site.teardown.yaml`, in the same DSL, with each resource in the tool's `absent`
-state and a `service` stopped and disabled, in the reverse of the document's order. `destroy` runs
-that stored document, so a hand-adjustment persists. **A file you write yourself takes
-precedence** and is never overwritten; delete it to have Meridian write a fresh inverse.
+`apply` writes the document's inverse beside the source: `site.yaml` gets `site.teardown.yaml`,
+in the same DSL, with each resource in the tool's `absent` state and a `service` stopped and
+disabled, in the reverse of the document's order. Commit it with the source. `plan` writes
+nothing. `destroy` runs the stored document, so a hand-adjustment persists.
+
+The file's first line records a hash of what Meridian wrote. It tells Meridian whether the file
+was edited and whether the source changed since:
+
+| The source since the file was written | File unedited | File edited (or written by hand, with no hash line) |
+|---|---|---|
+| unchanged | runs | runs |
+| changed | rewritten from the source by `apply` and `destroy`, then runs | never overwritten; `destroy` refuses and names the resources that differ, unless `--yes`; `apply` and `plan --destroy` warn |
+
+To recover from a refusal, update the teardown, delete it, or run `meridian destroy --yes` to run
+it as it is. With no stored teardown, `destroy` runs the target's own inverse, derived from its
+compiled artifact ([decision 0061](../decisions/0061-a-configuration-management-target-destroys-by-applying-the-inverse.md)).
 
 A teardown document is never run as an ordinary one: `load` skips any document carrying the
 `meridian.io/teardown` label, so a glob such as `meridian apply *.yaml` cannot pick one up, and
@@ -52,9 +63,7 @@ A teardown document is never run as an ordinary one: `load` skips any document c
 The resource types the six configuration management targets share become the tool's own absent
 state. A resource with no absent state — an `exec`, or a native type with none — is left in place
 and named in the output with the rule `unsupported-destroy`; add it to the teardown document by
-hand to remove it. Where a document has no stored teardown, the target derives the inverse from
-its own compiled artifact at destroy time ([decision 0061](../decisions/0061-a-configuration-management-target-destroys-by-applying-the-inverse.md)).
-Each target page has its own inverse table, under **Destroy**. Cloud-init and Packer stay kept:
+hand to remove it. Each target page has its own inverse table, under **Destroy**. Cloud-init and Packer stay kept:
 their host or image goes with what made it, so destroying the image is destroying the
 configuration.
 

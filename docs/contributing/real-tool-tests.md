@@ -90,8 +90,8 @@ MERIDIAN_TEST_REAL_RETARGET=1 cargo test -p meridian-cli --test retarget_real --
 [`crates/meridian-cli/tests/destroy_real.rs`](../../crates/meridian-cli/tests/destroy_real.rs)
 drives the whole CLI path against the real `ansible-playbook`, with
 `MERIDIAN_TEST_REAL_ANSIBLE=1`. Ansible is one of the six configuration management targets:
-a document's inverse is stored beside the source, and `destroy` runs that stored document, so
-a hand-edit persists ([decision 0062](../decisions/0062-a-configuration-management-document-stores-its-teardown-beside-it-and-destroy-runs-it.md)).
+`apply` stores a document's inverse beside the source, and `destroy` runs that stored document,
+so a hand-edit persists ([decision 0062](../decisions/0062-a-configuration-management-document-stores-its-teardown-beside-it-and-destroy-runs-it.md)).
 The test applies one file, edits the stored teardown to remove a decoy of its own, destroys,
 and checks the decoy is gone and the file the source made is untouched — the edit is what
 ran, not a recomputed inverse. The fake target cannot stand in: it is not one of the six, so

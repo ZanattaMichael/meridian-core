@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Area | Targets |
-| Status | **proposed**: made during the work, the owner's refinement of 2026-11-25 asks for it |
+| Status | **proposed**: made during the work, the owner's refinement of 2026-11-25 asks for it; staleness, when it is written, and the fallback settled by the owner on 2026-12-03 |
 | Made in | the pull request "ir: compute a configuration management document's teardown document (issue 270, part 3)" |
 | Where it shows | [Destroying what was applied](../operations/destroying.md), the [Ansible](../targets/ansible.md), [Chef](../targets/chef.md), [Puppet](../targets/puppet.md), [OpenVox](../targets/openvox.md), [Salt](../targets/salt.md) and [DSC](../targets/dsc.md) targets |
 
@@ -31,31 +31,45 @@ is present. Decision 0061 explicitly deferred that shape to this record.
   an `exec`, a native type Meridian does not know, or a value built from
   `${...}` — is left out and named in the output with the rule
   `unsupported-destroy`.
-- **Written once, when the document is first read, and never overwriting.**
-  Meridian writes the file when the documents are loaded for a run (`plan`,
-  `apply`, `destroy`). A file already there — one the user wrote or adjusted by
-  hand — is left exactly as it is and is what is loaded. `compile` and `inspect`
-  write nothing but their own output.
-- **A user-written teardown takes precedence, and it is what runs.** `destroy`
-  runs the stored teardown document: it compiles that document with the same
-  target and applies it, so what the file says is what is removed, and a
-  hand-edit persists across runs. `plan --destroy` previews the same document
-  and changes nothing.
+- **Written by `apply` only.** `apply` writes the file; `plan`, `compile` and
+  `inspect` write nothing. The file belongs with the source and is committed
+  with it. A write that fails is a warning: a destroy then runs the target's
+  own inverse.
+- **A hash line tells an edited file and a changed source apart.** The file's
+  first line records the hash of what Meridian wrote. While the source is
+  unchanged, the stored file runs, edited or not. When the source changed and
+  the file is unedited, `apply` and `destroy` rewrite it from the source. When
+  the source changed and the file was edited — or was written by hand with no
+  hash line — it is never overwritten: `destroy` refuses, naming the resources
+  the file and the source's inverse disagree on, unless `--yes` is given;
+  `apply` and `plan --destroy` warn.
+- **The stored teardown runs.** `destroy` compiles the stored document with the
+  same target and applies it, so what the file says is what is removed.
+  `plan --destroy` previews the same document and changes nothing.
 - **A destroy is still last stage first, and still recorded as a destroy.** The
   stage order and the run's bookkeeping are unchanged: the source stage is what
   is recorded and then forgotten, so a destroyed stage reads as never applied
   afterwards, and a later `apply` makes it again.
-- **A document with no teardown of its own still destroys from its tool's own
-  state** (decision 0048): the plugin's own derived inverse is the fallback for
-  a document Meridian did not compute a teardown for.
+- **With no stored teardown, the target's own destroy runs** (decision 0061):
+  the plugin derives the inverse from its compiled artifact. Meridian does not
+  compute a second inverse of its own at destroy time, so there is one inverse
+  per case: the stored file, or the target's.
 
 ## Alternatives
 
 - **Derive the inverse inside the plugin at destroy time (decision 0061).**
-  Kept as the fallback, but alone it cannot honour "adjustable by the user",
-  because what runs is recomputed on every destroy and an edit is lost. The
-  stored document is the owner's mechanism; the plugin's derived inverse is one
-  thing the stored document is generated from.
+  Kept as the fallback when no file is stored, but alone it cannot honour
+  "adjustable by the user", because what runs is recomputed on every destroy
+  and an edit is lost.
+- **Meridian computes the inverse at destroy time when no file is stored.**
+  Rejected (owner, 2026-12-03): it left the plugin inverses of decision 0061
+  unreachable, and they carry more than the identity.
+- **Written on every `plan`, `apply` and `destroy`.** Rejected (owner,
+  2026-12-03): `plan` must change no file, and in CI the file lands in a
+  throwaway checkout.
+- **Never rewrite a stored file.** Rejected (owner, 2026-12-03): a destroy
+  would leave what the source added later and remove what it dropped. An
+  unedited file is rewritten; an edited one is refused unless `--yes`.
 - **A `teardown:` block inside the source document.** Rejected: Meridian would
   rewrite the author's document, so `spec.resources` would stop being only what
   the author wrote. A file beside the source keeps the source untouched.

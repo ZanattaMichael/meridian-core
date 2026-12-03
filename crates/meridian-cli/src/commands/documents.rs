@@ -66,15 +66,117 @@ pub(crate) fn load(
     Ok(bundle)
 }
 
-/// Every path that names a configuration management source document gets a
-/// teardown document stored beside it, and that document is attached to the
-/// bundle for `destroy` to run (decision 0062).
+/// What a run does with the teardown documents stored beside its sources
+/// (decision 0062).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TeardownUse {
+    /// `apply`: write the teardown beside its source, or rewrite one the
+    /// source has moved past and nobody edited. Nothing is attached.
+    Write,
+    /// `plan --destroy`: attach what a destroy would run. Nothing is written,
+    /// and an edited, stale teardown is a warning.
+    Preview,
+    /// `destroy`: attach what runs. An edited, stale teardown is refused
+    /// unless `--yes` was given.
+    Destroy { confirmed: bool },
+}
+
+/// The first line of a teardown Meridian writes: the hash of what it wrote,
+/// so a later run can tell an edited file from Meridian's own output, and a
+/// source that changed since from one that did not.
+const TEARDOWN_HASH: &str = "# meridian.io/teardown-hash: ";
+
+/// A teardown as Meridian writes it: the hash line, then the inverse.
+fn generated(inverse: &str) -> String {
+    format!(
+        "{TEARDOWN_HASH}{}\n{inverse}",
+        file_hash(inverse.as_bytes())
+    )
+}
+
+/// Where a stored teardown stands against the inverse of the source as it is
+/// now.
+#[derive(Debug, PartialEq, Eq)]
+enum Standing {
+    /// The source has not changed since the teardown was written, edited or
+    /// not: the stored file is what runs.
+    Current,
+    /// The source changed and the file is Meridian's unedited output: it is
+    /// written again from the source.
+    Regenerate,
+    /// The source changed (or a hand-written file cannot say) and the file was
+    /// edited: each line names a resource the two disagree on.
+    Edited(Vec<String>),
+}
+
+/// Compares a stored teardown with the inverse Meridian computes from the
+/// source now.
+fn standing(stored: &str, fresh: &str) -> Standing {
+    let (recorded, body) = match stored.split_once('\n') {
+        Some((first, rest)) if first.starts_with(TEARDOWN_HASH) => {
+            (Some(first[TEARDOWN_HASH.len()..].trim()), rest)
+        }
+        _ => (None, stored),
+    };
+    let fresh_hash = file_hash(fresh.as_bytes());
+    match recorded {
+        Some(hash) if hash == fresh_hash => Standing::Current,
+        Some(hash) if hash == file_hash(body.as_bytes()) => Standing::Regenerate,
+        // A file with no hash line, still exactly the inverse: written before
+        // the hash line existed.
+        None if body == fresh => Standing::Regenerate,
+        _ => Standing::Edited(differences(body, fresh)),
+    }
+}
+
+/// The resources a stored teardown and the fresh inverse disagree on, by
+/// `document/resource`.
+fn differences(stored: &str, fresh: &str) -> Vec<String> {
+    let ids = |text: &str| -> std::collections::BTreeSet<String> {
+        meridian_ir::parse("teardown", text.as_bytes())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(meridian_ir::Document::as_resource_set)
+            .flat_map(|set| {
+                set.spec
+                    .resources
+                    .iter()
+                    .map(|r| format!("{}/{}", set.metadata.name, r.id))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    };
+    let (stored, fresh) = (ids(stored), ids(fresh));
+    let mut lines: Vec<String> = fresh
+        .difference(&stored)
+        .map(|id| format!("{id}: in the source's inverse, not in the teardown"))
+        .collect();
+    lines.extend(
+        stored
+            .difference(&fresh)
+            .map(|id| format!("{id}: in the teardown, not in the source's inverse")),
+    );
+    if lines.is_empty() {
+        lines.push("the same resources, with different settings".to_owned());
+    }
+    lines
+}
+
+/// Every configuration management source document's teardown, stored beside
+/// it as `<stem>.teardown.<ext>` (decision 0062).
 ///
-/// The teardown document is written once, when the document is first read. A
-/// file that is already there — one the user wrote or adjusted by hand — is
-/// never overwritten, and it is what is loaded; a delete leaves Meridian to
-/// write a fresh inverse next time.
-pub(crate) fn attach_teardowns(bundle: &mut Bundle, files: &[PathBuf]) -> Result<(), Failure> {
+/// `apply` writes it, and rewrites one the source has moved past when the file
+/// is still Meridian's own output. A file that was edited is never
+/// overwritten. `plan --destroy` and `destroy` attach the stored file to the
+/// bundle; a source with none destroys through its target's own inverse
+/// (decision 0061). A destroy refuses a teardown that was edited and whose
+/// source changed since, naming what differs, unless `--yes` was given.
+pub(crate) fn attach_teardowns(
+    bundle: &mut Bundle,
+    files: &[PathBuf],
+    use_: TeardownUse,
+) -> Result<(), Failure> {
+    let mut refused = Vec::new();
     for file in files {
         if is_teardown_file(file) {
             continue;
@@ -84,39 +186,61 @@ pub(crate) fn attach_teardowns(bundle: &mut Bundle, files: &[PathBuf]) -> Result
             // A document that does not read was already reported by `load`.
             Err(_) => continue,
         };
-        let inverses: Vec<String> = documents
+        let fresh: String = documents
             .iter()
             .filter_map(meridian_ir::Document::as_resource_set)
             .filter_map(|set| meridian_ir::teardown_document(set).map(|(text, _kept)| text))
             .collect();
-        if inverses.is_empty() {
+        if fresh.is_empty() {
             continue;
         }
         let path = teardown_path(file);
-        if !path.exists() {
-            // A write that fails does not fail the run: `plan` on a read-only
-            // checkout changes nothing, and a destroy still has the inverse
-            // Meridian computes from the source. The line goes to standard
-            // error under `--output json`, so the one JSON object on standard
-            // output still parses.
-            match std::fs::write(&path, inverses.concat()) {
-                Ok(()) if json_output() => eprintln!("meridian: wrote {}", path.display()),
-                Ok(()) => outln!("wrote {}", path.display()),
-                Err(e) => eprintln!(
-                    "warning: cannot write {}: {e}; the teardown is not stored, so destroy will \
-                     compute the inverse",
-                    path.display()
-                ),
+        let shown = path.display().to_string();
+        let stored = match std::fs::read_to_string(&path) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(Failure::Message(format!("reading {shown}: {e}"))),
+        };
+        let attach = match (stored, use_) {
+            (None, TeardownUse::Write) => {
+                write_teardown(&path, &fresh, "wrote");
+                None
             }
-        }
-        // A file that is not there — the write above failed, or the user
-        // deleted it — leaves `destroy` to compute the inverse from the
-        // source.
-        if !path.exists() {
+            // No stored teardown: the target's own inverse runs.
+            (None, _) => None,
+            (Some(text), use_) => match standing(&text, &fresh) {
+                Standing::Current => Some(text),
+                Standing::Regenerate => {
+                    if use_ != TeardownUse::Preview {
+                        write_teardown(&path, &fresh, "rewrote (the source changed)");
+                    }
+                    Some(generated(&fresh))
+                }
+                Standing::Edited(differs) => {
+                    let list = differs.join("\n  ");
+                    match use_ {
+                        TeardownUse::Destroy { confirmed: false } => {
+                            refused.push(format!("{shown}:\n  {list}"));
+                            None
+                        }
+                        _ => {
+                            eprintln!(
+                                "warning: {shown} was edited and no longer matches its source; it \
+                                 is not overwritten, and `meridian destroy` runs it only with \
+                                 --yes:\n  {list}"
+                            );
+                            Some(text)
+                        }
+                    }
+                }
+            },
+        };
+        if use_ == TeardownUse::Write {
             continue;
         }
-        let stored = meridian_ir::parse_file(&path)
-            .map_err(|e| Failure::Message(format!("reading {}: {e}", path.display())))?;
+        let Some(text) = attach else { continue };
+        let stored = meridian_ir::parse(&shown, text.as_bytes())
+            .map_err(|e| Failure::Message(format!("reading {shown}: {e}")))?;
         for set in stored
             .into_iter()
             .filter_map(|d| d.as_resource_set().cloned())
@@ -126,7 +250,33 @@ pub(crate) fn attach_teardowns(bundle: &mut Bundle, files: &[PathBuf]) -> Result
             }
         }
     }
+    if !refused.is_empty() {
+        return Err(Failure::Message(format!(
+            "nothing was destroyed: {} was edited and its source changed since, so it \
+             may remove what the source no longer declares or leave what it now does:\n{}\n\
+             Update the teardown, delete it to destroy through the target's own inverse, or run \
+             `meridian destroy --yes` to run it as it is",
+            count(refused.len(), "teardown"),
+            refused.join("\n")
+        )));
+    }
     Ok(())
+}
+
+/// Writes a teardown as Meridian's own output. A write that fails is a
+/// warning, not a failure: a destroy then runs the target's own inverse. The
+/// line goes to standard error under `--output json`, so the one JSON object
+/// on standard output still parses.
+fn write_teardown(path: &Path, fresh: &str, did: &str) {
+    match std::fs::write(path, generated(fresh)) {
+        Ok(()) if json_output() => eprintln!("meridian: {did} {}", path.display()),
+        Ok(()) => outln!("{did} {}", path.display()),
+        Err(e) => eprintln!(
+            "warning: cannot write {}: {e}; no teardown is stored, so a destroy runs the \
+             target's own inverse",
+            path.display()
+        ),
+    }
 }
 
 /// Whether `path` is a teardown document, by the name Meridian gives one.
@@ -489,36 +639,144 @@ spec:
         dir
     }
 
+    /// The source with one more resource: what a later edit of it looks like.
+    fn grown() -> String {
+        format!(
+            "{SOURCE}    - id: curl_pkg\n      type: package\n      params:\n        name: curl\n"
+        )
+    }
+
+    fn attach(source: &Path, use_: TeardownUse) -> Result<Bundle, String> {
+        let mut bundle = meridian_ir::load([source]).unwrap();
+        match attach_teardowns(&mut bundle, &[source.to_path_buf()], use_) {
+            Ok(()) => Ok(bundle),
+            Err(Failure::Message(m)) => Err(m),
+            Err(_) => Err("another failure".to_owned()),
+        }
+    }
+
+    const DESTROY: TeardownUse = TeardownUse::Destroy { confirmed: false };
+    const DESTROY_YES: TeardownUse = TeardownUse::Destroy { confirmed: true };
+
     #[test]
-    fn the_teardown_document_is_stored_beside_the_source() {
+    fn apply_stores_the_teardown_and_plan_writes_nothing() {
         let dir = scratch("stored");
         let source = dir.join("web.yaml");
         std::fs::write(&source, SOURCE).unwrap();
-        let mut bundle = meridian_ir::load([&source]).unwrap();
-        assert!(attach_teardowns(&mut bundle, std::slice::from_ref(&source)).is_ok());
         let teardown = dir.join("web.teardown.yaml");
-        let text = std::fs::read_to_string(&teardown).expect("the teardown is written");
+
+        // `plan --destroy` with nothing stored writes nothing and attaches
+        // nothing: the target's own inverse is what would run.
+        let bundle = attach(&source, TeardownUse::Preview).unwrap();
+        assert!(!teardown.exists());
+        assert!(bundle.teardown("web").is_none());
+
+        let bundle = attach(&source, TeardownUse::Write).unwrap();
+        let text = std::fs::read_to_string(&teardown).expect("apply writes the teardown");
+        assert!(text.starts_with(TEARDOWN_HASH), "{text}");
         assert!(text.contains("state: absent"), "{text}");
+        assert!(bundle.teardown("web").is_none(), "apply runs no teardown");
+
+        // A destroy runs the stored file.
+        let bundle = attach(&source, DESTROY).unwrap();
         assert!(bundle.teardown("web").is_some());
-        // The next run leaves the file it wrote alone.
-        let before = std::fs::metadata(&teardown).unwrap().len();
-        assert!(attach_teardowns(&mut bundle, std::slice::from_ref(&source)).is_ok());
-        assert_eq!(std::fs::metadata(&teardown).unwrap().len(), before);
     }
 
     #[test]
-    fn a_user_written_teardown_document_takes_precedence() {
+    fn a_destroy_with_no_stored_teardown_attaches_none() {
+        let dir = scratch("none");
+        let source = dir.join("web.yaml");
+        std::fs::write(&source, SOURCE).unwrap();
+        let bundle = attach(&source, DESTROY).unwrap();
+        assert!(bundle.teardown("web").is_none());
+        assert!(!dir.join("web.teardown.yaml").exists());
+    }
+
+    #[test]
+    fn an_unedited_teardown_is_rewritten_when_the_source_changes() {
+        let dir = scratch("regenerate");
+        let source = dir.join("web.yaml");
+        std::fs::write(&source, SOURCE).unwrap();
+        attach(&source, TeardownUse::Write).unwrap();
+        std::fs::write(&source, grown()).unwrap();
+        let teardown = dir.join("web.teardown.yaml");
+
+        // A preview uses the fresh inverse but leaves the file alone.
+        let bundle = attach(&source, TeardownUse::Preview).unwrap();
+        assert_eq!(bundle.teardown("web").unwrap().spec.resources.len(), 2);
+        assert!(!std::fs::read_to_string(&teardown).unwrap().contains("curl"));
+
+        let bundle = attach(&source, DESTROY).unwrap();
+        assert_eq!(bundle.teardown("web").unwrap().spec.resources.len(), 2);
+        assert!(std::fs::read_to_string(&teardown).unwrap().contains("curl"));
+    }
+
+    #[test]
+    fn an_edited_teardown_runs_while_its_source_is_unchanged() {
+        let dir = scratch("edited-current");
+        let source = dir.join("web.yaml");
+        std::fs::write(&source, SOURCE).unwrap();
+        attach(&source, TeardownUse::Write).unwrap();
+        let teardown = dir.join("web.teardown.yaml");
+        let edited = std::fs::read_to_string(&teardown)
+            .unwrap()
+            .replace("name: nginx", "name: nginx-full");
+        std::fs::write(&teardown, &edited).unwrap();
+
+        let bundle = attach(&source, DESTROY).unwrap();
+        let stored = bundle.teardown("web").unwrap();
+        assert!(format!("{:?}", stored.spec.resources[0]).contains("nginx-full"));
+        // Apply never overwrites it.
+        attach(&source, TeardownUse::Write).unwrap();
+        assert_eq!(std::fs::read_to_string(&teardown).unwrap(), edited);
+    }
+
+    #[test]
+    fn an_edited_teardown_whose_source_changed_is_refused_unless_confirmed() {
+        let dir = scratch("edited-stale");
+        let source = dir.join("web.yaml");
+        std::fs::write(&source, SOURCE).unwrap();
+        attach(&source, TeardownUse::Write).unwrap();
+        let teardown = dir.join("web.teardown.yaml");
+        let edited = std::fs::read_to_string(&teardown)
+            .unwrap()
+            .replace("name: nginx", "name: nginx-full");
+        std::fs::write(&teardown, &edited).unwrap();
+        std::fs::write(&source, grown()).unwrap();
+
+        let refused = attach(&source, DESTROY).unwrap_err();
+        assert!(refused.starts_with("nothing was destroyed"), "{refused}");
+        assert!(
+            refused.contains("web_teardown/curl_pkg: in the source's inverse, not in the teardown"),
+            "{refused}"
+        );
+        assert!(refused.contains("--yes"), "{refused}");
+
+        // A preview warns; apply leaves the file; `--yes` runs it as it is.
+        assert!(attach(&source, TeardownUse::Preview).is_ok());
+        attach(&source, TeardownUse::Write).unwrap();
+        assert_eq!(std::fs::read_to_string(&teardown).unwrap(), edited);
+        let bundle = attach(&source, DESTROY_YES).unwrap();
+        assert_eq!(bundle.teardown("web").unwrap().spec.resources.len(), 1);
+    }
+
+    #[test]
+    fn a_hand_written_teardown_runs_only_with_yes() {
         let dir = scratch("override");
         let source = dir.join("web.yaml");
         std::fs::write(&source, SOURCE).unwrap();
         let teardown = dir.join("web.teardown.yaml");
         std::fs::write(&teardown, OURS).unwrap();
-        let mut bundle = meridian_ir::load([&source]).unwrap();
-        assert!(attach_teardowns(&mut bundle, std::slice::from_ref(&source)).is_ok());
-        // The user's file is what runs, and it is not overwritten.
+        // With no hash line, Meridian cannot tell whether the source changed
+        // since it was written.
+        let refused = attach(&source, DESTROY).unwrap_err();
+        assert!(
+            refused.contains("web_teardown/keep_this: in the teardown"),
+            "{refused}"
+        );
+        let bundle = attach(&source, DESTROY_YES).unwrap();
         assert_eq!(std::fs::read_to_string(&teardown).unwrap(), OURS);
         let stored = bundle.teardown("web").expect("the user's document");
-        assert_eq!(stored.spec.resources.len(), 1);
         assert_eq!(stored.spec.resources[0].id, "keep_this");
     }
 

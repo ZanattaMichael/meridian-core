@@ -143,12 +143,19 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
         )));
     }
     let mut bundle = load(&files, &workflow.state.state_dir, mode == Mode::Destroy)?;
-    // A configuration management document's teardown is stored beside it when
-    // it is first read, so a user can adjust it before a destroy runs it
-    // (decision 0062). Compiling and inspecting write nothing but their own
-    // output.
-    if !matches!(mode, Mode::Compile | Mode::Inspect) {
-        attach_teardowns(&mut bundle, &files)?;
+    // A configuration management document's teardown is stored beside it by
+    // `apply`, so a user can adjust it before a destroy runs it (decision
+    // 0062). `plan` writes nothing.
+    let teardowns = match mode {
+        Mode::Apply => Some(TeardownUse::Write),
+        Mode::Plan if how.destroy => Some(TeardownUse::Preview),
+        Mode::Destroy => Some(TeardownUse::Destroy {
+            confirmed: how.confirmed,
+        }),
+        _ => None,
+    };
+    if let Some(teardowns) = teardowns {
+        attach_teardowns(&mut bundle, &files, teardowns)?;
     }
     let mut selector = Selector::all();
     for text in &selectors {

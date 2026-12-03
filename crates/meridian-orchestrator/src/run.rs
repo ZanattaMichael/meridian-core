@@ -5,10 +5,12 @@
 use super::*;
 
 /// The teardown document that runs for `stage` in a destroy: the one stored
-/// for it in the bundle (a file the user wrote or adjusted), or the inverse
-/// Meridian computes from the source. The resources the inverse cannot
-/// express come with it, to be named in the output. `None` for a target that
-/// destroys from its tool's own state (decision 0062).
+/// beside its source and attached to the bundle (decision 0062). The
+/// resources the inverse of the source cannot express, and that the stored
+/// document does not name either, come with it, to be named in the output.
+/// `None` when nothing is stored, or for a target that destroys from its
+/// tool's own state: the target's own `destroy` then runs (decisions 0048 and
+/// 0061).
 fn teardown_for(
     bundle: &Bundle,
     stage: Stage<'_>,
@@ -19,32 +21,18 @@ fn teardown_for(
     if !meridian_ir::is_configuration_management(&source.spec.target) {
         return (None, Vec::new());
     }
-    // A file the user wrote or adjusted is what runs, over the inverse
-    // Meridian would compute.
-    if let Some(stored) = bundle.teardown(&source.metadata.name) {
-        return (Some(stored.clone()), Vec::new());
-    }
-    let Some((text, kept)) = meridian_ir::teardown_document(source) else {
+    let Some(stored) = bundle.teardown(&source.metadata.name) else {
         return (None, Vec::new());
     };
-    let documents = match meridian_ir::parse("teardown", text.as_bytes()) {
-        Ok(documents) => documents,
-        Err(e) => {
-            // Never silent: the user should know the destroy fell back to the
-            // inverse the tool derives itself rather than the stored document.
-            eprintln!(
-                "warning: the teardown Meridian computed for {:?} does not parse ({e}); the \
-                 destroy uses the inverse the tool derives itself",
-                source.metadata.name
-            );
-            return (None, Vec::new());
-        }
-    };
-    let set = documents.into_iter().find_map(|document| match document {
-        Document::ResourceSet(set) => Some(set),
-        Document::Infrastructure(_) => None,
-    });
-    (set, kept)
+    // A resource the user added to the teardown by hand is no longer left in
+    // place, so it is not named.
+    let kept = meridian_ir::teardown_document(source)
+        .map(|(_, kept)| kept)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|kept| !stored.spec.resources.iter().any(|r| r.id == kept.resource))
+        .collect();
+    (Some(stored.clone()), kept)
 }
 
 pub(crate) struct Run<'a> {
@@ -303,10 +291,9 @@ impl Run<'_> {
         }
 
         // A configuration management target destroys by running the
-        // document's teardown document — the file the user adjusted, or the
-        // inverse Meridian computed from the source — in place of deriving
-        // the inverse at destroy time (decision 0062). A document with none
-        // destroys from its tool's own state, as decision 0048 says.
+        // teardown document stored beside the source (decision 0062). A
+        // document with none runs the target's own destroy (decisions 0048
+        // and 0061).
         let (teardown, unremovable) = if self.destroying() {
             teardown_for(self.bundle, stage)
         } else {
@@ -1915,14 +1902,11 @@ spec:
     }
 
     #[test]
-    fn a_configuration_management_target_destroys_with_the_computed_inverse() {
+    fn with_no_stored_teardown_the_targets_own_destroy_runs() {
         let set = source("ansible");
         let (teardown, kept) = teardown_for(&Bundle::new(Vec::new()), Stage::ResourceSet(&set));
-        let teardown = teardown.expect("an inverse to run");
-        assert_eq!(teardown.metadata.name, "web_teardown");
-        assert_eq!(teardown.spec.resources.len(), 1);
-        assert_eq!(teardown.spec.resources[0].state, "absent");
-        assert!(kept.is_empty(), "{kept:?}");
+        assert!(teardown.is_none());
+        assert!(kept.is_empty());
     }
 
     #[test]
@@ -1944,5 +1928,25 @@ spec:
         let (teardown, _) = teardown_for(&bundle, Stage::ResourceSet(&set));
         let teardown = teardown.expect("the stored document");
         assert!(teardown.spec.resources.is_empty());
+    }
+
+    #[test]
+    fn a_resource_the_inverse_cannot_express_is_named_unless_the_teardown_has_it() {
+        let mut set = source("ansible");
+        let mut exec = set.spec.resources[0].clone();
+        exec.id = "migrate".to_owned();
+        exec.r#type = "exec".to_owned();
+        set.spec.resources.push(exec.clone());
+        let mut bundle = Bundle::new(Vec::new());
+        bundle.set_teardown("web", source("ansible"));
+        let (_, kept) = teardown_for(&bundle, Stage::ResourceSet(&set));
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].resource, "migrate");
+        // A user who added it by hand removes it, so it is not named.
+        let mut stored = source("ansible");
+        stored.spec.resources.push(exec);
+        bundle.set_teardown("web", stored);
+        let (_, kept) = teardown_for(&bundle, Stage::ResourceSet(&set));
+        assert!(kept.is_empty());
     }
 }
