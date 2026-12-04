@@ -6,7 +6,7 @@ use std::path::Path;
 use meridian_plugin_testkit::{
     agent_stand_ins, artifact, credential, scratch, secrets, stand_in, KeptLog,
 };
-use meridian_sdk::{AgentPrograms, Artifact, RunContext, Runner, SecretRef};
+use meridian_sdk::{AgentPrograms, Artifact, ChangeAction, RunContext, Runner, SecretRef};
 use meridian_target_puppet::{PuppetRunner, Transport};
 
 const TMP: &str = env!("CARGO_TARGET_TMPDIR");
@@ -716,4 +716,77 @@ fi"#;
         read.command,
         "bolt command run: puppet resource package app_pkg --to_yaml; puppet apply --noop"
     );
+}
+
+#[test]
+fn a_destroy_applies_the_inverse_manifest_and_marks_what_it_removed() {
+    let dir = scratch(TMP, "destroy");
+    let manifest = "\
+class meridian_web {
+  package { 'app_pkg':
+    ensure => present,
+    name   => 'app',
+  }
+
+  exec { 'warm_cache':
+    command => '/usr/local/bin/warm-cache',
+  }
+}
+";
+    let artifact = artifact(&[
+        ("manifests/init.pp", manifest),
+        ("site.pp", "node 'web01' {\n  include meridian_web\n}\n"),
+    ]);
+    let body =
+        "echo \"Notice: /Stage[main]/Meridian_web/Package[app_pkg]/ensure: removed\"\nexit 2";
+    let log = KeptLog::default();
+    let changes = runner(&dir, body, "exit 9")
+        .destroy(&context(&dir, "localhost"), &artifact, &log)
+        .unwrap();
+    // What is applied is the inverse, in the forward file's place.
+    let applied = fs::read_to_string(dir.join("work/apply.pp")).unwrap();
+    assert!(applied.contains("class meridian_web {"), "{applied}");
+    assert!(applied.contains("ensure => absent"), "{applied}");
+    assert!(!applied.contains("present"), "{applied}");
+    assert!(!applied.contains("warm_cache"), "{applied}");
+    assert_eq!(
+        fs::read_to_string(dir.join("puppet.args")).unwrap().trim(),
+        "apply --detailed-exitcodes --color=false apply.pp"
+    );
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].action, ChangeAction::Delete);
+    assert_eq!(changes[0].summary, "removed");
+    // The exec has no ensure to invert, so it is left in place and named.
+    let text = log.text().join("\n");
+    assert!(text.contains("unsupported-destroy"), "{text}");
+    assert!(text.contains("warm_cache"), "{text}");
+}
+
+#[test]
+fn a_plan_destroy_names_what_it_leaves_in_place() {
+    let dir = scratch(TMP, "plan-destroy-kept");
+    let manifest = "\
+class meridian_web {
+  package { 'app_pkg':
+    ensure => present,
+    name   => 'app',
+  }
+
+  exec { 'warm_cache':
+    command => '/usr/local/bin/warm-cache',
+  }
+}
+";
+    let artifact = artifact(&[
+        ("manifests/init.pp", manifest),
+        ("site.pp", "node 'web01' {\n  include meridian_web\n}\n"),
+    ]);
+    let log = KeptLog::default();
+    runner(&dir, "exit 0", "exit 9")
+        .plan_destroy(&context(&dir, "localhost"), &artifact, &log)
+        .unwrap();
+    // The preview names what the destroy will leave, before it runs.
+    let text = log.text().join("\n");
+    assert!(text.contains("unsupported-destroy"), "{text}");
+    assert!(text.contains("warm_cache"), "{text}");
 }

@@ -787,3 +787,100 @@ fn inspect_runs_one_state_by_its_id_in_test_mode() {
         .unwrap_err();
     assert_eq!(error.msg, "salt-call could not read p: No such package");
 }
+
+/// A forward state file with a package, a file and a service, and one state
+/// with no absent counterpart, so its inverse can be exercised.
+fn destroyable() -> Artifact {
+    artifact(&[
+        (
+            "states/web.sls",
+            "#!yaml\n\nnginx_pkg:\n  pkg.installed:\n    - name: nginx\n\nnginx_svc:\n  service.running:\n    - name: nginx\n",
+        ),
+        ("states/top.sls", "#!yaml\n"),
+    ])
+}
+
+#[test]
+fn a_destroy_applies_the_inverse_state_file_beside_the_forward_one() {
+    let dir = scratch(TMP, "destroy");
+    let log = KeptLog::default();
+    let removed = r#"{"local": {
+  "pkg_|-nginx_pkg_|-nginx_|-removed": {"name": "nginx", "changes": {"nginx": {"new": "", "old": "1.2"}},
+    "result": true, "comment": "All targeted packages were removed.", "__run_num__": 0, "__id__": "nginx_pkg"},
+  "service_|-nginx_svc_|-nginx_|-dead": {"name": "nginx", "changes": {"nginx": true}, "result": true,
+    "comment": "Service nginx is dead", "__run_num__": 1, "__id__": "nginx_svc"}
+}}"#;
+    let changes = runner(&dir, &print(removed))
+        .destroy(&context(&dir, "localhost"), &destroyable(), &log)
+        .unwrap();
+    assert!(
+        args(&dir).ends_with("state.apply web.destroy"),
+        "{}",
+        args(&dir)
+    );
+    let work = work(&dir);
+    let inverse = fs::read_to_string(format!("{work}/states/web.destroy.sls")).unwrap();
+    assert!(inverse.starts_with("#!yaml\n"), "{inverse}");
+    assert!(inverse.contains("pkg.removed"), "{inverse}");
+    assert!(inverse.contains("service.dead"), "{inverse}");
+    assert!(inverse.contains("- enable: false"), "{inverse}");
+    assert_eq!(changes.len(), 2);
+    assert!(changes.iter().all(|c| c.action == ChangeAction::Delete));
+}
+
+#[test]
+fn a_plan_destroy_is_a_test_run_of_the_inverse() {
+    let dir = scratch(TMP, "plan-destroy");
+    let plan = runner(&dir, &print(DRY_RUN))
+        .plan_destroy(
+            &context(&dir, "localhost"),
+            &destroyable(),
+            &KeptLog::default(),
+        )
+        .unwrap();
+    assert!(
+        args(&dir).ends_with("state.apply web.destroy test=True"),
+        "{}",
+        args(&dir)
+    );
+    assert!(!plan.in_sync());
+}
+
+#[test]
+fn a_state_with_no_absent_function_is_left_in_place_and_reported() {
+    let dir = scratch(TMP, "destroy-kept");
+    let log = KeptLog::default();
+    let unremovable = artifact(&[
+        (
+            "states/web.sls",
+            "#!yaml\n\nmigrate:\n  cmd.run:\n    - name: /usr/local/bin/migrate\n",
+        ),
+        ("states/top.sls", "#!yaml\n"),
+    ]);
+    runner(&dir, &print(DRY_RUN))
+        .destroy(&context(&dir, "localhost"), &unremovable, &log)
+        .unwrap();
+    let text = log.text().join("\n");
+    assert!(text.contains("unsupported-destroy"), "{text}");
+    assert!(text.contains("migrate"), "{text}");
+}
+
+#[test]
+fn a_plan_destroy_names_what_it_leaves_in_place() {
+    let dir = scratch(TMP, "plan-destroy-kept");
+    let log = KeptLog::default();
+    let unremovable = artifact(&[
+        (
+            "states/web.sls",
+            "#!yaml\n\nmigrate:\n  cmd.run:\n    - name: /usr/local/bin/migrate\n",
+        ),
+        ("states/top.sls", "#!yaml\n"),
+    ]);
+    runner(&dir, &print(DRY_RUN))
+        .plan_destroy(&context(&dir, "localhost"), &unremovable, &log)
+        .unwrap();
+    // The preview names what the destroy will leave, before it runs.
+    let text = log.text().join("\n");
+    assert!(text.contains("unsupported-destroy"), "{text}");
+    assert!(text.contains("migrate"), "{text}");
+}

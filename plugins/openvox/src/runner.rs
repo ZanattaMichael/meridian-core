@@ -12,8 +12,8 @@ use std::sync::Mutex;
 
 use meridian_sdk::tool::Tool;
 use meridian_sdk::{
-    decode_value, AgentPrograms, Applied, Artifact, Log, NoLog, Operations, Plan, RunContext,
-    RunError, Runner, Value,
+    decode_value, AgentPrograms, Applied, Artifact, Change, Log, NoLog, Operations, Plan,
+    RunContext, RunError, Runner, Value,
 };
 use meridian_sdk::{settings, Setting};
 use meridian_target_puppet::{PuppetRunner, Transport};
@@ -331,6 +331,34 @@ impl Runner for OpenVoxRunner {
     ) -> Result<Applied, RunError> {
         self.check(context, log)?;
         self.tool.apply(context, artifact, log)
+    }
+
+    /// OpenVox keeps no record of what a manifest declared either, so
+    /// `destroy` is the Puppet runner's: the inverse manifest applied with the
+    /// `puppet` this document asked for, after the same check that refuses a
+    /// `puppet` which is not OpenVox.
+    fn destroys(&self) -> bool {
+        self.tool.destroys()
+    }
+
+    fn plan_destroy(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        log: &dyn Log,
+    ) -> Result<Plan, RunError> {
+        self.check(context, log)?;
+        self.tool.plan_destroy(context, artifact, log)
+    }
+
+    fn destroy(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        log: &dyn Log,
+    ) -> Result<Vec<Change>, RunError> {
+        self.check(context, log)?;
+        self.tool.destroy(context, artifact, log)
     }
 
     fn inspects(&self) -> bool {

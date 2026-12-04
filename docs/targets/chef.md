@@ -19,6 +19,7 @@ or `chef-run` for another machine.
 | References | `${id.param}` is settled from the document when it is compiled; anything else in `${...}` is refused, and `$${` is a literal `${` ([rules](../reference/resource-types.md#references)) |
 | Plan | On this machine, yes: `--why-run`. For another machine, no: `chef-run` has no dry run, so the plan is reported as unknown |
 | Apply | Yes |
+| Destroy | Yes: the document's inverse, compiled into a cookbook of its own at destroy time and converged. A resource with no absent action is left in place and named. See [Destroy](#destroy) |
 | Outputs | No. A recipe produces no values for a later stage to read |
 | Editor schemas | Yes: `meridian schema sync` asks `chef-resource-inspector` what each resource takes. See [Editor schemas](#editor-schemas) |
 | Compiles to | `cookbooks/meridian_<name>/metadata.rb` and `recipes/default.rb` |
@@ -267,6 +268,30 @@ Expected process to exit with [0], but received '3'
 | anything else | `resource-failed`, `timed-out` for a command timeout, or `unreachable`, `auth-failed`, `timed-out` or `reboot-required` when the message says so |
 
 `chef-run` reports no failures; its own error stands.
+
+## Destroy
+
+Chef keeps no record of what a recipe declared, so `meridian destroy` compiles the document's
+**inverse** into a cookbook of its own at destroy time and converges it
+([decision 0061](../decisions/0061-a-configuration-management-target-destroys-by-applying-the-inverse.md)).
+`meridian destroy` converges it with `chef-client`; `meridian plan --destroy` runs it with
+`--why-run` on this machine (a `chef-run` plan stays unknown, as an apply does).
+
+| Resource | Its inverse |
+|---|---|
+| `package`, `user`, `group`, `cron`, `apt_repository`, `yum_repository` | `action :remove` |
+| `file`, `template`, `cookbook_file`, `remote_file`, `link` | `action :delete` |
+| `service` | `action [:stop, :disable]` |
+| `mount` | `action [:umount, :disable]`, which removes the mount and its /etc/fstab line |
+| `directory` | left in place: `action :delete` fails on a non-empty directory, so Meridian removes only what the document made |
+| `execute`, or a resource with no absent action | left in place, and named in the output with `unsupported-destroy` |
+
+The resources run in the reverse of the recipe's order, so a service is stopped before the
+package it needs is removed, and the guards and notifications of the forward recipe have no
+meaning in the inverse. The inverse is a cookbook of its own, `cookbooks/<cookbook>_destroy`,
+so `chef-run` reaches it as it reaches any cookbook's default recipe. The compiled artifact is
+unchanged: the destroy cookbook is written only when a destroy runs. A property that reads a
+secret from the node is dropped, because a destroy is not handed the document's secrets.
 
 ## Settings
 

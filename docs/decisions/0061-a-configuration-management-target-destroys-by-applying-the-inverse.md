@@ -4,8 +4,8 @@
 |---|---|
 | Area | Targets |
 | Status | **proposed**: made during the work, the owner's refinement of 2026-11-25 asks for it |
-| Made in | the pull request "ansible: `destroy` by compiling the document's inverse (issue 270, part 1)" |
-| Where it shows | [Destroying what was applied](../operations/destroying.md), [the Ansible target](../targets/ansible.md), [capability matrix](../reference/capability-matrix.md), [errors](../reference/errors.md) |
+| Made in | the pull requests "ansible: `destroy` by compiling the document's inverse (issue 270, part 1)" and "the remaining configuration management targets" |
+| Where it shows | [Destroying what was applied](../operations/destroying.md), [the Ansible](../targets/ansible.md), [Chef](../targets/chef.md), [Puppet](../targets/puppet.md), [OpenVox](../targets/openvox.md), [Salt](../targets/salt.md) and [DSC](../targets/dsc.md) targets, [capability matrix](../reference/capability-matrix.md), [errors](../reference/errors.md) |
 
 ## Context
 
@@ -19,18 +19,25 @@ it.
 
 ## The choice
 
-- **The tool's own inverse, applied last stage first.** A target that destroys
-  derives the inverse of its own compiled artifact and applies it with the same
-  tool. For Ansible the artifact is the play Meridian wrote; the plugin inverts
-  it and runs the result with `ansible-playbook` (`--check --diff` for the
-  preview).
-- **Reverse order within the play.** A `service` is stopped before the package
-  it needs is removed, and a resource is removed after the ones that depend on
-  it. The order is the reverse of the task sequence the document compiled to.
-- **Per-resource inverse.** `package`, `file`, `user`, `group` and `cron` become
-  the tool's `absent` state; `service` becomes stopped and disabled; a `file`
-  written from literal content (a `copy`) becomes the `file` module's `absent`
-  on the same destination.
+- **The tool's own inverse, applied last stage first.** Each of `ansible`,
+  `chef`, `puppet`, `openvox`, `salt` and `dsc` derives the inverse of its own
+  compiled artifact and applies it with the same tool. The artifact is the play,
+  cookbook, manifest, state file or node configuration Meridian wrote; the
+  plugin inverts it and runs the result — `ansible-playbook`, `chef-client`,
+  `puppet apply`, `salt-call` or DscPipelineRunner — with the tool's own
+  preview for `plan --destroy` (`--check --diff`, `--why-run`, `--noop`,
+  `test=True`, `Test` mode).
+- **Reverse order within the artifact.** A `service` is stopped before the
+  package it needs is removed, and a resource is removed after the ones that
+  depend on it. The order is the reverse of the sequence the document compiled
+  to.
+- **Per-resource inverse, in the tool's own language.** The shared types become
+  the tool's own absent state, and a `service` becomes stopped and disabled;
+  each target page's **Destroy** table gives the exact mapping. A resource named
+  by an attribute of the tool's type — a Puppet declaration with no `ensure`, a
+  Chef resource with no absent action, a Salt state function with no absent
+  counterpart, an Ansible module with no `state` — has no inverse and is left in
+  place.
 - **A resource with no absent state is kept, not failed.** `exec` (a
   `command`/`shell`), or a native module with no absent state, is not inverted.
   The destroy removes what it can and **names each resource it left in place**

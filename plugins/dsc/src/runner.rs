@@ -12,6 +12,21 @@ use meridian_sdk::{settings, Setting};
 
 use crate::DATUM_PATH;
 
+use crate::inverse;
+
+/// Names each resource the inverse could not remove, so a destroy's preview
+/// says what it would leave in place just as the destroy itself does.
+fn name_kept(kept: &[inverse::Kept], log: &dyn Log) {
+    for k in kept {
+        log.err(&format!(
+            "meridian: [{}]: {} was not removed: {}",
+            meridian_sdk::rules::UNSUPPORTED_DESTROY.name,
+            k.resource,
+            k.reason
+        ));
+    }
+}
+
 /// What `--tool-debug` sets in the PowerShell that runs DscPipelineRunner,
 /// level 1 first. PowerShell writes the verbose and debug streams to its
 /// output, beside the runner's own lines.
@@ -200,6 +215,29 @@ impl DscRunner {
             }
         };
         Ok((drifted, outcomes))
+    }
+
+    /// The artifact with its node file replaced by the inverse, and the
+    /// resources the inverse could not remove.
+    fn with_inverse(
+        &self,
+        artifact: &Artifact,
+    ) -> Result<(Artifact, Vec<inverse::Kept>), RunError> {
+        let path = artifact
+            .files
+            .keys()
+            .find(|path| path.starts_with("Projects/Present/") && path.ends_with(".yml"))
+            .ok_or_else(|| {
+                RunError::new(
+                    "the artifact has no node under Projects/Present; it was not compiled by \
+                     this plugin",
+                )
+            })?;
+        let source = &artifact.files[path];
+        let (node, kept) = inverse::destroy_configuration(source).map_err(RunError::new)?;
+        let mut on_disk = artifact.clone();
+        on_disk.files.insert(path.clone(), node);
+        Ok((on_disk, kept))
     }
 }
 
@@ -400,6 +438,88 @@ impl Runner for DscRunner {
             changes,
             outputs: Vec::new(),
         })
+    }
+
+    /// DSC keeps no record of what a configuration made outside the run that
+    /// made it, so `destroy` is Meridian's: it compiles the configuration's
+    /// inverse and runs it through DscPipelineRunner. A resource with no
+    /// absent state of its own is left in place and reported.
+    fn destroys(&self) -> bool {
+        true
+    }
+
+    fn plan_destroy(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        log: &dyn Log,
+    ) -> Result<Plan, RunError> {
+        let (on_disk, kept) = self.with_inverse(artifact)?;
+        name_kept(&kept, log);
+        self.prepare(context, &on_disk)?;
+        log.out("testing every resource for removal");
+        let changes = drift(&self.invoke(context, "Test", log)?);
+        for change in &changes {
+            log.out(&change.to_string());
+        }
+        Ok(Plan {
+            changes,
+            unknown: false,
+            saved: None,
+        })
+    }
+
+    fn destroy(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        log: &dyn Log,
+    ) -> Result<Vec<Change>, RunError> {
+        let (on_disk, kept) = self.with_inverse(artifact)?;
+        name_kept(&kept, log);
+        self.prepare(context, &on_disk)?;
+        log.out("removing the resources the document made");
+        let (drifted, outcomes) = self.invoke_apply(context, log)?;
+
+        let failed: Vec<&Outcome> = outcomes.iter().filter(|o| o.status == "FAIL").collect();
+        let mut changes: Vec<Change> = drifted
+            .into_iter()
+            .filter(|c| !failed.iter().any(|o| o.resource == c.resource))
+            .collect();
+        if !failed.is_empty() {
+            let mut error = RunError::new(format!(
+                "DscPipelineRunner could not remove {}",
+                failed
+                    .iter()
+                    .map(|o| format!("{:?}", o.resource))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+            error.output = failed
+                .iter()
+                .map(|o| format!("{}/{}: {}", o.r#type, o.resource, o.message))
+                .collect::<Vec<_>>()
+                .join("\n");
+            error.failures = failed
+                .iter()
+                .map(|o| {
+                    Failure::new(
+                        Cause::from_message(&o.message).unwrap_or(Cause::ResourceFailed),
+                        o.resource.clone(),
+                        o.message.lines().next().unwrap_or_default(),
+                    )
+                    .code(o.status.clone())
+                    .detail(format!("{}: {}", o.r#type, o.message))
+                })
+                .collect();
+            error.changes = changes;
+            return Err(error);
+        }
+        for change in &mut changes {
+            change.action = ChangeAction::Delete;
+            change.summary = "removed".to_owned();
+        }
+        Ok(changes)
     }
 
     fn inspects(&self) -> bool {

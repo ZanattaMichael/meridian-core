@@ -1515,6 +1515,7 @@ dependencies = [
 name = "meridian-target-salt"
 version = "0.1.0"
 dependencies = [
+ "meridian-import",
  "meridian-plugin-host",
  "meridian-plugin-testkit",
  "meridian-sdk",

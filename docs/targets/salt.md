@@ -19,6 +19,7 @@ applies it with `salt-call --local`, or `salt-ssh` for another machine.
 | References | `${id.param}` is settled from the document when it is compiled; anything else in `${...}` is refused, and `$${` is a literal `${` ([rules](../reference/resource-types.md#references)) |
 | Plan | Yes: Salt's dry run, `test=True`. Every state reports whether it would change, so a plan is never "unknown" |
 | Apply | Yes |
+| Destroy | Yes: the document's inverse, compiled into a state file at destroy time and applied. A state function with no absent counterpart is left in place and named. See [Destroy](#destroy) |
 | Outputs | No. Salt states produce no values for a later stage to read |
 | Editor schemas | Yes: `meridian schema sync` asks `salt-call` what each state function takes. See [Editor schemas](#editor-schemas) |
 | Compiles to | `states/<document>.sls` and `states/top.sls` |
@@ -670,6 +671,35 @@ The handover is tested two ways:
   the plugin's
 
 [`--tool-debug`](../reference/cli.md#asking-a-tool-for-more-output) adds `-l info`, `-l debug` or `-l trace` to `salt-call` and `salt-ssh`.
+
+## Destroy
+
+Salt keeps no record of what a state file made, so `meridian destroy` compiles the document's
+**inverse** into Salt's own states at destroy time and applies it
+([decision 0061](../decisions/0061-a-configuration-management-target-destroys-by-applying-the-inverse.md)).
+`meridian destroy` applies it; `meridian plan --destroy` runs it with `test=True`.
+
+| State | Its inverse |
+|---|---|
+| `pkg.installed`, `pkg.latest`, `pkg.uptodate` | `pkg.removed` |
+| `pkgrepo.managed` | `pkgrepo.absent` |
+| `file.managed`, `file.symlink` | `file.absent` |
+| `file.directory`, `file.recurse`, and the states that edit a file in place (`file.append`, `file.blockreplace`, `file.comment`, `file.uncomment`, `file.touch`) | left in place: `file.absent` removes a directory recursively and would delete a file that existed before |
+| `user.present` | `user.absent` |
+| `group.present` | `group.absent` |
+| `cron.present` | `cron.absent`, carrying the job's `identifier` (or its command in `name` when it has none) and its `user` when it has one, which `cron.absent` matches on |
+| `mount.mounted`, `mount.unmounted` | `mount.unmounted` with `persist: true`, which removes the /etc/fstab line |
+| `service.running`, `service.enabled` | `service.dead` with `enable: false` |
+| `cmd.run`, a state that runs only under a condition, or a function with no absent counterpart | left in place, and named in the output with `unsupported-destroy` |
+
+The states run in the reverse of the file's order, so a service is stopped before the package
+it needs is removed. A state that runs only when a condition holds — Meridian's runtime condition,
+a native `onlyif`/`unless` of its own, a `creates` or `onchanges` requisite, or a condition
+another state contributes with `onchanges_in`, `onfail_in` or `prereq_in` — is left in place: the
+inverse cannot tell whether the condition held on the host, so it removes nothing rather than
+remove something a branch the condition excluded never made. For that reason the inverse is
+written as plain `#!yaml`, never Jinja. The compiled artifact is unchanged: the inverse is
+written beside the forward file, `states/<document>.destroy.sls`, only when a destroy runs.
 
 ## Credentials
 
