@@ -56,9 +56,12 @@ pub(crate) fn destroy_states(source: &str) -> Result<(String, Vec<Kept>), String
     let mut out = String::from("#!yaml\n");
     out.push_str(BANNER);
     let mut kept = Vec::new();
+    // A reverse requisite on another state makes the state it names run only
+    // when that one changed or failed, so those states are conditional too.
+    let gated = gated_states(states);
     // Reverse order: what was made last is removed first.
     for (id, body) in states.iter().rev() {
-        match inverse_state(id, body) {
+        match inverse_state(id, body, &gated) {
             Ok(rendered) => {
                 out.push('\n');
                 out.push_str(&rendered);
@@ -73,7 +76,14 @@ pub(crate) fn destroy_states(source: &str) -> Result<(String, Vec<Kept>), String
 }
 
 /// The state that removes what `body` made, or the reason it cannot.
-fn inverse_state(id: &str, body: &meridian_import::yaml::Node) -> Result<String, String> {
+///
+/// `gated` holds the states another state's reverse requisite runs only when
+/// that one changed or failed.
+fn inverse_state(
+    id: &str,
+    body: &meridian_import::yaml::Node,
+    gated: &[String],
+) -> Result<String, String> {
     let call = body
         .as_map()
         .and_then(|entries| entries.first())
@@ -88,6 +98,13 @@ fn inverse_state(id: &str, body: &meridian_import::yaml::Node) -> Result<String,
         return Err(
             "the state runs only when a condition holds, so the inverse cannot say whether it \
              was applied; remove it by hand"
+                .to_owned(),
+        );
+    }
+    if is_gated(id, args, gated) {
+        return Err(
+            "another state's requisite runs this one only when that one changed or failed, so \
+             the inverse cannot say whether it was applied; remove it by hand"
                 .to_owned(),
         );
     }
@@ -177,6 +194,77 @@ fn is_conditional(args: &meridian_import::yaml::Node) -> bool {
         .filter_map(|entry| entry.as_map())
         .flatten()
         .any(|(key, _)| KEYS.contains(&key.as_str()))
+}
+
+/// Whether a reverse requisite on another state runs this one conditionally:
+/// `onchanges_in`, `onchanges_any_in`, `onfail_in`, `onfail_any_in` and
+/// `prereq_in` add that requisite to the state they name, so this state may
+/// not have run even though its own arguments carry no condition. A requisite
+/// names the state by its id, or by its `name` in a native file; both are
+/// matched.
+fn is_gated(id: &str, args: &meridian_import::yaml::Node, gated: &[String]) -> bool {
+    let named = argument_opt(args, "name").and_then(|name| match name {
+        Yaml::Str(name) => Some(name),
+        _ => None,
+    });
+    gated
+        .iter()
+        .any(|target| target == id || named.as_deref() == Some(target.as_str()))
+}
+
+/// The states a reverse requisite on any state in the file runs only when
+/// that state changed or failed.
+fn gated_states(states: &[(String, meridian_import::yaml::Node)]) -> Vec<String> {
+    const KEYS: [&str; 5] = [
+        "onchanges_in",
+        "onchanges_any_in",
+        "onfail_in",
+        "onfail_any_in",
+        "prereq_in",
+    ];
+    let mut gated = Vec::new();
+    for (_, body) in states {
+        let Some((_, args)) = body.as_map().and_then(|entries| entries.first()) else {
+            continue;
+        };
+        for (key, value) in args
+            .as_seq()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.as_map())
+            .flatten()
+        {
+            if KEYS.contains(&key.as_str()) {
+                gated.extend(requisite_ids(value));
+            }
+        }
+    }
+    gated
+}
+
+/// The state ids a requisite names: each entry is a one-key mapping of the
+/// state function module to the id, `pkg: app`, which a native file may write
+/// as a mapping instead, `pkg: {id: app}`.
+fn requisite_ids(value: &meridian_import::yaml::Node) -> Vec<String> {
+    let mut ids = Vec::new();
+    for (_, named) in value
+        .as_seq()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.as_map())
+        .flatten()
+    {
+        if let Some(id) = named.as_str() {
+            ids.push(id.to_owned());
+            continue;
+        }
+        for key in ["id", "name"] {
+            if let Some(id) = named.get(key).and_then(|v| v.as_str()) {
+                ids.push(id.to_owned());
+            }
+        }
+    }
+    ids
 }
 
 /// Whether inverting `function` would remove more than the state made, and
@@ -510,6 +598,56 @@ nginx:
             kept.iter().all(|k| k.reason.contains("condition")),
             "{kept:?}"
         );
+        assert!(!yaml.contains("pkg.removed"), "{yaml}");
+    }
+
+    #[test]
+    fn a_state_another_state_needs_to_change_is_left_in_place() {
+        // `onchanges_in` on `conf` adds `onchanges: conf` to the package, so
+        // it is installed only where the config changed. Its own arguments
+        // carry no condition, and inverting it would remove a package this
+        // host may never have got.
+        let sls = "\
+#!yaml
+conf:
+  file.managed:
+    - name: /etc/app.conf
+    - onchanges_in:
+      - pkg: app
+
+app:
+  pkg.installed:
+    - name: app
+";
+        let (yaml, kept) = invert(sls);
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert_eq!(kept[0].resource, "app");
+        assert!(kept[0].reason.contains("requisite"), "{kept:?}");
+        assert!(!yaml.contains("pkg.removed"), "{yaml}");
+        // The file's own inverse is unconditional, so it is still removed.
+        assert!(yaml.contains("file.absent"), "{yaml}");
+    }
+
+    #[test]
+    fn a_reverse_requisite_naming_the_state_by_its_name_is_matched() {
+        // A native file may write the requisite against the state's `name`
+        // rather than its id, the same as `onchanges_in` does when the two
+        // differ.
+        let sls = "\
+#!yaml
+apache:
+  pkg.installed:
+    - name: apache2
+
+conf:
+  file.managed:
+    - name: /etc/apache2/apache2.conf
+    - prereq_in:
+      - pkg: apache2
+";
+        let (yaml, kept) = invert(sls);
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert_eq!(kept[0].resource, "apache");
         assert!(!yaml.contains("pkg.removed"), "{yaml}");
     }
 }

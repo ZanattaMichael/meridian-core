@@ -694,11 +694,12 @@ Salt keeps no record of what a state file made, so `meridian destroy` compiles t
 
 The states run in the reverse of the file's order, so a service is stopped before the package
 it needs is removed. A state that runs only when a condition holds — Meridian's runtime condition,
-or a native `onlyif`/`unless` of its own — is left in place: the inverse
-cannot tell whether the condition held on the host, so it removes nothing rather than remove
-something a branch the condition excluded never made. For that reason the inverse is written as
-plain `#!yaml`, never Jinja. The compiled artifact is unchanged: the inverse is written beside
-the forward file, `states/<document>.destroy.sls`, only when a destroy runs.
+a native `onlyif`/`unless` of its own, a `creates` or `onchanges` requisite, or a condition
+another state contributes with `onchanges_in`, `onfail_in` or `prereq_in` — is left in place: the
+inverse cannot tell whether the condition held on the host, so it removes nothing rather than
+remove something a branch the condition excluded never made. For that reason the inverse is
+written as plain `#!yaml`, never Jinja. The compiled artifact is unchanged: the inverse is
+written beside the forward file, `states/<document>.destroy.sls`, only when a destroy runs.
 
 ## Credentials
 
