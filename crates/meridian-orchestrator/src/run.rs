@@ -547,11 +547,18 @@ impl Run<'_> {
             Ok(held) => held,
             Err(why) => return fail(report, Reason::CompileRefused, why),
         };
+        // A narrowed run acts on only part of the artifact: the resources it
+        // names, and unless `--exact`, the ones they depend on in this
+        // document. A tool that pulls a dependency in itself does so in its
+        // own way; these are the ones Meridian knows, so a tool that does
+        // not (Chef `-o`, Salt `state.sls_id`, a single DSC instance) is
+        // handed them too.
         let mut context =
             match self.context(&id, stage.target(), &report.host, inputs, handed, held) {
                 Ok(context) => context,
                 Err(why) => return fail(report, Reason::StateFailed, why),
             };
+        context.narrow = narrowing_for(&graph, self.options.narrow.as_ref());
         context.saved_plan = saved_plan;
         // More of the tool's own output, when asked for this stage. Its lines
         // are masked as every tool line is.
@@ -858,11 +865,16 @@ impl Run<'_> {
                                 }
                             }
                         }
-                        self.record(&id, stage.target(), &hash, !narrowed);
+                        self.record(&id, stage.target(), &hash, !narrowed, narrowed);
                         if !narrowed {
                             self.snapshot(&id, &emitted.artifact, &report.previous_good);
                         }
-                        self.learn(&id, &applied.outputs);
+                        // A narrowed run returned the outputs of what it
+                        // touched, not the step's: later stages and a resume
+                        // keep reading the ones the step last produced.
+                        if !narrowed {
+                            self.learn(&id, &applied.outputs);
+                        }
                         // The triggered actions are recorded before any
                         // runs, so a run that dies between leaves them for
                         // the next apply.
@@ -891,10 +903,11 @@ impl Run<'_> {
                         report.outcome = Outcome::Applied {
                             changes: applied.changes,
                             outputs: applied.outputs,
+                            partial: narrowed,
                         };
                     }
                     Err(e) => {
-                        self.record(&id, stage.target(), &hash, false);
+                        self.record(&id, stage.target(), &hash, false, false);
                         match &e {
                             RunFailure::Tool(tool) => {
                                 report.done_before_failing = tool.changes.clone();
@@ -1580,6 +1593,9 @@ impl Run<'_> {
         }
     }
 
+    /// The context a stage is handed. It carries no narrowing: a run that is
+    /// narrowed sets [`RunContext::narrow`] on the context it built.
+    ///
     /// The host a ResourceSet configures, and the values it receives from the
     /// Infrastructure document it names.
     pub(crate) fn host_of(&mut self, doc: &ResourceSet) -> Result<(String, Data), Halt> {
@@ -1736,7 +1752,7 @@ impl Run<'_> {
             save_plan: false,
             saved_plan: None,
             debug_level: 0,
-            narrow: self.options.narrow.clone(),
+            narrow: None,
         })
     }
 
@@ -1768,14 +1784,29 @@ impl Run<'_> {
         }
     }
 
-    pub(crate) fn record(&mut self, id: &StageId, target: &str, hash: &str, applied: bool) {
-        let last_good = if applied {
-            hash.to_owned()
+    /// Records what became of a stage. `partial` says the apply was narrowed
+    /// to part of the document: the step keeps the state it was in -- what was
+    /// applied, and the last artifact that was good -- and is marked as part
+    /// done, which `resume`, `drift` and `status` read.
+    pub(crate) fn record(
+        &mut self,
+        id: &StageId,
+        target: &str,
+        hash: &str,
+        applied: bool,
+        partial: bool,
+    ) {
+        let previous = self.state.get(id).cloned();
+        let (applied, last_good) = if partial {
+            let previous = previous.unwrap_or_default();
+            (previous.applied, previous.last_good)
+        } else if applied {
+            (true, hash.to_owned())
         } else {
-            self.state
-                .get(id)
-                .map(|record| record.last_good.clone())
-                .unwrap_or_default()
+            (
+                false,
+                previous.map(|record| record.last_good).unwrap_or_default(),
+            )
         };
         self.state.set(
             id,
@@ -1785,6 +1816,7 @@ impl Run<'_> {
                 applied,
                 run: self.run_id.clone(),
                 last_good,
+                partial,
                 pending: self.pending(id),
             },
         );
@@ -1825,8 +1857,14 @@ impl Run<'_> {
             return None;
         }
         let record = self.state.get(id)?;
-        // Actions left pending are run by applying the stage again.
-        if !record.applied || record.artifact_hash != hash || !record.pending.is_empty() {
+        // Actions left pending are run by applying the stage again, and so is
+        // a step whose last apply was narrowed: part of it ran since the
+        // whole of it did.
+        if !record.applied
+            || record.partial
+            || record.artifact_hash != hash
+            || !record.pending.is_empty()
+        {
             return None;
         }
         let applied_in = if record.run.is_empty() {
@@ -1911,6 +1949,52 @@ impl Run<'_> {
 /// The resources of a compiled tree, in the order they are declared.
 fn order(graph: &meridian_sdk::ResourceGraph) -> Vec<String> {
     graph.resources.iter().map(|r| r.id.clone()).collect()
+}
+
+/// The narrowing a stage is handed: the resources `--resource` names, and
+/// unless `--exact`, every resource of this document they depend on,
+/// directly or through others. They are sent in the document's declaration
+/// order, the same order the tool is given. A name this document does not
+/// have is passed on as it was given: the narrowing is not this document's
+/// to drop.
+fn narrowing_for(
+    graph: &meridian_sdk::ResourceGraph,
+    narrow: Option<&meridian_sdk::Narrowing>,
+) -> Option<meridian_sdk::Narrowing> {
+    let narrow = narrow.filter(|n| n.is_narrowed())?;
+    let mut wanted: std::collections::BTreeSet<&str> =
+        narrow.resources.iter().map(String::as_str).collect();
+    if !narrow.exact {
+        let mut queue: Vec<&str> = wanted.iter().copied().collect();
+        while let Some(id) = queue.pop() {
+            for edge in graph
+                .edges
+                .iter()
+                .filter(|edge| edge.kind == meridian_sdk::EdgeKind::HardOrder && edge.to == id)
+            {
+                if wanted.insert(edge.from.as_str()) {
+                    queue.push(edge.from.as_str());
+                }
+            }
+        }
+    }
+    let mut resources: Vec<String> = graph
+        .resources
+        .iter()
+        .filter(|r| wanted.contains(r.id.as_str()))
+        .map(|r| r.id.clone())
+        .collect();
+    resources.extend(
+        narrow
+            .resources
+            .iter()
+            .filter(|id| !graph.resources.iter().any(|r| &r.id == *id))
+            .cloned(),
+    );
+    Some(meridian_sdk::Narrowing {
+        resources,
+        ..narrow.clone()
+    })
 }
 
 /// What a denied stage says.

@@ -298,6 +298,13 @@ general! {
         "the target's runner cannot narrow its tool to the named resources, so the tool would run against every one",
         "run the whole step, or use a target that maps `--resource` onto its tool"
     );
+    /// A run narrowed to a resource id or a host that no document in the run
+    /// has, so the tool would act on nothing.
+    UNKNOWN_NARROW_NAME = (
+        "unknown-narrow-name",
+        "the run is narrowed to a name no document in it has, so the tool would act on nothing",
+        "name a resource's id, or a `targetHost.host` one of the documents declares"
+    );
     /// `meridian destroy` on a resource whose tool has no absent state for it:
     /// the target cannot compile an inverse for the resource, so it is left in
     /// place.

@@ -199,3 +199,176 @@ fn exact_warns_that_dependencies_are_still_included() {
         "{said}"
     );
 }
+// Appended tests for issue 216 part 1 review: the dependsOn closure, the
+// names a document must have, and a narrowed apply recorded as partial.
+
+/// One Infrastructure document where `b` depends on `a`.
+const DEPENDS: &str = r#"apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: network
+spec:
+  target: fake
+  resources:
+    - id: a
+      type: file
+      params:
+        content: a
+    - id: b
+      type: file
+      params:
+        content: b
+      dependsOn:
+        - resource: a
+"#;
+
+/// One ResourceSet on a host written into the document, so the run can tell
+/// a named endpoint from one no document has.
+const HOSTED: &str = r#"apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web
+spec:
+  target: fake
+  targetHost:
+    from: inline
+    host: 10.0.0.9
+  resources:
+    - id: motd
+      type: file
+      params:
+        content: hello
+"#;
+
+#[test]
+fn a_named_resource_brings_the_ones_it_depends_on() {
+    let dir = scratch("depends", DEPENDS);
+    let out = meridian_with(&dir, ON, &["plan", "site.yaml", "--resource", "b"]);
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("+ create files/a"), "{said}");
+    assert!(said.contains("+ create files/b"), "{said}");
+}
+
+#[test]
+fn exact_leaves_the_dependencies_out() {
+    let dir = scratch("depends-exact", DEPENDS);
+    let out = meridian_with(
+        &dir,
+        ON,
+        &["plan", "site.yaml", "--resource", "b", "--exact"],
+    );
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert!(!said.contains("files/a"), "{said}");
+    assert!(said.contains("+ create files/b"), "{said}");
+    assert!(
+        said.contains("--exact runs only the named resource"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_resource_no_document_has_is_refused_before_anything_runs() {
+    let dir = scratch("unknown-resource", INFRA);
+    let out = meridian_with(&dir, ON, &["plan", "site.yaml", "--resource", "web_srvice"]);
+    let said = text(&out);
+    assert!(!out.status.success(), "{said}");
+    assert!(said.contains("unknown-narrow-name"), "{said}");
+    assert!(said.contains("web_srvice"), "{said}");
+    assert!(
+        said.contains("vm"),
+        "the refusal says what there is: {said}"
+    );
+}
+
+#[test]
+fn an_endpoint_no_document_configures_is_refused_before_anything_runs() {
+    let dir = scratch("unknown-endpoint", HOSTED);
+    let out = meridian_with(&dir, ON, &["plan", "site.yaml", "--endpoint", "10.0.0.99"]);
+    let said = text(&out);
+    assert!(!out.status.success(), "{said}");
+    assert!(said.contains("unknown-narrow-name"), "{said}");
+    assert!(said.contains("10.0.0.99"), "{said}");
+    assert!(said.contains("10.0.0.9"), "{said}");
+}
+
+#[test]
+fn a_saved_plan_is_never_narrowed() {
+    let dir = scratch("plan-conflict", INFRA);
+    let out = meridian_with(
+        &dir,
+        ON,
+        &[
+            "apply",
+            "site.yaml",
+            "--plan",
+            "saved.mplan",
+            "--endpoint",
+            "10.0.0.5",
+        ],
+    );
+    let said = text(&out);
+    assert_eq!(out.status.code(), Some(2), "{said}");
+    assert!(said.contains("cannot be used with"), "{said}");
+}
+
+#[test]
+fn a_narrowed_apply_is_recorded_as_part_of_the_step() {
+    let dir = scratch("partial-record", INFRA);
+    let full = meridian_with(&dir, ON, &["apply", "site.yaml"]);
+    assert!(full.status.success(), "{}", text(&full));
+
+    let narrowed = meridian_with(&dir, ON, &["apply", "site.yaml", "--resource", "vm"]);
+    let said = text(&narrowed);
+    assert!(narrowed.status.success(), "{said}");
+    assert!(said.contains("part of the step"), "{said}");
+
+    // The step was applied, and stays applied: a narrowed apply is part of
+    // it, not a reason to look never-applied. The record says part of it ran.
+    let state = fs::read_to_string(dir.join(".meridian/state.json")).expect("the run-state");
+    assert!(state.contains(r#""status":"applied""#), "{state}");
+    assert!(state.contains(r#""partial":true"#), "{state}");
+
+    let status = meridian_with(&dir, ON, &["status"]);
+    let said = text(&status);
+    assert!(status.status.success(), "{said}");
+    assert!(said.contains("): partial"), "{said}");
+}
+
+#[test]
+fn a_narrowed_apply_reports_no_outputs_as_the_steps() {
+    // The network stage produces two addresses; a narrowed apply of the same
+    // workflow produces them again, but they are what part of the step
+    // produced, so the report does not claim them for the step.
+    let dir = scratch("partial-outputs", BOTH);
+    let full = meridian_with(&dir, ON, &["apply", "site.yaml", "--output", "json"]);
+    assert!(full.status.success(), "{}", text(&full));
+    let full: serde_json::Value = serde_json::from_slice(&full.stdout).expect("one object");
+    let network = &full["stages"][0];
+    assert_eq!(network["status"], "applied", "{full}");
+    assert!(
+        !network["outputs"].as_array().expect("outputs").is_empty(),
+        "{full}"
+    );
+
+    let narrowed = meridian_with(
+        &dir,
+        ON,
+        &[
+            "apply",
+            "site.yaml",
+            "--resource",
+            "motd_a",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(narrowed.status.success(), "{}", text(&narrowed));
+    let narrowed: serde_json::Value = serde_json::from_slice(&narrowed.stdout).expect("one object");
+    let network = &narrowed["stages"][0];
+    assert!(
+        network["outputs"].as_array().expect("outputs").is_empty(),
+        "{narrowed}"
+    );
+}

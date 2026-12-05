@@ -28,14 +28,28 @@
   for a target that declared the matching capability, and only for `plan` and
   `apply`; it is never compiled into a file, so the artifact hash — and the
   saved-plan guard that rests on it — is unchanged by narrowing.
-- **A narrowed apply is part of the step, and says so.** It is not recorded as
-  applied, it is kept out of rollback, and its plan is not saved with
-  `plan --out`, because the tool ran against less than the document says. A
-  full apply still has work; Meridian warns when the apply is narrowed.
-- **Meridian does not add `dependsOn` ancestors.** The tool includes what it
-  must for a named resource to exist (`terraform -target` and Ansible tags both
-  do); Meridian passes the names as given and does not widen them. `--exact`
-  says so out loud, because a tool may still include a dependency.
+- **A narrowed apply is recorded as partial, and says so.** The run-state keeps
+  `applied` and `last_good` from the last full apply, marks the step `partial`,
+  and takes none of the narrowed run's outputs for the step's: later stages and
+  a resume keep reading what the step produced. The step is kept out of
+  rollback, its plan is not saved with `plan --out`, and its step status says
+  `partial`. A full apply clears the mark. Meridian warns when the apply is
+  narrowed.
+- **A name no document in the run has is refused before any stage runs.**
+  `--resource web_srvice` or an `--endpoint` no document configures would
+  otherwise reach the tool as given; a tool that does not know the name acts on
+  nothing and reports success. The rule is `unknown-narrow-name`, and the
+  refusal names what the documents do have. A host that only an Infrastructure
+  document's output will produce is not known until that document is applied,
+  so a run with one is not refused on an endpoint's account.
+- **`--resource` brings the resources it depends on.** Meridian takes the
+  transitive `dependsOn` closure within the document and sends it, in the
+  document's own order. Several tools that can narrow do not pull a dependency
+  in themselves (Chef `-o`, Salt `state.sls_id`, a single DSC instance,
+  cloud-init `single`, Puppet `--tags` on generated classes), and running a
+  resource against a missing dependency is not a narrowing of the step but a
+  broken one. `--exact` sends the named resources alone and warns; a tool may
+  still include what it must.
 
 ## Alternatives
 
@@ -45,10 +59,14 @@
 - **Let a plugin ignore an unknown narrowing.** Rejected: a tool that drops the
   narrowing runs against everything, the silent capability loss the contract
   forbids. A target that does not declare the capability is refused first.
-- **Add the `dependsOn` ancestors in Meridian.** Not taken in part 1: the tools
-  that can narrow already include dependencies, so Meridian adding them would
-  name resources the tool would add anyway. Revisit if a tool narrows without
-  its dependencies.
+- **Leave the `dependsOn` ancestors to the tool.** Rejected: it holds for
+  `terraform -target`, which includes a target's dependencies, and not for the
+  engines that narrow to one resource by name, where the resource is applied
+  against whatever is there. Meridian knows the closure from the document it
+  compiled, so it adds it rather than leaving the gap to each tool.
+- **Accept a narrowed apply of a saved plan.** Rejected: a saved plan was taken
+  for the whole step, and a narrowed apply of it would carry out less than was
+  reviewed. `--endpoint` and `--resource` conflict with `apply --plan`.
 
 ## Status
 

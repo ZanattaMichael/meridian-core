@@ -49,6 +49,9 @@ pub enum StepStatus {
     Running,
     /// It did what was asked: compiled, planned or applied.
     Succeeded,
+    /// Its apply was narrowed to part of the document: part of the step ran,
+    /// and the step does not count as applied.
+    Partial,
     Failed,
     /// A resumed run found it already applied from the same artifact.
     Skipped,
@@ -65,6 +68,7 @@ impl StepStatus {
         match self {
             StepStatus::Running => "running",
             StepStatus::Succeeded => "succeeded",
+            StepStatus::Partial => "partial",
             StepStatus::Failed => "failed",
             StepStatus::Skipped => "skipped",
             StepStatus::Deferred => "deferred",
@@ -76,6 +80,7 @@ impl StepStatus {
     fn parse(text: &str) -> StepStatus {
         match text {
             "succeeded" => StepStatus::Succeeded,
+            "partial" => StepStatus::Partial,
             "failed" => StepStatus::Failed,
             "skipped" => StepStatus::Skipped,
             "deferred" => StepStatus::Deferred,

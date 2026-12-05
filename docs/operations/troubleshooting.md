@@ -70,16 +70,19 @@ lock is taken. Secrets are masked and never compared. See
 ## Narrow to one resource on one machine
 
 `plan` and `apply` take `--endpoint HOST` and `--resource ID` to run a step's tool
-against only part of it, and `--exact` to run exactly the named resources:
+against only part of it, and `--exact` to leave out the resources it depends on:
 
 ```
-meridian plan site.yaml --step web --resource nginx_conf
-meridian apply site.yaml --step web --endpoint 203.0.113.10 --resource nginx_conf
+meridian plan site.yaml --resource nginx_conf
+meridian apply site.yaml --endpoint 203.0.113.10 --resource nginx_conf
 ```
 
 The step's target maps the names onto its tool's own narrowing (Ansible's `--limit` and
 tags, Terraform's `-target`); a target that cannot narrow is refused with
 `unsupported-narrow-endpoint` / `unsupported-narrow-resource`, never run whole. A
-narrowed apply is part of the step — it is not recorded as applied, so a full apply still
-has work. See [`--endpoint`, `--resource`](../reference/cli.md) and
+`--resource` brings the resources it `dependsOn`, so a tool that narrows to one resource
+by name still finds what that resource needs. A name no document in the run has is
+refused with `unknown-narrow-name` before anything runs. A narrowed apply is recorded as
+partial — the step keeps what it was applied from, and a full apply still has work. See
+[`--endpoint`, `--resource`](../reference/cli.md) and
 [decision 0066](../decisions/0066-a-plan-or-an-apply-can-be-narrowed-to-endpoints-and-resources.md).

@@ -204,6 +204,7 @@ pub(crate) fn stage(stage: &StageReport, mode: Mode, out: Option<&Path>) -> Json
     let status = match &stage.outcome {
         Outcome::Compiled => "compiled",
         Outcome::Planned(_) => "planned",
+        Outcome::Applied { partial: true, .. } => "partial",
         Outcome::Applied { .. } => "applied",
         Outcome::Deferred { .. } => "deferred",
         Outcome::Skipped { .. } => "skipped",
@@ -285,12 +286,22 @@ pub(crate) fn stage(stage: &StageReport, mode: Mode, out: Option<&Path>) -> Json
         Outcome::Applied {
             changes: made,
             outputs,
+            partial,
         } => {
             object.insert("changes".to_owned(), changes(made));
+            // A narrowed run's outputs are what part of the step produced,
+            // not what the step promises: they are neither reported nor kept.
             object.insert(
                 "outputs".to_owned(),
-                Json::Array(outputs.iter().map(output).collect()),
+                Json::Array(if *partial {
+                    Vec::new()
+                } else {
+                    outputs.iter().map(output).collect()
+                }),
             );
+            if *partial {
+                object.insert("partial".to_owned(), Json::from(true));
+            }
         }
         Outcome::Deferred {
             waiting_on,
@@ -400,6 +411,7 @@ fn refusal(refusal: &Refusal) -> Json {
         Refusal::State(_) => "state",
         Refusal::Resume(_) => "resume",
         Refusal::Rollback(_) => "rollback",
+        Refusal::Narrow(_) => "narrow",
         Refusal::Plan(_) => "plan",
     };
     json!({
