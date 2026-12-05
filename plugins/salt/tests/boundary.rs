@@ -62,6 +62,7 @@ fn the_plugin_describes_itself() {
             "exec",
             "file",
             "group",
+            "mount",
             "package",
             "packageRepository",
             "service",

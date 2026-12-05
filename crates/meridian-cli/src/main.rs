@@ -46,11 +46,12 @@ use std::time::Duration;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use meridian_ir::Bundle;
 use meridian_orchestrator::{
-    describe_duration, file_hash, lock, record, run_selected, selected, Analysis, Analyzer, Asked,
+    adopting, describe_duration, file_hash, lock, record, replacing_resources,
+    replacing_resources_of, run_selected, selected, stages_replacing, Analysis, Analyzer, Asked,
     Backend, Baseline, Decisions, Drift, Event, ExecBackend, FailOn, Keeper, LocalBackend,
-    LockInfo, Mode, Observer, OnFailure, Options, Outcome, PlanFile, Policy, Reason, Refusal,
-    Resume, RollbackOutcome, RollbackReport, RunRecord, RunReport, RunState, Selector, StageId,
-    StageReport, Stop, MASK,
+    LockInfo, Mode, Observer, OnFailure, Options, Outcome, PlanFile, Policy, Quiet, Reason,
+    Refusal, Resume, RollbackOutcome, RollbackReport, RunRecord, RunReport, RunState, Selector,
+    StageId, StageReport, Stop, MASK,
 };
 use meridian_plugin_host::{
     signature::signature_path, Policy as SignaturePolicy, PublicKey, Registry, SecretKey,
@@ -151,7 +152,7 @@ fn run() -> ExitCode {
     settle_output(cli.output, &cli.command.name());
     settle_pipeline(cli.annotations);
     let outcome = settle(cli.trust).and_then(|()| match cli.command {
-        Command::Validate { files, state_dir } => load(&files, &state_dir).map(|bundle| {
+        Command::Validate { files, state_dir } => load(&files, &state_dir, false).map(|bundle| {
             if json_output() {
                 emit(
                     true,
@@ -223,6 +224,7 @@ fn run() -> ExitCode {
             endpoint,
             resource,
             exact,
+            yes,
         } => {
             let narrow = narrowing(endpoint, resource, exact);
             orchestrate(
@@ -234,6 +236,7 @@ fn run() -> ExitCode {
                     from_plan: plan.as_deref(),
                     accept_unknown,
                     narrow: narrow.as_ref(),
+                    confirmed: yes,
                     ..How::default()
                 },
             )

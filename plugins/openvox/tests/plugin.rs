@@ -105,6 +105,7 @@ fn the_binary_is_discovered_by_name_and_says_what_it_is() {
             "exec",
             "file",
             "group",
+            "mount",
             "package",
             "packageRepository",
             "service",

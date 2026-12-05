@@ -20,7 +20,7 @@ pub(crate) struct InspectQuery<'a> {
 }
 
 pub(crate) fn inspect(state: &State, query: &InspectQuery<'_>) -> Result<(), Failure> {
-    let bundle = load(query.files, &state.state_dir)?;
+    let bundle = load(query.files, &state.state_dir, false)?;
     let mut data = read_data(query.data, &state.state_dir)?;
     apply_sets(&mut data, query.set)?;
     let step = inspect::step_of(&bundle, query.resource, query.step).map_err(Failure::Message)?;

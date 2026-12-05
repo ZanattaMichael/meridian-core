@@ -32,6 +32,7 @@
 
 mod emit;
 pub mod inspect;
+mod inverse;
 mod runner;
 mod schemas;
 mod sort;

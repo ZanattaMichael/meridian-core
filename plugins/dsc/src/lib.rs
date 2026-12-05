@@ -42,6 +42,7 @@
 
 mod emit;
 mod import;
+mod inverse;
 mod powershell;
 mod runner;
 mod schemas;

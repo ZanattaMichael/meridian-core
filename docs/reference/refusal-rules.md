@@ -67,6 +67,7 @@ it. A plugin uses one of these wherever it fits.
 | `unsupported-inspect` | the target cannot read this resource alone, so `meridian inspect` cannot show it | run `meridian drift` on the step's document, which says whether the step still matches |
 | `unsupported-narrow-endpoint` | the target's runner cannot narrow its tool to the named endpoints, so the tool would run against every one | run the whole step, or use a target that maps `--endpoint` onto its tool |
 | `unsupported-narrow-resource` | the target's runner cannot narrow its tool to the named resources, so the tool would run against every one | run the whole step, or use a target that maps `--resource` onto its tool |
+| `unsupported-destroy` | the target cannot compile a destroy for this resource, so `meridian destroy` leaves it in place | remove it with the tool itself, or give the resource a `destroy:` command |
 
 ## Rules of one target
 
