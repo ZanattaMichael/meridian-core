@@ -15,6 +15,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use meridian_sdk::failure::{Cause, Failure};
 use meridian_sdk::tool::{write_artifact, Tool};
@@ -43,6 +44,30 @@ pub const SSH_VARIABLE: &str = "MERIDIAN_CLOUD_INIT_SSH";
 /// Extra arguments for `ssh`, split like a shell command line: which user,
 /// which key. For example `-l ubuntu -i ~/.ssh/deploy`.
 pub const SSH_ARGS_VARIABLE: &str = "MERIDIAN_CLOUD_INIT_SSH_ARGS";
+/// Set to `auto`, `on` or `off` to say whether a delivery runs as
+/// `sudo -n sh`. `auto` uses sudo when the ssh user is not root, which is
+/// where the usual image lands: a delivery writes under `/etc` and gives the
+/// file an owner.
+pub const SUDO_VARIABLE: &str = "MERIDIAN_CLOUD_INIT_SUDO";
+
+/// How long the compiled user-data waits for a delivered file, plus the
+/// margin Meridian allows on top before it stops waiting for the boot. A boot
+/// that is still waiting for a secret is not finished, and a wait with no end
+/// would hang the stage.
+pub const SECRET_WAIT_MARGIN: Duration = Duration::from_secs(60);
+
+/// Whether a delivery is run through `sudo -n`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sudo {
+    /// Use sudo when the ssh user is not root.
+    #[default]
+    Auto,
+    /// Always run the delivery through `sudo -n sh`.
+    On,
+    /// Never use sudo: the ssh user is root, or is allowed to write the file
+    /// itself.
+    Off,
+}
 
 /// What an operator can configure about this runner, in the order the
 /// settings are documented.
@@ -78,6 +103,12 @@ pub fn settings() -> Vec<Setting> {
             "",
             "Extra arguments for `ssh`, split like a shell command line: which user, which key. For example `-l ubuntu -i ~/.ssh/deploy`.",
         ),
+        Setting::new(
+            "sudo",
+            SUDO_VARIABLE,
+            "auto",
+            "`auto`, `on` or `off`: whether a delivery runs through `sudo -n sh`. `auto` uses it when the ssh user is not root.",
+        ),
     ]
 }
 
@@ -106,6 +137,12 @@ pub struct CloudInitRunner {
     pub validate: bool,
     /// Whether, and how, an apply waits for the first boot.
     pub wait: Option<Wait>,
+    /// How long an apply waits for the boot to finish when the artifact
+    /// delivers secrets: the user-data's own wait plus
+    /// [`SECRET_WAIT_MARGIN`], after which the stage fails as timed out.
+    pub secret_wait: Duration,
+    /// Whether a delivery runs through `sudo -n sh`.
+    pub sudo: Sudo,
     /// A setting the environment gave that means nothing. It is reported
     /// when the runner is used, not swallowed when it is built.
     pub misconfigured: Option<String>,
@@ -140,10 +177,23 @@ impl CloudInitRunner {
                 None
             }
         };
+        let sudo = match settings::text(setting("sudo")).as_str() {
+            "auto" => Sudo::Auto,
+            "on" => Sudo::On,
+            "off" => Sudo::Off,
+            other => {
+                misconfigured = Some(format!(
+                    "{SUDO_VARIABLE} is {other:?}; it can be \"auto\", \"on\" or \"off\""
+                ));
+                Sudo::Auto
+            }
+        };
         CloudInitRunner {
             program: settings::text(setting("program")),
             validate,
             wait,
+            secret_wait: Duration::from_secs(crate::SECRET_WAIT_SECONDS) + SECRET_WAIT_MARGIN,
+            sudo,
             misconfigured,
         }
     }
@@ -215,8 +265,17 @@ impl CloudInitRunner {
         })
     }
 
-    /// Blocks until cloud-init on the host says the first boot is over.
-    fn wait_for_boot(&self, wait: &Wait, host: &str, log: &dyn Log) -> Result<(), RunError> {
+    /// Blocks until cloud-init on the host says the first boot is over. With a
+    /// `bound`, the wait itself is stopped at that deadline and the stage
+    /// fails as timed out: a boot stuck waiting for a secret never reports
+    /// that it is done.
+    fn wait_for_boot(
+        &self,
+        wait: &Wait,
+        host: &str,
+        log: &dyn Log,
+        bound: Option<Duration>,
+    ) -> Result<(), RunError> {
         if host.is_empty() {
             return Err(RunError::new(format!(
                 "{WAIT_VARIABLE}=ssh needs a host to wait for, and this document resolved none"
@@ -227,14 +286,17 @@ impl CloudInitRunner {
         // option.
         meridian_sdk::check_host(host)
             .map_err(|why| RunError::new(format!("ssh cannot be given this host: {why}")))?;
-        let finished = Tool::new(&wait.program)
+        let mut command = Tool::new(&wait.program)
             // Waiting must never stop to ask for a password nobody is there
             // to type.
             .args(["-o", "BatchMode=yes"])
             .args(wait.args.iter().cloned())
             .arg(host)
-            .args(["cloud-init", "status", "--wait", "--long"])
-            .run(log)?;
+            .args(["cloud-init", "status", "--wait", "--long"]);
+        if let Some(limit) = bound {
+            command = command.timeout(limit);
+        }
+        let finished = command.run(log)?;
         match finished.code {
             Some(0) => Ok(()),
             // Since cloud-init 23.4: the boot finished, and something along
@@ -286,7 +348,23 @@ impl CloudInitRunner {
         if files.is_empty() {
             return Ok(Vec::new());
         }
+        // What the last apply delivered, as the manifest it read then. The
+        // same manifest describes the same files with the same owners and
+        // modes, so a second run would write the same bytes and is not
+        // reported as a change; without this a plan would always find one. The
+        // files are still written, because the host may have been made again
+        // from the same seed.
+        let manifest = artifact
+            .files
+            .get(SECRET_MANIFEST_PATH)
+            .map(String::as_str)
+            .unwrap_or_default();
+        let changed =
+            fs::read_to_string(delivery_record(context)).ok().as_deref() != Some(manifest);
         if !done {
+            if !changed {
+                return Ok(Vec::new());
+            }
             return Ok(files
                 .into_iter()
                 .map(|f| Change {
@@ -312,6 +390,14 @@ impl CloudInitRunner {
         }
         meridian_sdk::check_host(&context.host)
             .map_err(|why| RunError::new(format!("ssh cannot be given this host: {why}")))?;
+        // The image usually disables root login, and a delivery writes under
+        // `/etc` and gives the file an owner: the ssh user has to be root, or
+        // be able to become it without a password prompt.
+        let as_sudo = match self.sudo {
+            Sudo::On => true,
+            Sudo::Off => false,
+            Sudo::Auto => !is_root(wait, &context.host, log)?,
+        };
         let mut changes = Vec::new();
         for file in files {
             if context.secrets.get(&file.secret).is_none() {
@@ -321,12 +407,15 @@ impl CloudInitRunner {
                 )));
             }
             // The value is written by `printf` as a single-quoted word, so the
-            // shell never reads it as anything but text, and the file is made
-            // owner-only before it is filled.
+            // shell never reads it as anything but text. It goes into a fresh
+            // file beside the target, with its mode and owner already set, and
+            // is renamed into place: a waiter never sees an empty or partial
+            // file, and `mv` replaces a symlink instead of writing through it.
             let token = format!("${{meridian_secret_{}}}", file.secret);
             let script = format!(
-                "umask 077 && mkdir -p \"$(dirname {p})\" && printf '%s' '{t}' > {p} && \
-                 chmod {m} {p} && chown {o}:{g} {p}",
+                "umask 077 && d=$(dirname {p}) && mkdir -p \"$d\" && \
+                 t=$(mktemp \"$d/.meridian.XXXXXX\") && printf '%s' '{t}' > \"$t\" && \
+                 chmod {m} \"$t\" && chown {o}:{g} \"$t\" && mv -f \"$t\" {p}",
                 p = quote(&file.path),
                 t = token,
                 m = quote(&file.mode),
@@ -346,15 +435,18 @@ impl CloudInitRunner {
                         file.path
                     ))
                 })?;
-            let finished = Tool::new(&wait.program)
+            let mut command = Tool::new(&wait.program)
                 // A delivery must never stop to ask for a password nobody is
                 // there to type.
                 .args(["-o", "BatchMode=yes"])
                 .args(wait.args.iter().cloned())
-                .arg(&context.host)
-                .arg("sh")
-                .stdin_secret(filled)
-                .run(log)?;
+                .arg(&context.host);
+            command = if as_sudo {
+                command.args(["sudo", "-n", "sh"])
+            } else {
+                command.arg("sh")
+            };
+            let finished = command.stdin_secret(filled).run(log)?;
             if !finished.success() {
                 let said = finished.stderr.trim().to_owned();
                 let mut error = finished.into_error(format!(
@@ -371,17 +463,51 @@ impl CloudInitRunner {
                 );
                 return Err(error);
             }
-            changes.push(Change {
-                resource: file.path.clone(),
-                action: ChangeAction::Update,
-                summary: format!(
-                    "delivered the secret {:?} to {} over ssh",
-                    file.secret, file.path
-                ),
-            });
+            if changed {
+                changes.push(Change {
+                    resource: file.path.clone(),
+                    action: ChangeAction::Update,
+                    summary: format!(
+                        "delivered the secret {:?} to {} over ssh",
+                        file.secret, file.path
+                    ),
+                });
+            }
+        }
+        if changed {
+            let record = delivery_record(context);
+            if let Some(parent) = record.parent() {
+                fs::create_dir_all(parent).map_err(|e| {
+                    RunError::new(format!("{} could not be written: {e}", record.display()))
+                })?;
+            }
+            fs::write(&record, manifest).map_err(|e| {
+                RunError::new(format!("{} could not be written: {e}", record.display()))
+            })?;
         }
         Ok(changes)
     }
+}
+
+/// Whether the ssh user is root: the delivery needs an owner to set, and the
+/// usual image logs in as a sudo account.
+fn is_root(wait: &Wait, host: &str, log: &dyn Log) -> Result<bool, RunError> {
+    let finished = Tool::new(&wait.program)
+        .args(["-o", "BatchMode=yes"])
+        .args(wait.args.iter().cloned())
+        .arg(host)
+        .args(["id", "-u"])
+        .capture_stdout()
+        .run(log)?;
+    Ok(finished.success() && finished.stdout.trim() == "0")
+}
+
+/// The file in a work directory that holds the manifest the last apply
+/// delivered. It names files, owners and modes, never a value.
+const DELIVERED: &str = "delivered";
+
+fn delivery_record(context: &RunContext) -> PathBuf {
+    context.work_dir.join(DELIVERED)
 }
 
 /// The modules `cloud-init status --long` lists under `errors:`, one
@@ -560,11 +686,16 @@ impl Runner for CloudInitRunner {
             write_artifact(&seed, artifact)?;
             changes.push(seed_change(action, &seed, true));
         }
-        // The secrets are written before the boot finishes, because
-        // cloud-init's last stage waits for them.
+        // The secrets are written before the boot finishes, because the
+        // compiled user-data waits for them.
+        let delivers = !delivered_files(artifact)?.is_empty();
         changes.extend(self.deliver(context, artifact, log, true)?);
         if let Some(wait) = &self.wait {
-            self.wait_for_boot(wait, &context.host, log)
+            // A boot that is still waiting for a secret does not report that
+            // it is done, so the wait gets the user-data's own bound plus a
+            // margin and fails the stage as timed out rather than hanging it.
+            let bound = delivers.then_some(self.secret_wait);
+            self.wait_for_boot(wait, &context.host, log, bound)
                 .map_err(|mut error| {
                     error.changes = changes.clone();
                     error

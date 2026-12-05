@@ -28,15 +28,16 @@ fn a_secret_file_is_never_compiled_into_user_data() {
     secret_in_param(&mut graph, "tls_key", "content", "tls_key_secret");
     let emitted = emit(&graph);
     let user_data = &emitted.artifact.files["user-data"];
-    // The wait unit and the drop-in that orders the last stage after it are
-    // written; the value is not, and the file is not written by cloud-init.
+    // The wait is the first `runcmd` entry, which runs in order inside
+    // cloud-init's last stage; no unit is written, because one written by
+    // `write_files` arrives after the boot transaction that would load it.
     assert!(
-        user_data.contains("/etc/systemd/system/meridian-secrets.service"),
+        user_data.contains("timeout 300 sh -c 'for f in \"$@\"; do until [ -s \"$f\" ]"),
         "{user_data}"
     );
     assert!(
-        user_data.contains("cloud-final.service.d/meridian-secrets.conf"),
-        "{user_data}"
+        !user_data.contains("meridian-secrets.service"),
+        "no unit is written: {user_data}"
     );
     assert!(
         user_data.contains("/etc/ssl/private/web.key"),
@@ -77,4 +78,29 @@ fn a_secret_anywhere_but_a_files_content_is_refused() {
         .emit(&graph, &Data::new())
         .expect_err("a secret outside a file's content is refused");
     assert_eq!(err.rule, "secret-not-deliverable");
+}
+
+#[test]
+fn a_secret_file_with_a_world_readable_mode_is_refused() {
+    let mut graph = document(
+        "    - id: tls_key\n      type: file\n      params:\n        path: /etc/ssl/private/web.key\n        mode: \"0644\"\n",
+    );
+    secret_in_param(&mut graph, "tls_key", "content", "tls_key_secret");
+    let err = CloudInit
+        .emit(&graph, &Data::new())
+        .expect_err("a mode anyone can read is refused for a secret");
+    assert_eq!(err.rule, "secret-not-deliverable");
+    assert!(
+        err.msg.contains("\"0644\""),
+        "the message names the mode: {}",
+        err.msg
+    );
+
+    // A group bit is the service group's business, so 0640 compiles.
+    let mut group_readable = document(
+        "    - id: tls_key\n      type: file\n      params:\n        path: /etc/ssl/private/web.key\n        mode: \"0640\"\n",
+    );
+    secret_in_param(&mut group_readable, "tls_key", "content", "tls_key_secret");
+    let manifest = emit(&group_readable).artifact.files["meridian-secrets.json"].clone();
+    assert!(manifest.contains("\"mode\":\"0640\""), "{manifest}");
 }

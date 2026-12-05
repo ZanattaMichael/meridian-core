@@ -623,6 +623,12 @@ fn file(r: &Resource, graph: &ResourceGraph) -> Result<Item, CompileError> {
                         format!("the secret in the content of {path:?} cannot be appended to"),
                     ));
                 }
+                // The issue asks for a root-only file. A group bit is a
+                // service group's business; a bit for anyone else is not, and
+                // would make the secret readable by every user on the host.
+                if let Some(why) = too_open_for_a_secret(mode) {
+                    return Err(refuse(r, &own::SECRET_NOT_DELIVERABLE, why));
+                }
                 return Ok(Item::File(WriteFile {
                     path: path.to_owned(),
                     content: String::new(),
@@ -665,6 +671,23 @@ fn file(r: &Resource, graph: &ResourceGraph) -> Result<Item, CompileError> {
             }))
         }
     }
+}
+
+/// The reason a stated mode is too open for a delivered secret, or `None` when
+/// only its owner, or its owner and the group, can read it.
+fn too_open_for_a_secret(mode: &str) -> Option<String> {
+    if mode.is_empty() {
+        return None;
+    }
+    // `validate` has already refused anything that is not three or four octal
+    // digits, so this parses.
+    let bits = u32::from_str_radix(mode, 8).unwrap_or_default();
+    ((bits & 0o007) != 0).then(|| {
+        format!(
+            "mode {mode:?} on a delivered secret lets every user on the host read it; \
+             use \"0600\", or \"0640\" for the service's group"
+        )
+    })
 }
 
 fn user(r: &Resource) -> Result<Item, CompileError> {

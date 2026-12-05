@@ -906,13 +906,17 @@ fn a_secret_in_a_setting_is_delivered_and_never_compiled() {
         .into_iter()
         .map(|(_, text)| text)
         .collect();
-    // The file whose whole content is a secret is not compiled: user-data
-    // names it and waits for it, and Meridian delivers it over SSH. The file
+    // The file whose whole content is a secret is not compiled: the first
+    // `runcmd` entry waits for it, and Meridian delivers it over SSH. The file
     // with no secret in it is compiled as usual.
     assert!(written.contains("/etc/app/env"), "{written}");
     assert!(
-        written.contains("/etc/systemd/system/meridian-secrets.service"),
-        "{written}"
+        written.contains("timeout 300 sh -c"),
+        "the first boot waits for the delivered file: {written}"
+    );
+    assert!(
+        !written.contains("meridian-secrets.service"),
+        "no unit is written, because the boot would not load it: {written}"
     );
     assert!(written.contains("listen = 0.0.0.0:8080"), "{written}");
     assert!(!written.contains("DATABASE_URL="), "{written}");

@@ -560,11 +560,11 @@ cloud-init has no private channel of its own: user-data is fixed at boot and a m
 
 A secret may be the whole `content` of a `file` resource, and nothing else. Such a file is not written by cloud-init. Instead:
 
-- the compiled user-data writes `/etc/systemd/system/meridian-secrets.service`, a oneshot unit that waits until the file exists (`TimeoutStartSec=300`, then the boot fails), and `/etc/systemd/system/cloud-final.service.d/meridian-secrets.conf`, which orders cloud-init's last stage — where `runcmd` runs — after that unit;
+- the compiled user-data waits for it in the first `runcmd` entry — `timeout 300 sh -c 'for f in "$@"; do until [ -s "$f" ]; do sleep 1; done; done' _ <path>` — which fails the boot if the file never arrives, and runs before everything else the boot does;
 - the artifact gains `meridian-secrets.json`, which names each delivered file with its path, owner, group and mode, read by Meridian's runner, never by the machine;
-- an `apply` writes each file over ssh (the connection `MERIDIAN_CLOUD_INIT_WAIT=ssh` uses), owner-only (`0600` unless the document says otherwise), before it waits for the boot. The value is on ssh's standard input and never on its command line or in the environment.
+- an `apply` writes each file over ssh (the connection `MERIDIAN_CLOUD_INIT_WAIT=ssh` uses) before it waits for the boot, root-only (`0600` unless the document says otherwise, and a `mode` any user could read is refused): the value goes into a fresh file beside the target, which is `chmod`ed and `chown`ed, then renamed into place. It is on ssh's standard input and never on its command line or in the environment. A non-root ssh account goes through `sudo -n`.
 
-A secret anywhere else — in a native module value, in an `exec` command, in a `file`'s `owner` — is refused (`secret-not-deliverable`), because cloud-init would compile the value into user-data. A `plan` names each file it would deliver and writes nothing. A document with a secret and no resolved host is refused at compile time, and an apply with no `wait: ssh` says the secret cannot be delivered. The example is [`examples/language/secret-in-a-setting.yaml`](../../examples/language/secret-in-a-setting.yaml). See [decision 0065](../decisions/0065-cloud-init-delivers-a-secret-file-over-ssh-and-the-user-data-waits.md).
+A secret anywhere else — in a native module value, in an `exec` command, in a `file`'s `owner` — is refused (`secret-not-deliverable`), because cloud-init would compile the value into user-data; so is a `mode` that lets any user on the host read it. A `plan` names the delivery once and writes nothing. A document with a secret and no resolved host is refused at compile time, and an apply with no `wait: ssh` says the secret cannot be delivered. The example is [`examples/language/secret-in-a-setting.yaml`](../../examples/language/secret-in-a-setting.yaml). See [decision 0065](../decisions/0065-cloud-init-delivers-a-secret-file-over-ssh-and-the-user-data-waits.md).
 
 ## What is refused
 
@@ -596,6 +596,7 @@ Each names the resource, rule and line.
 | notifying an id that is not in the document | `unknown-notify-target` | |
 | a document with no host | `missing-host` | The host names the machine in `meta-data`. |
 | a secret outside a `file`'s `content`: in a module value, an `exec` command, or a `file`'s `owner` | `secret-not-deliverable` | cloud-init would compile the value into user-data, which the instance metadata service exposes. Only a `file`'s `content` can hold one, and Meridian delivers that file over SSH. |
+| a secret `file` whose `mode` grants any user a permission, such as `"0644"` | `secret-not-deliverable` | Every account on the host could read it. Use `"0600"`, or `"0640"` for the service's group. |
 
 `ordering-violated` is an internal guard; report it if you see it.
 
@@ -729,6 +730,7 @@ Read from the environment.
 | `MERIDIAN_CLOUD_INIT_WAIT` | `off` | `ssh` makes `apply` wait for the first boot. |
 | `MERIDIAN_CLOUD_INIT_SSH` | `ssh` | The SSH program used to wait. |
 | `MERIDIAN_CLOUD_INIT_SSH_ARGS` | none | Extra SSH arguments, split like a shell command line (quotes hold a word together), such as `-l ubuntu -i ~/.ssh/deploy`. |
+| `MERIDIAN_CLOUD_INIT_SUDO` | `auto` | `auto`, `on` or `off`: whether a secret is delivered through `sudo -n sh`. `auto` uses it when the SSH account is not root. |
 
 Settings can also go in `meridian.yaml` under `spec.settings.cloud-init`; the environment
 wins. See the [plugin settings reference](../reference/plugin-settings.md#cloud-init). SSH

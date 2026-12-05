@@ -7,8 +7,8 @@ use meridian_sdk::Value;
 use meridian_yaml::Yaml;
 
 use crate::{
-    CloudConfig, Group, Module, Package, Repository, User, WriteFile, SECRET_DROPIN_PATH,
-    SECRET_MANIFEST_PATH, SECRET_UNIT_PATH, SECRET_WAIT_SECONDS,
+    CloudConfig, Group, Module, Package, Repository, User, WriteFile, SECRET_MANIFEST_PATH,
+    SECRET_WAIT_SECONDS,
 };
 
 /// The artifact's file names, shared with the runner. They are the names
@@ -28,18 +28,8 @@ pub(crate) fn serialise(config: &CloudConfig) -> BTreeMap<String, String> {
     let mut document = Vec::new();
     // The keys follow the order of a first boot, as far as one list of files
     // allows: the deferred ones are written after the packages.
-    if !config.files.is_empty() || !config.delivered.is_empty() {
-        let mut files: Vec<Yaml> = config.files.iter().map(|f| file_node(&f.item)).collect();
-        if !config.delivered.is_empty() {
-            // The user-data writes the wait unit and the drop-in that orders
-            // cloud-init's last stage after it. Neither holds a value; the
-            // wait unit names the files Meridian delivers.
-            files.push(plain_file(
-                SECRET_UNIT_PATH,
-                &secret_unit(&config.delivered),
-            ));
-            files.push(plain_file(SECRET_DROPIN_PATH, SECRET_DROPIN));
-        }
+    if !config.files.is_empty() {
+        let files: Vec<Yaml> = config.files.iter().map(|f| file_node(&f.item)).collect();
         document.push(("write_files".to_owned(), Yaml::Seq(files)));
     }
     if !config.groups.is_empty() {
@@ -102,13 +92,20 @@ pub(crate) fn serialise(config: &CloudConfig) -> BTreeMap<String, String> {
             .collect();
         document.push(("packages".to_owned(), Yaml::Seq(packages)));
     }
-    if !config.commands.is_empty() {
+    if !config.commands.is_empty() || !config.delivered.is_empty() {
         // cloud-init writes every entry into one script and runs it with sh,
         // which carries on after a failure and reports only the last
         // command's status. This line makes the first failure stop the
         // script, so a resource never runs after one it depends on failed and
         // the boot is reported as failed.
         let mut commands = vec![Yaml::str("set -e")];
+        // The wait for the delivered files is the first entry: `runcmd` runs
+        // in order, inside cloud-init's last stage, so everything after it
+        // waits. A unit written here would not: the boot transaction that
+        // would have to load it is already queued.
+        if !config.delivered.is_empty() {
+            commands.push(Yaml::str(secret_wait(&config.delivered)));
+        }
         commands.extend(config.commands.iter().map(Yaml::str));
         document.push(("runcmd".to_owned(), Yaml::Seq(commands)));
     }
@@ -154,35 +151,20 @@ pub(crate) fn serialise(config: &CloudConfig) -> BTreeMap<String, String> {
     out
 }
 
-/// A file cloud-init writes with a plain content and mode, no owner.
-fn plain_file(path: &str, content: &str) -> Yaml {
-    Yaml::Map(vec![
-        ("path".to_owned(), Yaml::str(path)),
-        ("content".to_owned(), Yaml::str(content)),
-        ("permissions".to_owned(), Yaml::str("0644")),
-    ])
-}
-
-/// The drop-in that makes cloud-init's last stage wait for the secrets.
-const SECRET_DROPIN: &str =
-    "[Unit]\nRequires=meridian-secrets.service\nAfter=meridian-secrets.service\n";
-
-/// The oneshot unit that blocks the boot until every delivered file exists,
-/// and fails the first boot if one never arrives within the timeout.
-fn secret_unit(delivered: &[crate::Placed<WriteFile>]) -> String {
+/// The first `runcmd` entry: it blocks cloud-init's last stage until each
+/// delivered file holds something, and fails the boot once
+/// [`SECRET_WAIT_SECONDS`] has passed. `runcmd` runs in order inside that
+/// stage, so everything after it waits; no unit or drop-in is written, because
+/// one written here arrives after the boot transaction that would load it.
+fn secret_wait(delivered: &[crate::Placed<WriteFile>]) -> String {
     let list = delivered
         .iter()
-        .map(|f| format!("\"{}\"", f.item.path))
+        .map(|f| crate::shell::quote(&f.item.path))
         .collect::<Vec<_>>()
         .join(" ");
     format!(
-        "[Unit]\n\
-         Description=Wait for the secrets Meridian delivers over SSH\n\n\
-         [Service]\n\
-         Type=oneshot\n\
-         RemainAfterExit=yes\n\
-         TimeoutStartSec={SECRET_WAIT_SECONDS}\n\
-         ExecStart=/bin/sh -c 'for f in {list}; do while [ ! -e \"$f\" ]; do sleep 1; done; done'\n"
+        "timeout {SECRET_WAIT_SECONDS} sh -c 'for f in \"$@\"; do until [ -s \"$f\" ]; do \
+         sleep 1; done; done' _ {list}"
     )
 }
 

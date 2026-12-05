@@ -244,7 +244,7 @@ spec:
 | `helm` | the same token in `chart/values.yaml`, read by a template with `${values.<path>}`; a secret in an object or a setting is refused, and so is one in the values of a document with a Kustomize overlay, whose rendered manifests are written to a file | `--values -` on `helm template` and `helm upgrade --install`, with the values on standard input and each token filled in the same way |
 | `docker` | `${meridian_secret_db_password}`, Compose's own interpolation of a variable, in a service; a `secret` element's `value` becomes `environment: meridian_secret_db_password`, so Compose mounts the content under `/run/secrets` | an environment file only the user can read, one quoted `meridian_secret_<name>="..."` line per secret, given to every `docker compose` call of the stage as `--env-file <path>` and removed when the stage ends |
 | `podman` | `Secret=meridian_secret_db_password,type=env,target=PASSWORD` in the container's unit, in place of the `Environment` variable that held it; a secret anywhere else in a unit is refused, since the unit file is written onto the host | an apply creates the secret in Podman on the host, `podman secret create <name> -`, reading the value from the apply script's own standard input before any unit is written, and replaces one that exists; a plan creates nothing |
-| `cloud-init` | nothing: user-data is readable through the instance metadata service, so a secret is never compiled into it. A file whose whole `content` is a secret is delivered to the host instead, and the user-data waits for it | an apply writes each such file to the host over ssh before the first boot finishes, owner-only (`printf '%s' '<value>' > <path>`, then `chmod` and `chown`), with the value on ssh's standard input, never on its command line. The compiled user-data writes `/etc/systemd/system/meridian-secrets.service`, which waits for each file and fails the boot if one never arrives, and orders cloud-init's last stage after it. A secret anywhere but a `file`'s `content` is refused (`secret-not-deliverable`). A plan names the delivery and writes nothing |
+| `cloud-init` | nothing: user-data is readable through the instance metadata service, so a secret is never compiled into it. A file whose whole `content` is a secret is delivered to the host instead, and the user-data waits for it | an apply writes each such file to the host over ssh before the first boot finishes, atomically and root-only: the value goes into a fresh file beside it (`printf '%s' '<value>' > <temp>`), which is `chmod`ed and `chown`ed, then renamed into place, so a waiter never sees a partial file and a symlink is replaced rather than written through. The value is on ssh's standard input, never on its command line. A non-root ssh account goes through `sudo -n`. The compiled user-data waits for the files in its first `runcmd` entry (`timeout 300`, then the boot fails), so nothing later in the boot runs before they exist. A secret anywhere but a `file`'s `content`, or one whose `mode` any user could read, is refused (`secret-not-deliverable`). A plan names the delivery once and writes nothing |
 | any other target (`dsc`) | the stage stops, and says which targets take a secret | |
 
 A value built from a secret and other text, such as
@@ -442,7 +442,7 @@ The second is compiled, which reads no secret. Its target, `cloud-init`, would
 expose a secret through the instance metadata service, so a file whose whole
 `content` is a secret is not compiled at all: Meridian delivers it to the host
 over SSH after the first boot, and the user-data waits for it. So the compiled
-files hold the wait unit and the name of the file, never the value:
+files hold the wait and the name of the file, never the value:
 
 ```
 meridian compile examples/language/secret-in-a-setting.yaml \
@@ -450,12 +450,9 @@ meridian compile examples/language/secret-in-a-setting.yaml \
 ```
 
 ```yaml
-  - path: /etc/systemd/system/meridian-secrets.service
-    content: |
-      [Unit]
-      Description=Wait for the secrets Meridian delivers over SSH
-      ...
-      ExecStart=/bin/sh -c 'for f in "/etc/app/env"; do while [ ! -e "$f" ]; do sleep 1; done; done'
+runcmd:
+  - set -e
+  - timeout 300 sh -c 'for f in "$@"; do until [ -s "$f" ]; do sleep 1; done; done' _ /etc/app/env
 ```
 
 `plan` names the file it would deliver and writes nothing; an `apply` writes it,

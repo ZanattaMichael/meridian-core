@@ -19,33 +19,40 @@
   is refused with `secret-not-deliverable`, because cloud-init would compile the
   value into user-data.
 - **What is compiled instead**: the `file` is not written by cloud-init. The
-  user-data writes `/etc/systemd/system/meridian-secrets.service`, a oneshot
-  unit that waits until each delivered file exists (`TimeoutStartSec=300`, then
-  the boot fails), and
-  `/etc/systemd/system/cloud-final.service.d/meridian-secrets.conf`, which
-  orders cloud-init's last stage (`cloud-final`, where `runcmd` runs) after the
-  unit. The rest of the document is unchanged.
+  first `runcmd` entry waits for the delivered files: `runcmd` runs in order
+  inside cloud-init's last stage, which is the only place a wait written here
+  can take effect, so
+  `timeout 300 sh -c 'for f in "$@"; do until [ -s "$f" ]; do sleep 1; done;
+  done' _ <path>...` blocks everything after it and fails the boot when a file
+  never arrives. The rest of the document is unchanged.
 - **Above the compile**: the artifact gains `meridian-secrets.json`, read by
   Meridian's own runner, not by cloud-init: one entry per delivered file, with
   its path, owner, group and mode, and the name of the secret whose value fills
   it. It never holds a value.
 - **Delivery**: an apply writes each file over ssh (the connection `wait: ssh`
-  already uses, decision 0028) before it waits for the boot: `printf '%s'
-  '<value>' > <path>`, then `chmod` and `chown`. The value is on ssh's standard
-  input, written as a single-quoted word, so it is never on the command line or
-  in the environment. The file is written owner-only (`0600` unless the document
-  says otherwise) before it is filled.
-- **A plan writes nothing**: it names each file it would deliver. No secret
+  already uses, decision 0028) before it waits for the boot. The value goes
+  into a fresh file beside the target, which is `chmod`ed and `chown`ed and
+  then renamed into place, so a waiter never sees a partial file and a symlink
+  at the path is replaced rather than written through. The value is on ssh's
+  standard input, written as a single-quoted word, so it is never on the
+  command line or in the environment. A non-root ssh account is used through
+  `sudo -n`, and one without sudo says so rather than failing on `chown`.
+- **A plan writes nothing**: it names the delivery once, and names it again
+  only when what is delivered has changed since the last apply. No secret
   reaches the plan, the logs, the state or the compiled files (decision 0044).
 - **A missing channel is said, not swallowed**: a document with a secret and no
   resolved host is refused at compile time; an apply with no `wait: ssh` says
   plainly that the secret cannot be delivered, rather than seeding a boot that
   waits for a file that will never arrive.
+- **A file any user can read is refused**: a secret's `mode` gets no `o` bit,
+  whether the document states one or not (`0600` when it does not), because the
+  issue asks for a root-only file.
 
 ## What was not decided here
 
 - **DSC**, the other target with no secret channel: decided separately, as part
   2 of issue 271. The owner's direction is PowerShell SecretManagement as the
   channel.
-- Whether the host-side wait timeout stays a fixed 300 s in the unit, or becomes
-  a plugin setting.
+- Whether the 300 s the compiled user-data waits becomes a plugin setting. It is
+  a constant in the user-data, and Meridian's own wait for the boot allows a
+  minute more before it fails the stage as timed out.

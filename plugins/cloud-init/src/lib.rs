@@ -43,8 +43,8 @@ use meridian_sdk::{
 
 pub use emit::{META_DATA_PATH, USER_DATA_PATH};
 pub use runner::{
-    CloudInitRunner, Wait, PROGRAM_VARIABLE, SSH_ARGS_VARIABLE, SSH_VARIABLE, VALIDATE_VARIABLE,
-    WAIT_VARIABLE,
+    CloudInitRunner, Sudo, Wait, PROGRAM_VARIABLE, SECRET_WAIT_MARGIN, SSH_ARGS_VARIABLE,
+    SSH_VARIABLE, SUDO_VARIABLE, VALIDATE_VARIABLE, WAIT_VARIABLE,
 };
 pub use schemas::CloudInitSchemas;
 pub use transform::{supported_resource_types, NATIVE_PATTERN};
@@ -61,18 +61,10 @@ pub const SMALLEST_CLOUD_LIMIT: usize = 16 * 1024;
 /// is written with. It never holds a value.
 pub const SECRET_MANIFEST_PATH: &str = "meridian-secrets.json";
 
-/// The systemd oneshot unit the compiled user-data writes. It waits until
-/// every delivered file exists, and fails the first boot if one never does.
-pub const SECRET_UNIT_PATH: &str = "/etc/systemd/system/meridian-secrets.service";
-
-/// The drop-in that orders cloud-init's last stage (`cloud-final.service`,
-/// which runs `runcmd`) after that unit, so nothing runs before the secrets
-/// it needs are in place.
-pub const SECRET_DROPIN_PATH: &str =
-    "/etc/systemd/system/cloud-final.service.d/meridian-secrets.conf";
-
-/// How long the unit waits for the delivered files, in seconds, before it
-/// gives up and fails the boot. Meridian delivers them within this window.
+/// How long the compiled user-data waits for the delivered files, in seconds,
+/// before it gives up and fails the boot. Meridian delivers them within this
+/// window, and waits for the boot no longer than this plus
+/// [`runner::SECRET_WAIT_MARGIN`].
 pub const SECRET_WAIT_SECONDS: u64 = 300;
 
 /// Something in the native tree, with the resource it came from, so a failure

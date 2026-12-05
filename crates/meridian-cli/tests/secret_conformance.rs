@@ -436,7 +436,7 @@ fn secret_in_a_param(target: &str, files: &[PathBuf]) -> Vec<String> {
                     compiled.files.keys().collect::<Vec<_>>()
                 ));
             }
-            for needed in ["/etc/conformance/secret", "meridian-secrets.service"] {
+            for needed in ["/etc/conformance/secret", "timeout 300 sh -c"] {
                 if !artifact.contains(needed) {
                     failures.push(format!(
                         "{target}: {what}: the artifact does not name {needed}:\n{artifact}"
