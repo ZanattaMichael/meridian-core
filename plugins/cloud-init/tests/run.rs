@@ -213,15 +213,17 @@ fn user_data_cloud_init_rejects_never_becomes_the_seed() {
         assert_eq!(err.msg, "cloud-init rejected the user-data");
         assert_eq!(err.exit_code, Some(1));
         assert_eq!(err.failures[0].cause.as_str(), "invalid-config");
+        // A failure's fields are not printed in an assertion message: a
+        // runner that handles secrets must keep them out of whatever a panic
+        // writes, and the host does not trust a plugin to mask (CodeQL's
+        // "cleartext logging of sensitive information").
         assert!(
             err.output.contains("is not of type array"),
-            "{}",
-            err.output
+            "the tool's own output is carried"
         );
         assert!(
             err.command.ends_with("schema --config-file user-data"),
-            "{}",
-            err.command
+            "the command that ran is named"
         );
         assert!(err.changes.is_empty());
     }
@@ -245,16 +247,14 @@ fn a_missing_cloud_init_says_how_to_go_on_and_the_check_can_be_turned_off() {
     assert!(
         err.msg
             .starts_with("could not run meridian-no-such-cloud-init: it is not installed"),
-        "{}",
-        err.msg
+        "the message says the program is missing"
     );
     assert!(
         err.msg.ends_with(
             "install it, name it with MERIDIAN_CLOUD_INIT, or set \
              MERIDIAN_CLOUD_INIT_VALIDATE=off to go without the check"
         ),
-        "{}",
-        err.msg
+        "the message says how to go on"
     );
 
     runner.validate = false;
@@ -352,14 +352,12 @@ fn a_failed_first_boot_fails_the_apply_and_keeps_what_was_done() {
     assert_eq!(err.exit_code, Some(1));
     assert!(
         err.output.contains("Runparts: 1 failures"),
-        "{}",
-        err.output
+        "the boot's own output is carried"
     );
     assert!(
         err.command
             .ends_with("web01.example.com cloud-init status --wait --long"),
-        "{}",
-        err.command
+        "the command that ran is named"
     );
     let f = &err.failures[0];
     assert_eq!(
@@ -619,14 +617,24 @@ fn a_failed_delivery_says_nothing_about_the_secret() {
     // CodeQL's "cleartext logging of sensitive information": the value is on
     // ssh's stdin, and nothing a failure carries may repeat it. The host does
     // not trust a plugin to mask, so the runner keeps it out of every field.
-    let whole = format!("{err}\n{}", err.command);
-    assert!(!whole.contains(VALUE), "{whole}");
+    // Each assertion names the field it failed on, and prints none of them.
+    assert!(!err.msg.contains(VALUE), "the message repeats the value");
+    assert!(!err.output.contains(VALUE), "the output repeats the value");
+    assert!(
+        !err.command.contains(VALUE),
+        "the command repeats the value"
+    );
     for failure in &err.failures {
-        let said = format!(
-            "{}\n{}\n{}\n{}",
-            failure.summary, failure.resource, failure.endpoint, failure.tool_code
+        assert!(
+            !failure.summary.contains(VALUE),
+            "a failure summary repeats the value"
         );
-        assert!(!said.contains(VALUE), "{said}");
+        assert!(
+            !failure.resource.contains(VALUE)
+                && !failure.endpoint.contains(VALUE)
+                && !failure.tool_code.contains(VALUE),
+            "a failure's place repeats the value"
+        );
     }
 }
 
