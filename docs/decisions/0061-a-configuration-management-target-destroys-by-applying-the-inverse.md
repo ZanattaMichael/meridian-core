@@ -44,6 +44,10 @@ it.
   with the rule `unsupported-destroy`. This follows the owner's rule for 270:
   a destroy tries to remove everything and flags what it cannot, rather than
   stopping.
+- **Used when no teardown is stored.** A teardown document stored beside the
+  source ([decision 0062](0062-a-configuration-management-document-stores-its-teardown-beside-it-and-destroy-runs-it.md))
+  runs in place of this inverse; with none stored, `destroy` and
+  `plan --destroy` run this one (owner, 2026-12-03).
 - **The artifact is unchanged.** The inverse is derived at destroy time from
   the same artifact, so what `compile` writes — and what the golden files
   record — is the same whether or not a document is ever destroyed.
@@ -59,7 +63,7 @@ it.
   keeps Meridian from holding resource state of its own.
 - **A user-adjustable teardown document stored in the configuration.** The
   owner's fuller mechanism: the inverse is computed when the document is first
-  parsed, stored with the configuration, and may be hand-adjusted, and a
-  user-written teardown document takes precedence. That shape is deferred to a
-  following issue; this record covers the target half, which the stored document
-  would call.
+  read, stored with the configuration, and may be hand-adjusted, and a
+  user-written teardown document takes precedence. That shape is
+  [decision 0062](0062-a-configuration-management-document-stores-its-teardown-beside-it-and-destroy-runs-it.md);
+  this record covers the target half, which runs when no document is stored.
