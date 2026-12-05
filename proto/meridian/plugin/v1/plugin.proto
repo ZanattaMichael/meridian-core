@@ -887,7 +887,9 @@ message FactsRequest {
 message FactsResponse {
   // facts_json is a JSON object of the fixed fact names (facts.os.family,
   // facts.kernel, facts.hostname, ...) and their values, as the plugin mapped
-  // them from its tool's own gatherer.
+  // them from its tool's own gatherer. The host keeps only the names it
+  // defines and drops any other key, so a plugin cannot shadow vars.* or
+  // secret.* by returning a key of its own.
   bytes facts_json = 1;
   RunError error = 2;
 }

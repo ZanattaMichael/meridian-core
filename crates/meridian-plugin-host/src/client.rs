@@ -27,6 +27,11 @@ use crate::{
 /// wedged; both are better reported than waited on.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long a plugin is given to gather facts for one endpoint. Gathering over
+/// SSH or WinRM can block on an unreachable endpoint, and a plan must not stall
+/// on any one of them.
+pub const FACTS_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// How long a plugin is given to exit once its stdin is closed.
 const EXIT_GRACE: Duration = Duration::from_secs(5);
 
@@ -838,15 +843,27 @@ impl Client {
         context: &RunContext,
         endpoint: &str,
     ) -> Result<meridian_sdk::Facts, RunFailure> {
+        self.facts_within(context, endpoint, FACTS_TIMEOUT)
+    }
+
+    /// [`Client::facts`] within a deadline the caller chooses, so a stage's own
+    /// timeout can bound the gather.
+    pub fn facts_within(
+        &self,
+        context: &RunContext,
+        endpoint: &str,
+        timeout: Duration,
+    ) -> Result<meridian_sdk::Facts, RunFailure> {
         let mut runner = self.runner("gather facts", self.info.gathers_facts)?;
         let request = pb::FactsRequest {
             context: Some(wire::context_to_wire(context)),
             endpoint: endpoint.to_owned(),
         };
-        let result = self
-            .runtime
-            .block_on(runner.facts(request))
-            .map(|r| Some(r.into_inner()));
+        let result = self.runtime.block_on(async {
+            bounded(timeout, runner.facts(request))
+                .await
+                .map(|r| Some(r.into_inner()))
+        });
         let result = self.finished("gathering facts", result)?;
         wire::facts_response_from_wire(result)
             .map_err(|e| self.unreadable("gathering facts", e))?
@@ -959,6 +976,21 @@ fn describe(e: &dyn std::error::Error) -> String {
 
 fn status(s: &tonic::Status) -> String {
     format!("{:?}: {}", s.code(), s.message())
+}
+
+/// Awaits one unary call, but not past `timeout`. Dropping the reply is the
+/// cancel a unary call needs: the host reports the deadline instead of waiting
+/// for a plugin that may never answer.
+async fn bounded<T>(
+    timeout: Duration,
+    call: impl std::future::Future<Output = Result<tonic::Response<T>, tonic::Status>>,
+) -> Result<tonic::Response<T>, tonic::Status> {
+    match tokio::time::timeout(timeout, call).await {
+        Ok(result) => result,
+        Err(_) => Err(tonic::Status::deadline_exceeded(format!(
+            "no answer within {timeout:?}"
+        ))),
+    }
 }
 
 /// The parsed form of the plugin's announcement line,

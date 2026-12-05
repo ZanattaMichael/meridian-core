@@ -606,4 +606,29 @@ pub trait Runner: Send + Sync {
 pub struct Facts {
     /// Named facts, keyed by the fixed names the language uses under `facts.*`.
     pub values: Data,
+    /// Keys the plugin sent that are not in [`Facts::NAMES`], sorted. The host
+    /// kept none of them; the caller reports them, so a plugin that invents a
+    /// name is corrected rather than silently obeyed.
+    pub dropped: Vec<String>,
+}
+
+impl Facts {
+    /// The fact names the language defines. A plugin maps its tool's gatherer
+    /// onto these names and the host keeps no other, so a plugin cannot shadow
+    /// another namespace (`vars.*`, `secret.*`) by returning a key of its own.
+    pub const NAMES: &'static [&'static str] = &[
+        "facts.os.family",
+        "facts.os.name",
+        "facts.os.version",
+        "facts.os.arch",
+        "facts.kernel",
+        "facts.hostname",
+        "facts.fqdn",
+        "facts.memory.totalMb",
+        "facts.cpu.count",
+        "facts.network.addresses",
+        "facts.packages",
+        "facts.services",
+        "facts.files",
+    ];
 }

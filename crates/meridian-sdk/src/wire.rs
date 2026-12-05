@@ -1128,12 +1128,23 @@ pub fn facts_response_from_wire(
     if let Some(e) = r.error {
         return Ok(Err(run_error_from_wire(e, Vec::new())));
     }
-    let values = if r.facts_json.is_empty() {
+    let mut values = if r.facts_json.is_empty() {
         Data::new()
     } else {
         decode_map(&r.facts_json).map_err(|e| format!("reading the facts: {e}"))?
     };
-    Ok(Ok(crate::Facts { values }))
+    // The plugin is not trusted to name what it may write: only the language's
+    // own fact names are kept, so a key it invents cannot shadow `vars.*` or
+    // `secret.*` once the facts are merged into the data `when` reads.
+    let mut dropped = Vec::new();
+    values.retain(|name, _| {
+        let known = crate::Facts::NAMES.contains(&name.as_str());
+        if !known {
+            dropped.push(name.clone());
+        }
+        known
+    });
+    Ok(Ok(crate::Facts { values, dropped }))
 }
 
 pub fn settings_to_wire(settings: Vec<Setting>) -> Vec<pb::Setting> {

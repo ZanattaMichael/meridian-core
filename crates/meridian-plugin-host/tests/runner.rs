@@ -613,6 +613,65 @@ fn facts_are_read_from_the_target_and_a_plugin_without_them_says_so() {
     );
 }
 
+#[test]
+fn a_fact_name_the_language_does_not_define_is_dropped_and_reported() {
+    let mut env: Vec<(String, String)> = std::env::vars().collect();
+    env.push(("FAKE_FACTS".to_owned(), "extra".to_owned()));
+    let client = Client::start(
+        &fake(),
+        &StartOptions {
+            env: Some(env),
+            ..StartOptions::default()
+        },
+    )
+    .expect("the fake plugin starts");
+    let facts = client
+        .facts(&context("facts-extra"), "web-1")
+        .expect("it gathers facts");
+    assert!(
+        facts.values.contains_key("facts.hostname"),
+        "the fixed names are kept"
+    );
+    assert!(
+        !facts.values.contains_key("vars.x") && !facts.values.contains_key("secret.y"),
+        "a key the language does not define is not kept: {:?}",
+        facts.values.keys().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        facts.dropped,
+        vec!["secret.y".to_owned(), "vars.x".to_owned()],
+        "the keys that were dropped are reported"
+    );
+}
+
+#[test]
+fn a_fact_gather_that_does_not_answer_is_stopped_by_its_deadline() {
+    let mut env: Vec<(String, String)> = std::env::vars().collect();
+    env.push(("FAKE_FACTS".to_owned(), "hang".to_owned()));
+    let client = Client::start(
+        &fake(),
+        &StartOptions {
+            env: Some(env),
+            ..StartOptions::default()
+        },
+    )
+    .expect("the fake plugin starts");
+    let started = Instant::now();
+    let err = plugin_error(
+        client
+            .facts_within(&context("facts-hang"), "web-1", Duration::from_millis(200))
+            .unwrap_err(),
+    );
+    assert!(
+        err.to_string().contains("no answer within"),
+        "the deadline is reported: {err}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "the call returned instead of waiting for the plugin"
+    );
+}
+
 // Unix only: on Windows a plugin listens on a named pipe, which is not a file
 // and is gone when the plugin is, so there is nothing it could leave behind.
 #[cfg(unix)]

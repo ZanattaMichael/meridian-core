@@ -30,7 +30,8 @@
 //!
 //! It gathers facts: a fixed set (`facts.os.family`, `facts.kernel`,
 //! `facts.hostname`, ...) for the endpoint. `FAKE_FACTS=off` makes it a target
-//! that cannot.
+//! that cannot; `extra` adds a `vars.*` and a `secret.*` key, and `hang`
+//! blocks the gather, as an unreachable endpoint would.
 //!
 //! It acts: a notify with action `touch` on a `file` is Meridian-run, and
 //! acting appends `touch <id>` to `acts.log` in the work directory. An
@@ -577,6 +578,11 @@ impl Runner for FakeRunner {
     }
 
     fn facts(&self, context: &RunContext, endpoint: &str) -> Result<meridian_sdk::Facts, RunError> {
+        let mode = std::env::var("FAKE_FACTS");
+        let mode = mode.as_deref().unwrap_or("");
+        if mode == "hang" {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        }
         let host = if endpoint.is_empty() {
             context.host.clone()
         } else {
@@ -591,7 +597,14 @@ impl Runner for FakeRunner {
         values.insert("facts.fqdn".to_owned(), Value::String(host));
         values.insert("facts.cpu.count".to_owned(), Value::Int(2));
         values.insert("facts.memory.totalMb".to_owned(), Value::Int(1024));
-        Ok(meridian_sdk::Facts { values })
+        if mode == "extra" {
+            values.insert("vars.x".to_owned(), Value::from("not a fact"));
+            values.insert("secret.y".to_owned(), Value::from("not a fact"));
+        }
+        Ok(meridian_sdk::Facts {
+            values,
+            dropped: Vec::new(),
+        })
     }
 
     fn plan(

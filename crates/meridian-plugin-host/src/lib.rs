@@ -35,7 +35,7 @@ use meridian_sdk::{
     PlacedEscape, RunError, SecretRef, Value,
 };
 
-pub use client::{Client, StartOptions, HANDSHAKE_TIMEOUT};
+pub use client::{Client, StartOptions, FACTS_TIMEOUT, HANDSHAKE_TIMEOUT};
 pub use registry::{binary_name, Registry, Target};
 pub use signature::{Policy, PublicKey, SecretKey, Signature, Verification};
 
