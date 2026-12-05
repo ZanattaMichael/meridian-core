@@ -346,7 +346,9 @@ impl Check {
 /// What one read-only check found.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CheckStatus {
-    /// The check did not run, or the plugin did not say.
+    /// The check did not run, or the plugin did not say. A host reports it
+    /// as [`CheckStatus::Warn`], never as a pass: a check that did not say
+    /// it was ok must not read as one.
     #[default]
     Unspecified,
     /// The check passed.
@@ -382,8 +384,9 @@ impl CheckStatus {
 pub struct Checked {
     /// The checks the plugin made, in the order it made them.
     pub checks: Vec<Check>,
-    /// The engine's own evidence from the endpoint, masked; empty unless
-    /// `collect` was asked.
+    /// The engine's own evidence from the endpoint; empty unless `collect`
+    /// was asked. The host masks it with the run's secrets and cuts it at
+    /// 1 MiB before anything shows it or writes it.
     pub evidence: Vec<u8>,
 }
 

@@ -1223,6 +1223,7 @@ dependencies = [
  "meridian-ir",
  "meridian-plugin-testkit",
  "meridian-sdk",
+ "meridian-secret",
  "meridian-signing",
  "meridian-target-fake",
  "tokio",

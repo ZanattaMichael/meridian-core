@@ -1153,17 +1153,26 @@ pub fn check_response_from_wire(
         checks: r
             .results
             .into_iter()
-            .map(|c| crate::Check {
-                name: c.name,
-                status: match pb::CheckStatus::try_from(c.status) {
-                    Ok(pb::CheckStatus::Ok) => crate::CheckStatus::Ok,
-                    Ok(pb::CheckStatus::Warn) => crate::CheckStatus::Warn,
-                    Ok(pb::CheckStatus::Fail) => crate::CheckStatus::Fail,
-                    Ok(pb::CheckStatus::Skipped) => crate::CheckStatus::Skipped,
-                    _ => crate::CheckStatus::Unspecified,
-                },
-                detail: c.detail,
-                fix: c.fix,
+            .map(|c| {
+                // A status the plugin did not give is not `ok`: a check that
+                // never said it passed must not let `doctor` exit 0.
+                let (status, stated) = match pb::CheckStatus::try_from(c.status) {
+                    Ok(pb::CheckStatus::Ok) => (crate::CheckStatus::Ok, true),
+                    Ok(pb::CheckStatus::Warn) => (crate::CheckStatus::Warn, true),
+                    Ok(pb::CheckStatus::Fail) => (crate::CheckStatus::Fail, true),
+                    Ok(pb::CheckStatus::Skipped) => (crate::CheckStatus::Skipped, true),
+                    _ => (crate::CheckStatus::Warn, false),
+                };
+                let detail = match (stated, c.detail.is_empty()) {
+                    (false, true) => "the plugin reported no status".to_owned(),
+                    _ => c.detail,
+                };
+                crate::Check {
+                    name: c.name,
+                    status,
+                    detail,
+                    fix: c.fix,
+                }
             })
             .collect(),
         evidence: r.evidence,

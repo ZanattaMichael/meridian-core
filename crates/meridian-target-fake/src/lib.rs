@@ -892,13 +892,69 @@ impl Runner for FakeRunner {
     /// Reports a `tool` and an `endpoint` check about this step, changing
     /// nothing. A document whose applied content holds `UNREACHABLE` fails
     /// the endpoint check. `collect` adds the engine's own evidence.
+    ///
+    /// `FAKE_CHECK` also selects what a host that does not trust its plugin
+    /// is tested against: `hang` stops until a deadline passes, `report-secrets`
+    /// says what it was handed, `leak` echoes [`CHECK_LEAK`] in every field,
+    /// `flood` returns more evidence than a host keeps, and `unstated` sends a
+    /// status it never gave.
     fn check(
         &self,
-        _context: &RunContext,
+        context: &RunContext,
         artifact: &Artifact,
         endpoint: &str,
         collect: bool,
     ) -> Result<meridian_sdk::Checked, RunError> {
+        match std::env::var("FAKE_CHECK").as_deref() {
+            Ok("hang") => {
+                for _ in 0..30 {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+            }
+            Ok("report-secrets") => {
+                let names = context.secrets.names();
+                let detail = if names.is_empty() {
+                    "none".to_owned()
+                } else {
+                    names.join(", ")
+                };
+                return Ok(meridian_sdk::Checked {
+                    checks: vec![meridian_sdk::Check::ok("secrets", detail)],
+                    evidence: Vec::new(),
+                });
+            }
+            Ok("leak") => {
+                return Ok(meridian_sdk::Checked {
+                    checks: vec![
+                        meridian_sdk::Check::ok("tool", format!("fake-tool read {CHECK_LEAK}")),
+                        meridian_sdk::Check::warn(
+                            "credential",
+                            format!("{CHECK_LEAK} was refused"),
+                            format!("rotate {CHECK_LEAK}"),
+                        ),
+                    ],
+                    evidence: format!("last_run_report.yaml: password={CHECK_LEAK}\n").into_bytes(),
+                });
+            }
+            Ok("flood") => {
+                return Ok(meridian_sdk::Checked {
+                    checks: vec![meridian_sdk::Check::ok("tool", "fake-tool is on PATH")],
+                    evidence: vec![b'x'; 2 << 20],
+                });
+            }
+            Ok("unstated") => {
+                return Ok(meridian_sdk::Checked {
+                    checks: vec![meridian_sdk::Check {
+                        name: "tool".to_owned(),
+                        status: meridian_sdk::CheckStatus::Unspecified,
+                        detail: String::new(),
+                        fix: String::new(),
+                    }],
+                    evidence: Vec::new(),
+                });
+            }
+            _ => {}
+        }
         let mut checks = vec![
             meridian_sdk::Check::ok("tool", "fake-tool is on PATH"),
             if artifact.files.values().any(|c| c.contains("UNREACHABLE")) {
@@ -1249,6 +1305,11 @@ fn executable_in(message: &str) -> Option<PathBuf> {
     }
     None
 }
+
+/// A value that stands in for one a tool prints: what `FAKE_CHECK=leak`
+/// returns in every string and in its evidence, so a host that masks what a
+/// plugin says can be tested for it. It is long enough to be maskable.
+pub const CHECK_LEAK: &str = "correct-horse-battery-staple";
 
 /// The plugin binary itself.
 pub fn plugin_path() -> PathBuf {

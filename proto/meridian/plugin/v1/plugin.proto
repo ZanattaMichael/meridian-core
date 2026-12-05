@@ -878,7 +878,8 @@ message InspectResponse {
 
 // CheckStatus is what one read-only check found.
 enum CheckStatus {
-  // The check did not run, or the plugin did not say.
+  // The check did not run, or the plugin did not say. A host reads it as
+  // warn, never as a pass.
   CHECK_STATUS_UNSPECIFIED = 0;
   // The check passed.
   CHECK_STATUS_OK = 1;
@@ -895,27 +896,36 @@ message CheckResult {
   // name is a short name, such as "tool", "endpoint" or "credential".
   string name = 1;
   CheckStatus status = 2;
-  // detail is what was found, with no secret in it.
+  // detail is what was found, with no secret in it. The host masks it with
+  // the run's secrets before showing it, whichever side wrote it.
   string detail = 3;
   // fix is what to do when the status is warn or fail; empty otherwise.
   string fix = 4;
 }
 
 message CheckRequest {
+  // context is the run's, without its secrets and without the credential's
+  // values: a check tests that a credential is accepted, and is handed none
+  // of the document's secret values to do it. A plugin that needs one to
+  // make a check must ask the host for it by name, one at a time; a secret
+  // is never sent to a check by default.
   RunContext context = 1;
   Artifact artifact = 2;
   // endpoint is the machine to check: the context's host unless the operator
   // named another one the artifact configures.
   string endpoint = 3;
   // collect asks the plugin to gather the engine's own evidence from the
-  // endpoint (masked) into the response, for a bug report. It changes
-  // nothing on the endpoint.
+  // endpoint into the response, for a bug report. It changes nothing on the
+  // endpoint. The host masks what it is given with the run's secrets and
+  // keeps at most 1 MiB of it, whether or not the plugin did either.
   bool collect = 4;
 }
 
 message CheckResponse {
   repeated CheckResult results = 1;
-  // evidence is the engine's own evidence, masked, when collect was set.
+  // evidence is the engine's own evidence when collect was set. The host
+  // masks it and caps it before anything shows it or writes it, so a plugin
+  // need not be trusted to have done so.
   bytes evidence = 2;
   RunError error = 3;
 }
