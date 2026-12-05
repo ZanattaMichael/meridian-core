@@ -103,7 +103,12 @@ pub(crate) fn apply_ordering(
             .or_default()
             .insert((reference.to_string(), reference));
     }
-    for (i, set) in requires {
+    for (i, mut set) in requires {
+        // What the transform already required, such as a mount's own mount
+        // point, stays.
+        for r in manifest.resources[i].require.drain(..) {
+            set.insert((r.to_string(), r));
+        }
         manifest.resources[i].require = set.into_iter().map(|(_, r)| r).collect();
     }
     Ok(())

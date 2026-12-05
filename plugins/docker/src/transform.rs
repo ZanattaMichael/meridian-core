@@ -61,6 +61,57 @@ pub(crate) fn transform(graph: &ResourceGraph) -> Result<Composition, CompileErr
                 ),
             ));
         };
+        // `adopt: replace` is the only adoption this target takes: Docker
+        // keeps no record of what it manages and cannot import an existing
+        // container by an identifier, so a run may only replace it.
+        let adopt = if r.adopt.is_empty() {
+            false
+        } else {
+            if r.adopt != "replace" {
+                return Err(refuse(
+                    r,
+                    &rules::INVALID_ADOPT,
+                    format!(
+                        "adopt {:?}: docker takes only `adopt: replace`; it keeps no record of \
+                         what it manages and cannot import a container by an id",
+                        r.adopt
+                    ),
+                ));
+            }
+            if section != Section::Service {
+                return Err(refuse(
+                    r,
+                    &rules::INVALID_ADOPT,
+                    format!(
+                        "adopt: replace on {:?} is a {}; only a service (a container) can be \
+                         taken over by replacing it",
+                        r.id,
+                        section.type_name()
+                    ),
+                ));
+            }
+            // A takeover removes a container by the name the service gives
+            // it. Compose names its own container `<project>-<service>-1`,
+            // so a service with no `container_name` would be taken over by
+            // a guess at a name that may belong to anything; refuse it. The
+            // value must be a non-empty string too: an empty one, or one
+            // that is not a string, would name no container and the runner
+            // would match the empty string.
+            if !matches!(r.params.get("container_name"), Some(Value::String(name)) if !name.is_empty())
+            {
+                return Err(refuse(
+                    r,
+                    &rules::INVALID_ADOPT,
+                    format!(
+                        "adopt: replace on {:?}: a takeover removes the container the service \
+                         names by `container_name`, so set `container_name` to a non-empty \
+                         string, the container to take over",
+                        r.id
+                    ),
+                ));
+            }
+            true
+        };
         let mut body = BTreeMap::new();
         for (key, value) in &r.params {
             // A secret element's `value` is the secret itself: Compose reads
@@ -97,6 +148,7 @@ pub(crate) fn transform(graph: &ResourceGraph) -> Result<Composition, CompileErr
             section,
             body,
             pos: r.pos.clone(),
+            adopt,
         });
     }
 

@@ -112,6 +112,7 @@ impl Emitter for Fake {
             adopt: match std::env::var("FAKE_ADOPT").as_deref() {
                 Ok("none") => Adoption::None,
                 Ok("converge") => Adoption::Converge,
+                Ok("replace") => Adoption::Replace,
                 _ => Adoption::Import,
             },
         }
@@ -187,7 +188,16 @@ impl Emitter for Fake {
                     .files
                     .insert(format!("tags/{}", resource.id), canonical_map(tags));
             }
-            if !resource.adopt.is_empty() && self.capabilities().adopt == Adoption::Import {
+            // The identifier a target that imports records, or, for one that
+            // replaces, the mark that what the resource names is taken over:
+            // either way the first plan reports an adoption, and after the
+            // apply the thing is in place and nothing is left to adopt.
+            if !resource.adopt.is_empty()
+                && matches!(
+                    self.capabilities().adopt,
+                    Adoption::Import | Adoption::Replace
+                )
+            {
                 emitted.artifact.files.insert(
                     format!("{ADOPT_DIR}{}", resource.id),
                     resource.adopt.clone(),

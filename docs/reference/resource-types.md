@@ -1,6 +1,6 @@
 # The configuration management resource types
 
-`ansible`, `puppet`, `openvox`, `chef`, `salt` and `cloud-init` share eight types. Puppet notes
+`ansible`, `puppet`, `openvox`, `chef`, `salt` and `cloud-init` share nine types. Puppet notes
 hold for `openvox`. Anything outside the tables is refused. For more, use the
 tool's own type ([native types](dsl/configuration-management.md#native-types-beside-the-six)).
 
@@ -187,6 +187,34 @@ cron type is `native/cron`.
     hour: 2
 ```
 
+## `mount`
+
+| | |
+|---|---|
+| Params | `path` (the mount point, absolute, required); `device`, `fstype` (required unless `absent`); `options` (default `defaults`). Each is one /etc/fstab field, no spaces |
+| States | `mounted` (default: in /etc/fstab and mounted), `unmounted` (in /etc/fstab, not mounted), `absent` (unmounted and out of /etc/fstab). Salt: no `unmounted`. cloud-init: `mounted` only |
+| Can be notified | no |
+
+| Target | Compiles to |
+|---|---|
+| ansible | `ansible.posix.mount` (`src`, `opts`); needs the `ansible.posix` collection (in `ansible`, not `ansible-core`) |
+| puppet, openvox | `mount` (`name`, `device`, `fstype`, `options`) |
+| chef | `mount` (`mount_point`); actions `[:mount, :enable]`, `[:umount, :enable]`, `[:umount, :disable]`. `UUID=` and `LABEL=` become `device_type` |
+| salt | `mount.mounted` with `persist: true`, `mkmnt: true`; `absent` is `mount.unmounted` with `persist: true` |
+| cloud-init | a `runcmd` line: `mkdir -p`, the /etc/fstab line appended, `mount` |
+
+A missing mount point is created on every target (Chef `directory`, Puppet `file`, Salt `mkmnt`). The tool's own mount type is `native/mount`.
+
+```yaml
+- id: data
+  type: mount
+  params:
+    path: /srv/data
+    device: UUID=3e6be9de-8139-4a1b-9106-a43f08d823a6
+    fstype: ext4
+    options: defaults,noatime
+```
+
 ## `exec`
 
 Runs a command. No state.
@@ -239,4 +267,4 @@ order resources. Anything unresolvable is `invalid-reference`. `$${` is a litera
 | `dependsOn` | order | every target ([how](../concepts/dependencies.md)) |
 | `notifies` | react to a change | where the tool can ([matrix](capability-matrix.md)) |
 | `runtimeWhen` | a condition checked on the node during the apply, written in the tool's own language | Ansible (a `when:` expression), Chef (the Ruby of an `only_if` guard), Salt (a Jinja expression over grains and pillar). Puppet refuses it: a catalog is compiled before it reaches the node. cloud-init refuses it: it evaluates nothing per resource |
-| `adopt` | the tool's identifier of a thing that already exists, to take under management instead of creating ([how](dsl/resources.md#adopting-what-exists)) | Terraform, OpenTofu and Pulumi import it; the configuration management targets, Kubernetes, Bicep and ARM accept it and change nothing; the rest refuse it ([matrix](capability-matrix.md)) |
+| `adopt` | the tool's identifier of a thing that already exists, to take under management instead of creating ([how](dsl/resources.md#adopting-what-exists)) | Terraform, OpenTofu and Pulumi import it; the configuration management targets, Kubernetes, Bicep and ARM accept it and change nothing; Docker takes `adopt: replace` and removes then remakes the container; the rest refuse it ([matrix](capability-matrix.md)) |

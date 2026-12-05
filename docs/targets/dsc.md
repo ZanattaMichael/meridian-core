@@ -20,6 +20,7 @@ setting.
 | `adopt` | Accepted, and changes nothing: DSC keeps no state and makes each thing what the document says whether it exists or not. The compile warns |
 | `state` | No. A DSC resource carries its desired state in its own properties (`Ensure`, `_exist`), so set it in `params` |
 | Plan | Yes: the runner's `Test` mode |
+| Destroy | Yes: the document's inverse, run through DscPipelineRunner at destroy time. A resource with no absent state of its own is left in place and named. See [Destroy](#destroy) |
 | Outputs | No |
 
 ## What a document looks like
@@ -271,6 +272,26 @@ its DSC resources. Check with:
 If empty, remove one of the three keys. DSC v3 is not affected.
 
 [`--tool-debug`](../reference/cli.md#asking-a-tool-for-more-output) sets `$VerbosePreference` at level 1, and `$DebugPreference` too from level 2, before the module loads.
+
+## Destroy
+
+DSC keeps no record of what a configuration made outside the run that made it, so
+`meridian destroy` compiles the document's **inverse** at destroy time and runs it through
+DscPipelineRunner ([decision 0061](../decisions/0061-a-configuration-management-target-destroys-by-applying-the-inverse.md)).
+`meridian destroy` runs it in `Set` mode; `meridian plan --destroy` runs it in `Test` mode.
+
+| Resource property | Its inverse |
+|---|---|
+| `Ensure` | `Ensure = 'Absent'` |
+| `_exist` | `_exist = false` |
+| a `Service` | `State = 'Stopped'` and `StartupType = 'Disabled'`, with `Ensure` dropped: `Ensure = 'Absent'` deletes the registration, which breaks a built-in service. A `Service` whose document already removes it (`Ensure = 'Absent'`) is left in place: there is nothing to undo, and the inverse would create it again |
+| a resource with none of these | left in place, and named in the output with `unsupported-destroy` |
+
+The resources run in the reverse of the configuration's order, so a service is stopped before
+the feature it needs is removed. A resource's `preCondition` is carried into the inverse, so the
+removal runs only where the resource was applied, not on a branch the condition excluded. The
+compiled artifact is unchanged: the inverse replaces the node file of the project only when a
+destroy runs.
 
 ## Inspecting one resource
 

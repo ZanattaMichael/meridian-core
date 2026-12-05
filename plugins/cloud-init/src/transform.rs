@@ -31,6 +31,7 @@ const SHARED: &[&str] = &[
     "exec",
     "file",
     "group",
+    "mount",
     "package",
     "packageRepository",
     "service",
@@ -105,6 +106,14 @@ pub fn resource_schemas() -> Vec<ResourceSchema> {
             &["name"],
             &["present"],
             "present",
+            &[],
+        ),
+        shared(
+            "mount",
+            meridian_sdk::schema::MOUNT_PARAMS,
+            &["device", "fstype", "path"],
+            &["mounted"],
+            "mounted",
             &[],
         ),
         shared(
@@ -355,6 +364,7 @@ fn item_for(r: &Resource) -> Result<Item, CompileError> {
         "package" => package(r),
         "packageRepository" => repository(r),
         "cron" => cron(r),
+        "mount" => mount(r),
         "file" => file(r),
         "user" => user(r),
         "group" => group(r),
@@ -418,6 +428,30 @@ fn cron(r: &Resource) -> Result<Item, CompileError> {
         permissions: "0644".to_owned(),
         ..WriteFile::default()
     }))
+}
+
+/// A `mount`: its line added to /etc/fstab and mounted at the end of the
+/// first boot. cloud-init's own `mounts` module runs before packages are
+/// installed, so an NFS mount would find no client; a command runs after.
+fn mount(r: &Resource) -> Result<Item, CompileError> {
+    let m = meridian_sdk::schema::mount(r).map_err(|e| CompileError {
+        target: NAME.to_owned(),
+        ..e
+    })?;
+    if m.state != "mounted" {
+        return Err(refuse(
+            r,
+            &rules::UNSUPPORTED_STATE,
+            "cloud-init mounts a filesystem on a first boot; it cannot unmount or remove one"
+                .to_owned(),
+        ));
+    }
+    let line = format!("{} {} {} {} 0 0", m.device, m.path, m.fstype, m.options);
+    Ok(Item::Commands(vec![format!(
+        "mkdir -p {path} && printf '%s\\n' {line} >> /etc/fstab && mount {path}",
+        path = quote(&m.path),
+        line = quote(&line),
+    )]))
 }
 
 /// A `packageRepository`: an entry under `apt: sources:` or `yum_repos:`.

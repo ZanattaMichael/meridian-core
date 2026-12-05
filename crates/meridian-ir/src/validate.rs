@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -11,6 +12,11 @@ use meridian_value::Value;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bundle {
     pub documents: Vec<Document>,
+    /// Per source `ResourceSet` document name, the teardown document that runs
+    /// for a destroy: a file the user wrote beside the source, or the inverse
+    /// Meridian computed. Empty for a document that destroys from its tool's
+    /// own state (decision 0062).
+    pub teardowns: BTreeMap<String, ResourceSet>,
 }
 
 /// Parses every path and returns the combined bundle. Parse failures from all
@@ -24,7 +30,10 @@ pub fn load<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) -> Result<Bundle
             Err(e) => errs.extend(e),
         }
     }
-    errs.finish(Bundle { documents })
+    errs.finish(Bundle {
+        documents,
+        teardowns: BTreeMap::new(),
+    })
 }
 
 /// Checks a single document in isolation. Cross-document references are not
@@ -40,7 +49,19 @@ impl Bundle {
     pub fn new(documents: impl IntoIterator<Item = Document>) -> Self {
         Bundle {
             documents: documents.into_iter().collect(),
+            teardowns: BTreeMap::new(),
         }
+    }
+
+    /// The teardown document that runs for the source document `name`, when
+    /// one was stored (decision 0062).
+    pub fn teardown(&self, name: &str) -> Option<&ResourceSet> {
+        self.teardowns.get(name)
+    }
+
+    /// Stores the teardown document that runs for the source document `name`.
+    pub fn set_teardown(&mut self, name: impl Into<String>, teardown: ResourceSet) {
+        self.teardowns.insert(name.into(), teardown);
     }
 
     /// The one warning this run owes for documents written in a deprecated
