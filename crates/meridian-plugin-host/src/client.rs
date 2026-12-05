@@ -27,6 +27,11 @@ use crate::{
 /// wedged; both are better reported than waited on.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long a plugin is given to gather facts for one endpoint. Gathering over
+/// SSH or WinRM can block on an unreachable endpoint, and a plan must not stall
+/// on any one of them.
+pub const FACTS_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// How long a plugin is given to exit once its stdin is closed.
 const EXIT_GRACE: Duration = Duration::from_secs(5);
 
@@ -239,6 +244,7 @@ impl Client {
             debug_levels: reply.debug_levels,
             destroys: reply.destroys,
             inspects: reply.inspects,
+            gathers_facts: reply.gathers_facts,
             acts: wire::acts_from_wire(reply.acts),
             import_formats: wire::import_formats_from_wire(reply.import_formats),
             exports_schemas: reply.exports_schemas,
@@ -829,6 +835,41 @@ impl Client {
             .map_err(RunFailure::Tool)
     }
 
+    /// Reads a fixed set of facts about `endpoint` over the endpoint's own
+    /// connection, changing nothing. Asked only of a plugin that declared it
+    /// gathers facts.
+    pub fn facts(
+        &self,
+        context: &RunContext,
+        endpoint: &str,
+    ) -> Result<meridian_sdk::Facts, RunFailure> {
+        self.facts_within(context, endpoint, FACTS_TIMEOUT)
+    }
+
+    /// [`Client::facts`] within a deadline the caller chooses, so a stage's own
+    /// timeout can bound the gather.
+    pub fn facts_within(
+        &self,
+        context: &RunContext,
+        endpoint: &str,
+        timeout: Duration,
+    ) -> Result<meridian_sdk::Facts, RunFailure> {
+        let mut runner = self.runner("gather facts", self.info.gathers_facts)?;
+        let request = pb::FactsRequest {
+            context: Some(wire::context_to_wire(context)),
+            endpoint: endpoint.to_owned(),
+        };
+        let result = self.runtime.block_on(async {
+            bounded(timeout, runner.facts(request))
+                .await
+                .map(|r| Some(r.into_inner()))
+        });
+        let result = self.finished("gathering facts", result)?;
+        wire::facts_response_from_wire(result)
+            .map_err(|e| self.unreadable("gathering facts", e))?
+            .map_err(RunFailure::Tool)
+    }
+
     /// The runner connection, if the plugin declared the operation. A plugin
     /// is never asked for something it did not offer: the declaration is the
     /// contract, and probing past it would make it meaningless.
@@ -935,6 +976,21 @@ fn describe(e: &dyn std::error::Error) -> String {
 
 fn status(s: &tonic::Status) -> String {
     format!("{:?}: {}", s.code(), s.message())
+}
+
+/// Awaits one unary call, but not past `timeout`. Dropping the reply is the
+/// cancel a unary call needs: the host reports the deadline instead of waiting
+/// for a plugin that may never answer.
+async fn bounded<T>(
+    timeout: Duration,
+    call: impl std::future::Future<Output = Result<tonic::Response<T>, tonic::Status>>,
+) -> Result<tonic::Response<T>, tonic::Status> {
+    match tokio::time::timeout(timeout, call).await {
+        Ok(result) => result,
+        Err(_) => Err(tonic::Status::deadline_exceeded(format!(
+            "no answer within {timeout:?}"
+        ))),
+    }
 }
 
 /// The parsed form of the plugin's announcement line,
