@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use meridian_plugin_testkit::{artifact, scratch, stand_in, KeptLog};
-use meridian_sdk::{Artifact, RunContext, Runner};
+use meridian_sdk::{Artifact, ChangeAction, RunContext, Runner};
 use meridian_target_dsc::DscRunner;
 
 const TMP: &str = env!("CARGO_TARGET_TMPDIR");
@@ -261,4 +261,77 @@ fn inspect_is_a_test_run_and_the_one_resources_result() {
         error.msg,
         "DscPipelineRunner's Test result has no resource \"nothing\""
     );
+}
+
+#[test]
+fn a_destroy_runs_the_inverse_configuration_and_removes_what_it_made() {
+    let dir = scratch(TMP, "destroy");
+    let node = "\
+resources:
+  - name: w3svc
+    type: PSDscResources/Service
+    properties:
+      Name: W3SVC
+      StartupType: Automatic
+      State: Running
+  - name: reindex
+    type: Datum/InvokeCommand
+    properties:
+      Command: /usr/local/bin/reindex
+";
+    let artifact = artifact(&[
+        ("Datum.yml", "PipelineRunnerSettings: {}\n"),
+        ("Projects/Present/web.yml", node),
+    ]);
+    let set_said = r#"{"ResourceType":"PSDscResources/Service","InstanceName":"w3svc","Status":"OK","ErrorMessage":null,"Drifted":true,"SetInvoked":true}"#;
+    let cases = format!("*'-Mode Set'*) {} ;;", result(set_said));
+    let log = KeptLog::default();
+    let changes = runner(&dir, &cases)
+        .destroy(&context(&dir), &artifact, &log)
+        .unwrap();
+    // The node file the runner is handed is the inverse, not the forward one.
+    let written = fs::read_to_string(dir.join("work/Projects/Present/web.yml")).unwrap();
+    assert!(written.contains("State: Stopped"), "{written}");
+    assert!(written.contains("StartupType: Disabled"), "{written}");
+    assert!(!written.contains("Running"), "{written}");
+    // A resource with no absent state of its own is left in place and named.
+    assert!(!written.contains("reindex"), "{written}");
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].action, ChangeAction::Delete);
+    assert_eq!(changes[0].summary, "removed");
+    let text = log.text().join("\n");
+    assert!(text.contains("unsupported-destroy"), "{text}");
+    assert!(text.contains("reindex"), "{text}");
+}
+
+#[test]
+fn a_plan_destroy_names_what_it_leaves_in_place() {
+    let dir = scratch(TMP, "plan-destroy-kept");
+    let node = "\
+resources:
+  - name: w3svc
+    type: PSDscResources/Service
+    properties:
+      Name: W3SVC
+      StartupType: Automatic
+      State: Running
+  - name: reindex
+    type: Datum/InvokeCommand
+    properties:
+      Command: /usr/local/bin/reindex
+";
+    let artifact = artifact(&[
+        ("Datum.yml", "PipelineRunnerSettings: {}\n"),
+        ("Projects/Present/web.yml", node),
+    ]);
+    let test_said = r#"{"ResourceType":"PSDscResources/Service","InstanceName":"w3svc","Status":"OK","ErrorMessage":null,"Drifted":true,"SetInvoked":false}"#;
+    let cases = format!("*'-Mode Test'*) {} ;;", result(test_said));
+    let log = KeptLog::default();
+    runner(&dir, &cases)
+        .plan_destroy(&context(&dir), &artifact, &log)
+        .unwrap();
+    // The preview names what the destroy will leave, before it runs.
+    let text = log.text().join("\n");
+    assert!(text.contains("unsupported-destroy"), "{text}");
+    assert!(text.contains("reindex"), "{text}");
 }

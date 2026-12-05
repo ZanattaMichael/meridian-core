@@ -205,6 +205,7 @@ pub fn resource_schemas() -> Vec<ResourceSchema> {
     }));
     meridian_sdk::schema::insert_repository_schema(&mut schemas);
     meridian_sdk::schema::insert_cron_schema(&mut schemas);
+    meridian_sdk::schema::insert_mount_schema(&mut schemas, meridian_sdk::schema::MOUNT_STATES);
     schemas
 }
 
@@ -214,6 +215,7 @@ const SHARED: &[&str] = &[
     "exec",
     "file",
     "group",
+    "mount",
     "package",
     "packageRepository",
     "service",
@@ -317,7 +319,11 @@ pub(crate) fn transform(graph: &ResourceGraph) -> Result<Manifest, CompileError>
             target: NAME.to_owned(),
             ..e
         })?;
-        resources.push(declaration_for(resource, &graph.secrets)?);
+        let declaration = declaration_for(resource, &graph.secrets)?;
+        if let Some(point) = mount_point(resource, &declaration) {
+            resources.push(point);
+        }
+        resources.push(declaration);
     }
     let mut notify = notifications(graph, &resources)?;
     for declaration in &mut resources {
@@ -353,6 +359,9 @@ fn declaration_for(
     }
     if native.is_none() && r.r#type == "cron" {
         return cron_declaration(r);
+    }
+    if native.is_none() && r.r#type == "mount" {
+        return mount_declaration(r);
     }
     let m = match native {
         Some(_) => None,
@@ -527,6 +536,75 @@ fn cron_declaration(r: &Resource) -> Result<Declaration, CompileError> {
         r#type: "cron".to_owned(),
         title: r.id.clone(),
         attrs,
+        require: Vec::new(),
+        notify: Vec::new(),
+        native: false,
+        resource_id: r.id.clone(),
+        pos: r.pos.clone(),
+    })
+}
+
+/// A `mount`: Puppet's `mount` type (puppetlabs-mount_core on Puppet 6 and
+/// later, bundled with the agent).
+fn mount_declaration(r: &Resource) -> Result<Declaration, CompileError> {
+    let m = meridian_sdk::schema::mount(r).map_err(|e| CompileError {
+        target: NAME.to_owned(),
+        ..e
+    })?;
+    if !r.runtime_when.is_empty() {
+        return Err(refuse(
+            r,
+            &rules::UNSUPPORTED_RUNTIME_CONDITION,
+            "a Puppet catalog is compiled before it reaches the node, so runtimeWhen has no \
+             apply-time conditional to compile into"
+                .to_owned(),
+        ));
+    }
+    let text = |s: &str| Attr::Value(Value::String(s.to_owned()));
+    let mut attrs = BTreeMap::from([
+        ("ensure".to_owned(), Attr::Bare(m.state)),
+        ("name".to_owned(), text(&m.path)),
+    ]);
+    let mut require = Vec::new();
+    if m.state != "absent" {
+        attrs.insert("device".to_owned(), text(&m.device));
+        attrs.insert("fstype".to_owned(), text(&m.fstype));
+        attrs.insert("options".to_owned(), text(&m.options));
+        require.push(Reference {
+            r#type: "file".to_owned(),
+            title: r.id.clone(),
+        });
+    }
+    Ok(Declaration {
+        r#type: "mount".to_owned(),
+        title: r.id.clone(),
+        attrs,
+        require,
+        notify: Vec::new(),
+        native: false,
+        resource_id: r.id.clone(),
+        pos: r.pos.clone(),
+    })
+}
+
+/// The directory a shared `mount` that is kept needs, declared before it:
+/// Puppet's `mount` fails on a missing mount point, where Ansible and
+/// cloud-init create it. The mount already requires it by its title.
+fn mount_point(r: &Resource, d: &Declaration) -> Option<Declaration> {
+    if d.r#type != "mount" || d.native || d.require.is_empty() {
+        return None;
+    }
+    let path = match d.attrs.get("name") {
+        Some(Attr::Value(v)) => v.clone(),
+        _ => return None,
+    };
+    Some(Declaration {
+        r#type: "file".to_owned(),
+        title: r.id.clone(),
+        attrs: BTreeMap::from([
+            ("ensure".to_owned(), Attr::Bare("directory")),
+            ("path".to_owned(), Attr::Value(path)),
+        ]),
         require: Vec::new(),
         notify: Vec::new(),
         native: false,

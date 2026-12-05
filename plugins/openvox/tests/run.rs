@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 
 use meridian_plugin_testkit::{artifact, scratch, secrets, stand_in, KeptLog};
-use meridian_sdk::{Artifact, RunContext, Runner, SecretRef};
+use meridian_sdk::{Artifact, ChangeAction, RunContext, Runner, SecretRef};
 use meridian_target_openvox::{find_program, OpenVoxRunner, Transport, Verify};
 
 const TMP: &str = env!("CARGO_TARGET_TMPDIR");
@@ -430,4 +430,37 @@ fn a_secret_reaches_openvox_as_hiera_data_the_way_it_reaches_puppet() {
     assert!(!log.text().iter().any(|l| l.contains("hunter2")));
     let config_path = fs::read_to_string(dir.join("config-path")).unwrap();
     assert!(!Path::new(config_path.trim()).exists());
+}
+
+#[test]
+fn a_destroy_applies_the_puppet_targets_inverse_after_it_checks_the_tool() {
+    let dir = scratch(TMP, "destroy");
+    let manifest = "\
+class meridian_web {
+  package { 'app_pkg':
+    ensure => present,
+    name   => 'app',
+  }
+}
+";
+    let artifact = artifact(&[
+        ("manifests/init.pp", manifest),
+        ("site.pp", "node 'web01' {\n  include meridian_web\n}\n"),
+    ]);
+    let body =
+        "echo \"Notice: /Stage[main]/Meridian_web/Package[app_pkg]/ensure: removed\"\nexit 2";
+    let changes = runner(&dir, OPENVOX, body, "exit 9")
+        .destroy(&context(&dir, "localhost"), &artifact, &KeptLog::default())
+        .unwrap();
+    // OpenVox is confirmed first, then the Puppet target's inverse is applied.
+    let ran = invocations(&dir, "puppet");
+    assert_eq!(ran[0], FACT_QUERY);
+    assert!(ran[1].contains("apply.pp"), "{ran:?}");
+    let applied = fs::read_to_string(dir.join("work/apply.pp")).unwrap();
+    assert!(applied.contains("ensure => absent"), "{applied}");
+    assert!(!applied.contains("present"), "{applied}");
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].action, ChangeAction::Delete);
+    assert_eq!(changes[0].summary, "removed");
+    assert!(invocations(&dir, "bolt").is_empty());
 }

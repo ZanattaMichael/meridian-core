@@ -121,6 +121,7 @@ fn the_host_learns_what_the_plugin_is_from_the_plugin() {
             "exec",
             "file",
             "group",
+            "mount",
             "package",
             "packageRepository",
             "service",

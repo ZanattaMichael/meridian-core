@@ -429,6 +429,7 @@ fn the_schemas_offer_any_chef_resource_as_an_open_pattern() {
             "exec",
             "file",
             "group",
+            "mount",
             "package",
             "packageRepository",
             "service",
@@ -493,4 +494,48 @@ fn a_download_is_a_remote_file() {
     ] {
         assert!(text.contains(line), "{line} in {text}");
     }
+}
+
+#[test]
+fn a_mount_is_chefs_mount_enabled() {
+    let text = recipe("    - id: data\n      type: mount\n      state: unmounted\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n");
+    for line in [
+        "mount 'data' do",
+        "mount_point '/srv/data'",
+        "device '/dev/sdb1'",
+        "fstype 'ext4'",
+        "action [:umount, :enable]",
+    ] {
+        assert!(text.contains(line), "{line} in {text}");
+    }
+}
+
+#[test]
+fn a_mount_by_uuid_or_label_is_a_device_type() {
+    for (device, kind, bare) in [
+        (
+            "UUID=3e6be9de-8139-4a1b-9106-a43f08d823a6",
+            "uuid",
+            "3e6be9de-8139-4a1b-9106-a43f08d823a6",
+        ),
+        ("LABEL=data", "label", "data"),
+    ] {
+        let text = recipe(&"    - id: data\n      type: mount\n      params:\n        path: /srv/data\n        device: DEV\n        fstype: ext4\n".replace("DEV", device));
+        for line in [format!("device '{bare}'"), format!("device_type '{kind}'")] {
+            assert!(text.contains(&line), "{line} in {text}");
+        }
+    }
+    let text = recipe("    - id: data\n      type: mount\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n");
+    assert!(!text.contains("device_type"), "{text}");
+}
+
+#[test]
+fn a_mount_point_is_created_before_the_mount() {
+    let text = recipe("    - id: data\n      type: mount\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n");
+    let dir = text.find("directory '/srv/data' do").expect(&text);
+    assert!(dir < text.find("mount 'data' do").unwrap(), "{text}");
+    assert!(text.contains("recursive true"), "{text}");
+    let text = recipe("    - id: data\n      type: mount\n      state: absent\n      params:\n        path: /srv/data\n");
+    assert!(!text.contains("directory"), "{text}");
+    assert!(text.contains("action [:umount, :disable]"), "{text}");
 }

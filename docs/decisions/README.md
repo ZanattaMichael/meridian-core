@@ -84,4 +84,8 @@ page it affects. The pull request template asks for it.
 | [Kubernetes applies `dependsOn` in waves and waits between them](0057-kubernetes-applies-depends-on-in-waves-and-waits-between.md) | Runs | proposed |
 | [A run appends its events, and is held to scale budgets](0058-a-run-appends-its-events-and-is-held-to-scale-budgets.md) | Runs | proposed |
 | [A tool that saves no plan is planned again and must match](0059-a-tool-that-saves-no-plan-is-planned-again-and-must-match.md) | Runs | accepted |
+| [An `adopt: replace` removes what exists and makes it again from the document](0060-an-adopt-replace-removes-what-exists-and-makes-it-again.md) | Targets | proposed |
+| [A configuration management target destroys by applying the document's inverse](0061-a-configuration-management-target-destroys-by-applying-the-inverse.md) | Targets | proposed |
+| [A configuration management document stores its teardown beside it, and `destroy` runs it](0062-a-configuration-management-document-stores-its-teardown-beside-it-and-destroy-runs-it.md) | Targets | proposed |
+| [A fault is a document the lab proves per environment](0063-a-fault-is-a-document-the-lab-proves.md) | Testing | accepted |
 | [cloud-init delivers a secret file over SSH and the user-data waits for it](0065-cloud-init-delivers-a-secret-file-over-ssh-and-the-user-data-waits.md) | Targets | proposed |

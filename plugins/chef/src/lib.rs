@@ -22,6 +22,7 @@
 #![allow(clippy::result_large_err)]
 
 mod emit;
+mod inverse;
 mod runner;
 mod schemas;
 mod sort;

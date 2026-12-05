@@ -286,6 +286,7 @@ fn the_target_declares_what_it_is_and_can_express() {
             "exec",
             "file",
             "group",
+            "mount",
             "package",
             "packageRepository",
             "service",
@@ -1033,7 +1034,7 @@ fn an_unknown_type_names_the_types_that_work_and_the_line() {
     assert_eq!(
         err.msg,
         "unsupported resource type \"Firewall.Rule\" on this target: it is not one of the \
-         shared types (cron, exec, file, group, package, packageRepository, service, user), and a cloud-config module \
+         shared types (cron, exec, file, group, mount, package, packageRepository, service, user), and a cloud-config module \
          is written by its key, such as ntp or apt"
     );
     assert_eq!((err.pos.file.as_str(), err.pos.line), ("site.yaml", 11));
@@ -1283,4 +1284,15 @@ fn a_cron_job_is_a_file_in_cron_d() {
 fn a_download_is_refused() {
     let err = refusal("    - id: tool\n      type: file\n      params:\n        path: /usr/local/bin/tool\n        source: https://example.com/tool\n        checksum: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n");
     assert_eq!(err.rule, "unsupported-param", "{}", err.msg);
+}
+
+#[test]
+fn a_mount_is_an_fstab_line_mounted_at_the_end() {
+    let text = user_data("    - id: data\n      type: mount\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n");
+    assert!(
+        text.contains("mkdir -p /srv/data && printf '%s\\n' '/dev/sdb1 /srv/data ext4 defaults 0 0' >> /etc/fstab && mount /srv/data"),
+        "{text}"
+    );
+    let err = refusal("    - id: data\n      type: mount\n      state: unmounted\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n");
+    assert_eq!(err.rule, "unsupported-state", "{}", err.msg);
 }

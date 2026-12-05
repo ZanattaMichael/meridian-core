@@ -10,7 +10,7 @@ or `chef-run` for another machine.
 | | |
 |---|---|
 | Category | Configuration management |
-| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `exec` ([reference](../reference/resource-types.md)), and any Chef resource beside them: `template`, `remote_file`, `native/package` ([Chef resources beside the six](#chef-resources-beside-the-six)) |
+| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount`, `exec` ([reference](../reference/resource-types.md)), and any Chef resource beside them: `template`, `remote_file`, `native/package` ([Chef resources beside the six](#chef-resources-beside-the-six)) |
 | `dependsOn` | Yes, as recipe order. A recipe runs top to bottom, so the dependency graph is flattened into one sequence |
 | `notifies` | Native: `notifies`, delayed to the end of the run. Actions `restart`, `reload`, `start`, `stop` on a service, `run` on an exec, any action word on a Chef resource of its own. The action is kept: a reload stays a reload |
 | `runtimeWhen` | Yes: one line of Ruby in an `only_if` guard |
@@ -19,6 +19,7 @@ or `chef-run` for another machine.
 | References | `${id.param}` is settled from the document when it is compiled; anything else in `${...}` is refused, and `$${` is a literal `${` ([rules](../reference/resource-types.md#references)) |
 | Plan | On this machine, yes: `--why-run`. For another machine, no: `chef-run` has no dry run, so the plan is reported as unknown |
 | Apply | Yes |
+| Destroy | Yes: the document's inverse, compiled into a cookbook of its own at destroy time and converged. A resource with no absent action is left in place and named. See [Destroy](#destroy) |
 | Outputs | No. A recipe produces no values for a later stage to read |
 | Editor schemas | Yes: `meridian schema sync` asks `chef-resource-inspector` what each resource takes. See [Editor schemas](#editor-schemas) |
 | Compiles to | `cookbooks/meridian_<name>/metadata.rb` and `recipes/default.rb` |
@@ -126,6 +127,7 @@ Unlisted params (`unsupported-param`) and states (`unsupported-state`) are refus
 | `user` | `user` | `present` (`:create`, default), `absent` (`:remove`) | `name` (`username`), `uid`, `home`, `shell`, `system`, `groups` | `name` |
 | `group` | `group` | `present` (`:create`, default), `absent` (`:remove`) | `name` (`group_name`), `gid`, `system` | `name` |
 | `cron` | `cron`, named by `name` | `present` (`:create`, default), `absent` (`:delete`) | `name`, `command`, `user`, `minute`, `hour`, `day`, `month`, `weekday` | `name`, `command` |
+| `mount` | `mount` | `mounted` (`[:mount, :enable]`, default), `unmounted` (`[:umount, :enable]`), `absent` (`[:umount, :disable]`) | `path` (`mount_point`), `device` (`UUID=`/`LABEL=` as `device_type`), `fstype`, `options`; a `directory` for the mount point first | `path`; `device`, `fstype` unless `absent` |
 | `exec` | `execute` | none; an exec has no state and always has `action :run` | `command`, `chdir` (`cwd`), `creates`, `shell` | `command` |
 
 - The **id is the Chef resource name**; the managed thing comes from `name` or `path`. Two
@@ -266,6 +268,30 @@ Expected process to exit with [0], but received '3'
 | anything else | `resource-failed`, `timed-out` for a command timeout, or `unreachable`, `auth-failed`, `timed-out` or `reboot-required` when the message says so |
 
 `chef-run` reports no failures; its own error stands.
+
+## Destroy
+
+Chef keeps no record of what a recipe declared, so `meridian destroy` compiles the document's
+**inverse** into a cookbook of its own at destroy time and converges it
+([decision 0061](../decisions/0061-a-configuration-management-target-destroys-by-applying-the-inverse.md)).
+`meridian destroy` converges it with `chef-client`; `meridian plan --destroy` runs it with
+`--why-run` on this machine (a `chef-run` plan stays unknown, as an apply does).
+
+| Resource | Its inverse |
+|---|---|
+| `package`, `user`, `group`, `cron`, `apt_repository`, `yum_repository` | `action :remove` |
+| `file`, `template`, `cookbook_file`, `remote_file`, `link` | `action :delete` |
+| `service` | `action [:stop, :disable]` |
+| `mount` | `action [:umount, :disable]`, which removes the mount and its /etc/fstab line |
+| `directory` | left in place: `action :delete` fails on a non-empty directory, so Meridian removes only what the document made |
+| `execute`, or a resource with no absent action | left in place, and named in the output with `unsupported-destroy` |
+
+The resources run in the reverse of the recipe's order, so a service is stopped before the
+package it needs is removed, and the guards and notifications of the forward recipe have no
+meaning in the inverse. The inverse is a cookbook of its own, `cookbooks/<cookbook>_destroy`,
+so `chef-run` reaches it as it reaches any cookbook's default recipe. The compiled artifact is
+unchanged: the destroy cookbook is written only when a destroy runs. A property that reads a
+secret from the node is dropped, because a destroy is not handed the document's secrets.
 
 ## Settings
 
