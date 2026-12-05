@@ -150,6 +150,7 @@ async fn serve_async(plugin: Plugin) -> Result<(), ServeError> {
             .unwrap_or_default(),
         destroys: plugin.runner.as_ref().is_some_and(|r| r.destroys()),
         inspects: plugin.runner.as_ref().is_some_and(|r| r.inspects()),
+        checks: plugin.runner.as_ref().is_some_and(|r| r.checks()),
         acts: plugin.runner.as_ref().map(|r| r.acts()).unwrap_or_default(),
         settings: plugin
             .runner
@@ -234,6 +235,9 @@ struct EmitterHandler {
     destroys: bool,
     /// Whether the runner reads one resource as it is now.
     inspects: bool,
+    /// Whether the runner reports read-only checks about a step's tool,
+    /// endpoint and credential.
+    checks: bool,
     /// The notify actions the runner performs itself.
     acts: Vec<crate::ActSchema>,
     /// What the runner can be configured with, for the host to list.
@@ -276,6 +280,7 @@ impl EmitterService for EmitterHandler {
             debug_levels: self.debug_levels.clone(),
             destroys: self.destroys,
             inspects: self.inspects,
+            checks: self.checks,
             acts: self.acts.iter().map(wire::act_schema_to_wire).collect(),
             import_formats: wire::import_formats_to_wire(
                 self.importer
@@ -667,5 +672,25 @@ impl RunnerService for RunnerHandler {
         .await
         .map_err(|e| Status::internal(format!("the runner panicked: {e}")))?;
         Ok(Response::new(wire::inspect_response(outcome)))
+    }
+
+    async fn check(
+        &self,
+        request: Request<pb::CheckRequest>,
+    ) -> Result<Response<pb::CheckResponse>, Status> {
+        if !self.runner.checks() {
+            return Err(Status::unimplemented("this plugin does not check"));
+        }
+        let request = request.into_inner();
+        let context = wire::context_from_wire(request.context).map_err(Status::invalid_argument)?;
+        let artifact = wire::artifact_from_wire(request.artifact);
+        let runner = Arc::clone(&self.runner);
+        let (endpoint, collect) = (request.endpoint, request.collect);
+        let outcome = tokio::task::spawn_blocking(move || {
+            runner.check(&context, &artifact, &endpoint, collect)
+        })
+        .await
+        .map_err(|e| Status::internal(format!("the runner panicked: {e}")))?;
+        Ok(Response::new(wire::check_response(outcome)))
     }
 }

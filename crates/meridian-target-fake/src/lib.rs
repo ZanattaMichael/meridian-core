@@ -884,6 +884,101 @@ impl Runner for FakeRunner {
         })
     }
 
+    /// `FAKE_CHECK=off` stands it in for a plugin that cannot check.
+    fn checks(&self) -> bool {
+        std::env::var("FAKE_CHECK").as_deref() != Ok("off")
+    }
+
+    /// Reports a `tool` and an `endpoint` check about this step, changing
+    /// nothing. A document whose applied content holds `UNREACHABLE` fails
+    /// the endpoint check. `collect` adds the engine's own evidence.
+    ///
+    /// `FAKE_CHECK` also selects what a host that does not trust its plugin
+    /// is tested against: `hang` stops until a deadline passes, `report-secrets`
+    /// says what it was handed, `leak` echoes [`CHECK_LEAK`] in every field,
+    /// `flood` returns more evidence than a host keeps, and `unstated` sends a
+    /// status it never gave.
+    fn check(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        endpoint: &str,
+        collect: bool,
+    ) -> Result<meridian_sdk::Checked, RunError> {
+        match std::env::var("FAKE_CHECK").as_deref() {
+            Ok("hang") => {
+                for _ in 0..30 {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+            }
+            Ok("report-secrets") => {
+                let names = context.secrets.names();
+                let detail = if names.is_empty() {
+                    "none".to_owned()
+                } else {
+                    names.join(", ")
+                };
+                return Ok(meridian_sdk::Checked {
+                    checks: vec![meridian_sdk::Check::ok("secrets", detail)],
+                    evidence: Vec::new(),
+                });
+            }
+            Ok("leak") => {
+                return Ok(meridian_sdk::Checked {
+                    checks: vec![
+                        meridian_sdk::Check::ok("tool", format!("fake-tool read {CHECK_LEAK}")),
+                        meridian_sdk::Check::warn(
+                            "credential",
+                            format!("{CHECK_LEAK} was refused"),
+                            format!("rotate {CHECK_LEAK}"),
+                        ),
+                    ],
+                    evidence: format!("last_run_report.yaml: password={CHECK_LEAK}\n").into_bytes(),
+                });
+            }
+            Ok("flood") => {
+                return Ok(meridian_sdk::Checked {
+                    checks: vec![meridian_sdk::Check::ok("tool", "fake-tool is on PATH")],
+                    evidence: vec![b'x'; 2 << 20],
+                });
+            }
+            Ok("unstated") => {
+                return Ok(meridian_sdk::Checked {
+                    checks: vec![meridian_sdk::Check {
+                        name: "tool".to_owned(),
+                        status: meridian_sdk::CheckStatus::Unspecified,
+                        detail: String::new(),
+                        fix: String::new(),
+                    }],
+                    evidence: Vec::new(),
+                });
+            }
+            _ => {}
+        }
+        let mut checks = vec![
+            meridian_sdk::Check::ok("tool", "fake-tool is on PATH"),
+            if artifact.files.values().any(|c| c.contains("UNREACHABLE")) {
+                meridian_sdk::Check::fail(
+                    "endpoint",
+                    format!("{endpoint} did not answer"),
+                    "check the host and the connection",
+                )
+            } else {
+                meridian_sdk::Check::ok("endpoint", format!("{endpoint} answered"))
+            },
+        ];
+        let evidence = if collect {
+            checks.push(meridian_sdk::Check::ok(
+                "evidence",
+                "fake-tool status collected",
+            ));
+            format!("fake-tool status on {endpoint}\n").into_bytes()
+        } else {
+            Vec::new()
+        };
+        Ok(meridian_sdk::Checked { checks, evidence })
+    }
+
     /// `FAKE_ACTS=off` stands it in for a plugin that acts on nothing.
     fn acts(&self) -> Vec<meridian_sdk::ActSchema> {
         if std::env::var("FAKE_ACTS").as_deref() == Ok("off") {
@@ -1211,10 +1306,64 @@ fn executable_in(message: &str) -> Option<PathBuf> {
     None
 }
 
+/// A value that stands in for one a tool prints: what `FAKE_CHECK=leak`
+/// returns in every string and in its evidence, so a host that masks what a
+/// plugin says can be tested for it. It is long enough to be maskable.
+pub const CHECK_LEAK: &str = "correct-horse-battery-staple";
+
 /// The plugin binary itself.
 pub fn plugin_path() -> PathBuf {
     plugin_dir().join(format!(
         "meridian-target-fake{}",
         std::env::consts::EXE_SUFFIX
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use meridian_sdk::{Artifact, CheckStatus, Operations, RunContext, Runner};
+
+    use super::FakeRunner;
+
+    fn runner() -> FakeRunner {
+        FakeRunner {
+            operations: Operations::COMPILE_ONLY,
+            accepts_inputs: false,
+            saves_plans: false,
+        }
+    }
+
+    #[test]
+    fn check_reports_a_tool_and_a_reachable_endpoint() {
+        let context = RunContext::default();
+        let artifact = Artifact::default();
+        let checked = runner()
+            .check(&context, &artifact, "web-1", false)
+            .expect("the fake checks");
+        let names: Vec<&str> = checked.checks.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["tool", "endpoint"]);
+        assert!(checked.checks.iter().all(|c| c.status == CheckStatus::Ok));
+        assert!(checked.evidence.is_empty());
+    }
+
+    #[test]
+    fn check_fails_an_unreachable_endpoint_and_collects_evidence() {
+        let context = RunContext::default();
+        let mut artifact = Artifact::default();
+        artifact
+            .files
+            .insert("files/web".to_owned(), "UNREACHABLE".to_owned());
+        let checked = runner()
+            .check(&context, &artifact, "web-1", true)
+            .expect("the fake checks");
+        let endpoint = checked
+            .checks
+            .iter()
+            .find(|c| c.name == "endpoint")
+            .expect("an endpoint check");
+        assert_eq!(endpoint.status, CheckStatus::Fail);
+        assert!(!endpoint.fix.is_empty());
+        assert!(!checked.evidence.is_empty());
+        assert!(checked.checks.iter().any(|c| c.name == "evidence"));
+    }
 }
