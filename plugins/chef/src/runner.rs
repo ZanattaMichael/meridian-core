@@ -17,6 +17,8 @@ use meridian_sdk::{
 };
 use meridian_sdk::{settings, Setting};
 
+use crate::inverse;
+
 /// What `--tool-debug` adds to `chef-client` on this machine, level 1 first.
 pub const DEBUG: &[meridian_sdk::debug::DebugLevel] = &[
     meridian_sdk::debug::DebugLevel::args(&["-l", "info"]),
@@ -142,17 +144,49 @@ impl ChefRunner {
 
     /// Writes the cookbook to the work directory and names it.
     fn prepare(&self, context: &RunContext, artifact: &Artifact) -> Result<String, RunError> {
-        let cookbook = artifact.files.keys().find_map(|path| {
-            path.strip_prefix("cookbooks/")?
-                .strip_suffix("/recipes/default.rb")
-        });
-        let Some(cookbook) = cookbook else {
-            return Err(RunError::new(
-                "the artifact holds no cookbook; it was not compiled by this plugin",
-            ));
-        };
+        let cookbook = cookbook_of(artifact)?;
         write_artifact(&context.work_dir, artifact)?;
-        Ok(cookbook.to_owned())
+        Ok(cookbook)
+    }
+
+    /// Writes the cookbook with the inverse recipe added beside the forward
+    /// one, and names the cookbook and the resources the inverse could not
+    /// remove.
+    fn prepare_destroy(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+    ) -> Result<(String, Vec<inverse::Kept>), RunError> {
+        let cookbook = cookbook_of(artifact)?;
+        let default = format!("cookbooks/{cookbook}/recipes/default.rb");
+        let source = artifact.files.get(&default).ok_or_else(|| {
+            RunError::new(format!(
+                "the artifact has no {default}; it was not compiled by this plugin"
+            ))
+        })?;
+        let (recipe, kept) = inverse::destroy_recipe(source).map_err(RunError::new)?;
+        // The inverse is a cookbook of its own, so `chef-run` — which
+        // converges a cookbook's default recipe — runs it as `chef-client`
+        // local mode does; a recipe beside the forward one could not be
+        // reached that way.
+        let destroy = format!("{cookbook}_destroy");
+        let metadata = format!(
+            "{}\nname {}\nversion '0.1.0'\ndescription {}\n",
+            inverse::HEADER,
+            crate::emit::quote(&destroy),
+            crate::emit::quote(&format!(
+                "Compiled by Meridian to remove what the document {cookbook} applied."
+            )),
+        );
+        let mut on_disk = artifact.clone();
+        on_disk
+            .files
+            .insert(format!("cookbooks/{destroy}/metadata.rb"), metadata);
+        on_disk
+            .files
+            .insert(format!("cookbooks/{destroy}/recipes/default.rb"), recipe);
+        write_artifact(&context.work_dir, &on_disk)?;
+        Ok((destroy, kept))
     }
 
     fn converge_here(
@@ -167,13 +201,14 @@ impl ChefRunner {
             // whoever the document names.
             return Err(credential_for_this_machine("chef-client", credential));
         }
+        let runlist = format!("recipe[{cookbook}]");
         let attributes = secret_attributes(context)?;
         let mut tool = Tool::new(&self.client)
             // Local mode takes the directory it runs in for the repository
             // when it holds a `cookbooks` directory, which the work
             // directory does.
             .args(["--local-mode", "--no-color", "--force-formatter"])
-            .args(["--override-runlist", &format!("recipe[{cookbook}]")])
+            .args(["--override-runlist", &runlist])
             .debug(meridian_sdk::debug::pick(DEBUG, context.debug_level))
             .dir(&context.work_dir);
         if let Some(attributes) = &attributes {
@@ -205,6 +240,36 @@ impl ChefRunner {
         }
         Err(error)
     }
+}
+
+/// Names each resource the inverse could not remove, so a destroy's preview
+/// says what it would leave in place just as the destroy itself does.
+fn name_kept(kept: &[inverse::Kept], log: &dyn Log) {
+    for k in kept {
+        log.err(&format!(
+            "meridian: [{}]: {} was not removed: {}",
+            meridian_sdk::rules::UNSUPPORTED_DESTROY.name,
+            k.resource,
+            k.reason
+        ));
+    }
+}
+
+/// The name of the cookbook the artifact holds: the one directory under
+/// `cookbooks/` with a `recipes/default.rb`.
+fn cookbook_of(artifact: &Artifact) -> Result<String, RunError> {
+    artifact
+        .files
+        .keys()
+        .find_map(|path| {
+            path.strip_prefix("cookbooks/")?
+                .strip_suffix("/recipes/default.rb")
+        })
+        .filter(|name| !name.contains('/'))
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            RunError::new("the artifact holds no cookbook; it was not compiled by this plugin")
+        })
 }
 
 /// The document's secrets as node attributes, in files only the user can
@@ -495,6 +560,107 @@ impl Runner for ChefRunner {
             changes,
             outputs: Vec::new(),
         })
+    }
+
+    /// Chef keeps no record of what a recipe declared, so `destroy` is
+    /// Meridian's: it compiles the recipe's inverse into a cookbook of its own
+    /// and converges it. A resource whose action has no absent counterpart is
+    /// left in place and reported.
+    fn destroys(&self) -> bool {
+        true
+    }
+
+    fn plan_destroy(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        log: &dyn Log,
+    ) -> Result<Plan, RunError> {
+        let (cookbook, kept) = self.prepare_destroy(context, artifact)?;
+        name_kept(&kept, log);
+        match self.transport_for(&context.host) {
+            Transport::Local => Ok(Plan {
+                changes: self.converge_here(context, &cookbook, true, log)?.0,
+                unknown: false,
+                saved: None,
+            }),
+            Transport::Remote => {
+                log.out(&format!(
+                    "chef-run cannot preview a run on {}, so what a destroy would change is not known",
+                    context.host
+                ));
+                Ok(Plan {
+                    changes: Vec::new(),
+                    unknown: true,
+                    saved: None,
+                })
+            }
+        }
+    }
+
+    fn destroy(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        log: &dyn Log,
+    ) -> Result<Vec<Change>, RunError> {
+        let (cookbook, kept) = self.prepare_destroy(context, artifact)?;
+        name_kept(&kept, log);
+        let changes = match self.transport_for(&context.host) {
+            Transport::Local => self.converge_here(context, &cookbook, false, log)?.0,
+            Transport::Remote => {
+                if !context.secrets.is_empty() {
+                    return Err(RunError::new(format!(
+                        "chef-run has no private way to hand a secret to {}: it takes attributes \
+                         on its command line only, where every user of this machine could read \
+                         them. Run chef-client on the host, with the local transport, or keep \
+                         the secret out of this document",
+                        context.host
+                    )));
+                }
+                // The core checked the host already; this runner is the
+                // last thing between it and chef-run's command line.
+                meridian_sdk::check_host(&context.host).map_err(|why| {
+                    RunError::new(format!("chef-run cannot be given this host: {why}"))
+                })?;
+                let agent = agent_for(&self.agent, context.credential.as_ref(), log)?;
+                let mut tool = Tool::new(&self.run);
+                if let Some(user) = context.credential.as_ref().and_then(|c| c.text("user")) {
+                    tool = tool.args(["--user", user]);
+                }
+                if let Some(agent) = &agent {
+                    tool = agent.tell(tool);
+                }
+                let debug = match meridian_sdk::debug::pick(CHEF_RUN_DEBUG, context.debug_level) {
+                    Some(level) => Some(chef_run_debug(context, level)?),
+                    None => None,
+                };
+                if let Some((config, _)) = &debug {
+                    tool = tool
+                        .arg("--config")
+                        .arg(config.to_string_lossy().into_owned());
+                }
+                let ran = tool
+                    .arg(&context.host)
+                    .arg(format!("cookbooks/{cookbook}"))
+                    .args(self.extra_args.iter().cloned())
+                    .dir(&context.work_dir)
+                    .run_ok("chef-run could not converge the destroy cookbook", log);
+                if let Some((_, logs)) = &debug {
+                    relay_chef_run_log(logs, log);
+                }
+                ran?;
+                drop(agent);
+                log.out("chef-run does not report which resources it changed");
+                Vec::new()
+            }
+        };
+        let mut changes = changes;
+        for change in &mut changes {
+            change.action = ChangeAction::Delete;
+            change.summary = "removed".to_owned();
+        }
+        Ok(changes)
     }
 
     fn inspects(&self) -> bool {

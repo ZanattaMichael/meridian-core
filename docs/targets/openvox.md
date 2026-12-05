@@ -11,7 +11,7 @@ of Puppet: `puppet apply` on the machine itself, or OpenBolt for another machine
 | | |
 |---|---|
 | Category | configuration management |
-| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `exec` ([reference](../reference/resource-types.md), and [below](#resource-reference) for what each becomes), and any Puppet type beside them: `augeas`, `mysql::db`, `native/file` ([below](#puppet-types-beside-the-six)) |
+| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount`, `exec` ([reference](../reference/resource-types.md), and [below](#resource-reference) for what each becomes), and any Puppet type beside them: `augeas`, `mysql::db`, `native/file` ([below](#puppet-types-beside-the-six)) |
 | `dependsOn` | Yes, as `require`. OpenVox orders by declared relationships, so the dependency graph survives into the manifest intact |
 | `notifies` | Native: `notify`. A service can be restarted (`restart` or `refresh`); an exec can be `run`; a Puppet type of its own can be refreshed (`refresh`) |
 | Not supported | `action: reload`, `start` or `stop` on a service, and notifying a `package`, `file`, `user` or `group`. A refresh restarts a service and takes no argument, and the other types do nothing on one. The compile refuses these and says why; it does not turn a reload into a restart |
@@ -23,6 +23,7 @@ of Puppet: `puppet apply` on the machine itself, or OpenBolt for another machine
 | References (`${id.param}`) | Yes, settled at compile time to the value the document declares. Anything that cannot be settled is refused. See [References](#references) |
 | Plan | Yes: the tool's own `--noop` run |
 | Apply | Yes |
+| Destroy | Yes: the document's inverse, applied with the Puppet target's own destroy. See [Destroy](#destroy) |
 | Outputs | No. OpenVox has nothing to hand to a later stage |
 | Compiles to | `manifests/init.pp`, `site.pp` |
 | Plugin binary | `meridian-target-openvox` |
@@ -290,6 +291,10 @@ Cannot be notified.
 
 Puppet's `cron`, as on the [Puppet target](puppet.md): `day` is `monthday`. Cannot be notified.
 
+### mount
+
+Puppet's `mount`, as on the [Puppet target](puppet.md): `path` is `name`. Cannot be notified.
+
 ### packageRepository
 
 | In the document | In the manifest |
@@ -478,6 +483,15 @@ Both install `puppet`. Before a local run the plugin checks the `implementation`
 | `off` | Does not ask. Saves under a second per session. |
 
 Over OpenBolt the node's agent is not checked.
+
+## Destroy
+
+OpenVox keeps no record of what a manifest declared, so `meridian destroy` compiles the
+document's **inverse** into a manifest at destroy time and applies it with the `puppet` the
+document asked for, after the same check that refuses a `puppet` which is not OpenVox. It is
+[the Puppet target's own destroy](../targets/puppet.md#destroy)
+([decision 0061](../decisions/0061-a-configuration-management-target-destroys-by-applying-the-inverse.md)):
+the same inverse and the same table, with OpenVox's `puppet` and OpenBolt in place of Puppet's.
 
 ## Editor schemas
 

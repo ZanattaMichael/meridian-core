@@ -19,7 +19,7 @@ pub(crate) fn retarget(
     let text = std::fs::read_to_string(file)
         .map_err(|e| Failure::Message(format!("{name}: cannot read file: {e}")))?;
     // Only a document that reads is moved.
-    let bundle = load(&[file.to_path_buf()], state_dir)?;
+    let bundle = load(&[file.to_path_buf()], state_dir, false)?;
     let registry = registry(plugins)?;
     let Some(new) = registry.target(to) else {
         return Err(Failure::Message(format!(
@@ -97,6 +97,10 @@ pub(crate) fn retarget(
         }
         Adoption::Import => None,
         Adoption::Converge => None,
+        Adoption::Replace => Some(format!(
+            "{to} takes over only by replacing: its first apply removes and makes each resource \
+             again"
+        )),
         Adoption::None => Some(format!(
             "{to} cannot adopt what exists: its first apply creates every resource again"
         )),
@@ -134,6 +138,7 @@ pub(crate) fn retarget(
                 format!(", {} adopted", count(m.adopted.len(), "resource"))
             }
             Adoption::Converge => ", which converges on what exists".to_owned(),
+            Adoption::Replace => ", which replaces what exists".to_owned(),
             _ => String::new(),
         };
         outln!("{}: {} -> {to}{adopted}", m.name, m.from);

@@ -6,7 +6,7 @@ use crate::*;
 /// meridian can write. The value goes from standard input to protected
 /// memory to the store, and is in nothing this prints.
 pub(crate) fn set_secret(name: &str, files: &[PathBuf], state_dir: &Path) -> Result<(), Failure> {
-    let bundle = load(files, state_dir)?;
+    let bundle = load(files, state_dir, false)?;
     let Some(places) = meridian_orchestrator::places_declared(&bundle.documents, name) else {
         let known = meridian_orchestrator::names_declared(&bundle.documents);
         return Err(Failure::Message(if known.is_empty() {
@@ -58,7 +58,7 @@ pub(crate) fn set_secret(name: &str, files: &[PathBuf], state_dir: &Path) -> Res
 pub(crate) fn check_secrets(files: &[PathBuf], state_dir: &Path) -> Result<(), Failure> {
     use meridian_orchestrator::check_declared;
     use meridian_secret::Probe;
-    let bundle = load(files, state_dir)?;
+    let bundle = load(files, state_dir, false)?;
     let (mut declared, mut unanswered) = (0, 0);
     let (mut credentials_declared, mut credentials_unanswered) = (0, 0);
     let mut documents = Vec::new();

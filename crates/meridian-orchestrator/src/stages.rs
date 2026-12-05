@@ -96,6 +96,84 @@ pub fn selected(bundle: &Bundle, selector: &Selector, data: &Data) -> usize {
     stages(bundle, selector, data).len()
 }
 
+/// The resources a run picks that take over what exists by replacing it: their
+/// ids, in stage order. An apply of one of these removes and makes each again,
+/// so a caller asks before it runs.
+pub fn replacing_resources(bundle: &Bundle, selector: &Selector, data: &Data) -> Vec<String> {
+    let all: Vec<StageId> = stages(bundle, selector, data)
+        .iter()
+        .map(Stage::id)
+        .collect();
+    replacing_resources_of(bundle, selector, data, &all)
+}
+
+/// The resources the selected stages named in `of` declare as taking over by
+/// replacing: their ids, in stage order. The fallback for a stage a preview
+/// could not plan, which cannot say whether it would take anything over, so
+/// the document's own `adopt: replace` is the safe answer for it. Only the
+/// stages named are read, so a caller adds this for the stages the preview did
+/// not reach and leaves out the ones it did.
+pub fn replacing_resources_of(
+    bundle: &Bundle,
+    selector: &Selector,
+    data: &Data,
+    of: &[StageId],
+) -> Vec<String> {
+    let mut ids = Vec::new();
+    for stage in stages(bundle, selector, data) {
+        if !of.contains(&stage.id()) {
+            continue;
+        }
+        let resources = match stage.document() {
+            Document::Infrastructure(d) => d.spec.resources,
+            Document::ResourceSet(d) => d.spec.resources,
+        };
+        for resource in resources {
+            if resource.adopt == "replace" {
+                ids.push(resource.id);
+            }
+        }
+    }
+    ids
+}
+
+/// The stages a run picks that declare a resource taking over by replacing
+/// it: their ids. A preview that did not plan one of these cannot say whether
+/// it would take anything over, so an unconfirmed apply falls back to the
+/// document's own declaration for it.
+pub fn stages_replacing(bundle: &Bundle, selector: &Selector, data: &Data) -> Vec<StageId> {
+    stages(bundle, selector, data)
+        .into_iter()
+        .filter(|stage| {
+            let resources = match stage.document() {
+                Document::Infrastructure(d) => d.spec.resources,
+                Document::ResourceSet(d) => d.spec.resources,
+            };
+            resources.iter().any(|resource| resource.adopt == "replace")
+        })
+        .map(|stage| stage.id())
+        .collect()
+}
+
+/// The resources a plan reports as `adopt`: the ones an apply would take
+/// over as they are. What a plan would actually do, not what a document
+/// declares: an `adopt: replace` left on a document reports an adoption
+/// only while there is something to take over, and nothing after the first
+/// apply. An unconfirmed apply asks about these and no others.
+pub fn adopting(report: &RunReport) -> Vec<String> {
+    let mut ids = Vec::new();
+    for stage in &report.stages {
+        if let Outcome::Planned(plan) = &stage.outcome {
+            for change in &plan.changes {
+                if change.action == meridian_sdk::ChangeAction::Adopt {
+                    ids.push(change.resource.clone());
+                }
+            }
+        }
+    }
+    ids
+}
+
 /// Whether a document of this kind can be aimed at a target of this
 /// category, and if not, why.
 ///

@@ -10,7 +10,7 @@ Compiles a ResourceSet into a Puppet class and node statement, applied with
 | | |
 |---|---|
 | Category | Configuration management |
-| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `exec` ([reference](../reference/resource-types.md)), and any Puppet type beside them: `augeas`, `mysql::db`, `native/file` ([Puppet types beside the six](#puppet-types-beside-the-six)) |
+| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount`, `exec` ([reference](../reference/resource-types.md)), and any Puppet type beside them: `augeas`, `mysql::db`, `native/file` ([Puppet types beside the six](#puppet-types-beside-the-six)) |
 | `dependsOn` | Yes, as `require`. Puppet orders by declared relationships, so the dependency graph survives into the manifest intact |
 | `notifies` | Native: `notify`. A service can be restarted (`restart` or `refresh`); an exec can be `run`; a Puppet type of its own can be refreshed (`refresh`) |
 | `runtimeWhen` | No. A catalog is compiled before it reaches the node, so there is nothing left to evaluate at apply time. Refused |
@@ -19,6 +19,7 @@ Compiles a ResourceSet into a Puppet class and node statement, applied with
 | References | `${id.param}` is settled from the document when it is compiled; anything else in `${...}` is refused, and `$${` is a literal `${` ([rules](../reference/resource-types.md#references)) |
 | Plan | Yes: `--noop`, with `--detailed-exitcodes`. Every resource reports whether it would change |
 | Apply | Yes |
+| Destroy | Yes: the document's inverse, compiled into a manifest at destroy time and applied. A declaration with no `ensure` is left in place and named. See [Destroy](#destroy) |
 | Outputs | No. A manifest produces no values for a later stage to read |
 | Editor schemas | Yes: `meridian schema sync` asks `puppet describe` what each type takes. See [Editor schemas](#editor-schemas) |
 | Compiles to | `manifests/init.pp` and `site.pp` |
@@ -133,6 +134,7 @@ Unlisted params (`unsupported-param`) and states (`unsupported-state`) are refus
 | `user` | `user` | `present` (default), `absent` | `name`, `uid`, `home`, `shell`, `system`, `groups` | `name` |
 | `group` | `group` | `present` (default), `absent` | `name`, `gid`, `system` | `name` |
 | `cron` | `cron` | `present` (default), `absent` | `name`, `command`, `user`, `minute`, `hour`, `day` (`monthday`), `month`, `weekday` | `name`, `command` |
+| `mount` | `mount` | `mounted` (default), `unmounted`, `absent` | `path` (`name`), `device`, `fstype`, `options`; a `file` directory for the mount point, required first | `path`; `device`, `fstype` unless `absent` |
 | `exec` | `exec` | none; an exec has no state | `command`, `chdir` (`cwd`), `creates`, `shell` | `command` |
 
 - The **id is the Puppet title**; the managed name comes from `name` or `path`. Two
@@ -277,6 +279,28 @@ Over Bolt, a `failure` event in the JSON report is the same on the target
 named; a target Bolt could not reach is `unreachable`, with the error's
 `kind` as the tool code. A message that names a refused login or a timeout
 gives that cause instead.
+
+## Destroy
+
+Puppet keeps no record of what a manifest declared, so `meridian destroy` compiles the
+document's **inverse** into a manifest at destroy time and applies it
+([decision 0061](../decisions/0061-a-configuration-management-target-destroys-by-applying-the-inverse.md)).
+`meridian destroy` applies it; `meridian plan --destroy` applies it with `--noop`.
+
+| Declaration | Its inverse |
+|---|---|
+| a declaration that carries `ensure` | the same type with `ensure => absent`, keeping the attributes that find it: the namevar, and `user`/`target` for a `cron`, `provider` for a `package` |
+| `service` | `ensure => stopped` and `enable => false` |
+| a `file` whose `ensure` is `directory` | left in place: `absent` removes a directory recursively, so Meridian removes only what the document made |
+| a declaration with no `ensure` — `exec`, or a native type written without a state | left in place, and named in the output with `unsupported-destroy` |
+
+The declarations run in the reverse of the manifest's order, so a service is stopped before the
+package it needs is removed. A declaration keeps its namevar and the attributes that find the
+resource — `user` and `target` for a `cron`, `provider` for a `package` — and drops the rest. A
+resource that carries `runtimeWhen` never reaches the inverse: a Puppet catalog is compiled
+before it reaches the node, so the compile refuses that condition rather than compile it away.
+The compiled artifact is unchanged: the inverse manifest stands in for `manifests/init.pp` only
+when a destroy runs.
 
 ## Settings
 

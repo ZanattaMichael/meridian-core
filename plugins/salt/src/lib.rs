@@ -1,8 +1,9 @@
 //! Compiles a Meridian resource tree into a Salt state file and top file, and
 //! runs it with `salt-call --local` or `salt-ssh`.
 //!
-//! The library depends on `meridian-sdk` and nothing else of Meridian's but
-//! the shared YAML writer. The binary that serves it over the plugin protocol
+//! The library depends on `meridian-sdk`, the shared YAML writer, and the
+//! shared YAML reader the inverse of a state file is derived with. The binary
+//! that serves it over the plugin protocol
 //! is `main.rs`; the library is ordinary code, so the emitter can be tested
 //! without a process boundary.
 //!
@@ -15,6 +16,7 @@
 
 mod emit;
 mod inspect;
+mod inverse;
 mod runner;
 mod schemas;
 mod sort;
