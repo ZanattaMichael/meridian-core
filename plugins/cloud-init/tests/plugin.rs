@@ -134,7 +134,7 @@ fn the_host_learns_what_the_plugin_is_from_the_plugin() {
             native_notify: false,
             synthetic_notify: true,
             runtime_condition: false,
-            secrets: false,
+            secrets: true,
             credentials: false,
             cloud_credentials: false,
             adopt: meridian_sdk::Adoption::None,

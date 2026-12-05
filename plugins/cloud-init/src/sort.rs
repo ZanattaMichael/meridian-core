@@ -105,29 +105,37 @@ pub(crate) fn arrange(
             Item::Repository(_) => Phase::Repositories,
             Item::Commands(_) => Phase::Commands,
             Item::File(file) => {
-                let waits_for_owner = created_users.contains(file.owner.as_str())
-                    || created_groups.contains(file.group.as_str());
-                let waits_for_dependency = dependencies
-                    .get(unit.id.as_str())
-                    .into_iter()
-                    .flatten()
-                    .any(|dependency| {
-                        matches!(
-                            phases.get(*dependency),
-                            Some(
-                                Phase::Groups
-                                    | Phase::Users
-                                    | Phase::Repositories
-                                    | Phase::Packages
-                                    | Phase::DeferredFiles
-                            )
-                        )
-                    });
-                if waits_for_owner || waits_for_dependency {
-                    deferred.push(index);
+                // A delivered file is never written by cloud-init; it exists
+                // only after Meridian writes it over SSH. Nothing cloud-init
+                // writes may depend on it, so it is placed late, after the
+                // files cloud-init writes itself.
+                if file.delivered {
                     Phase::DeferredFiles
                 } else {
-                    Phase::Files
+                    let waits_for_owner = created_users.contains(file.owner.as_str())
+                        || created_groups.contains(file.group.as_str());
+                    let waits_for_dependency = dependencies
+                        .get(unit.id.as_str())
+                        .into_iter()
+                        .flatten()
+                        .any(|dependency| {
+                            matches!(
+                                phases.get(*dependency),
+                                Some(
+                                    Phase::Groups
+                                        | Phase::Users
+                                        | Phase::Repositories
+                                        | Phase::Packages
+                                        | Phase::DeferredFiles
+                                )
+                            )
+                        });
+                    if waits_for_owner || waits_for_dependency {
+                        deferred.push(index);
+                        Phase::DeferredFiles
+                    } else {
+                        Phase::Files
+                    }
                 }
             }
         };
@@ -150,6 +158,7 @@ pub(crate) fn arrange(
     let mut late_files = Vec::new();
     for Placed { id, pos, item } in units {
         match item {
+            Item::File(item) if item.delivered => config.delivered.push(Placed { id, pos, item }),
             Item::File(item) if item.defer => late_files.push(Placed { id, pos, item }),
             Item::File(item) => config.files.push(Placed { id, pos, item }),
             Item::Group(item) => config.groups.push(Placed { id, pos, item }),

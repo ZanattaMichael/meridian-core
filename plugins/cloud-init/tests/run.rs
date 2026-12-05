@@ -4,10 +4,11 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use meridian_plugin_testkit::{artifact, scratch, stand_in, KeptLog};
-use meridian_sdk::{Artifact, ChangeAction, RunContext, Runner, Value};
-use meridian_target_cloud_init::{CloudInitRunner, Wait};
+use meridian_plugin_testkit::{artifact, scratch, secrets, stand_in, KeptLog};
+use meridian_sdk::{Artifact, ChangeAction, RunContext, Runner, SecretRef, Value};
+use meridian_target_cloud_init::{CloudInitRunner, Sudo, Wait};
 
 const TMP: &str = env!("CARGO_TARGET_TMPDIR");
 
@@ -49,6 +50,8 @@ fn runner(dir: &Path, body: &str) -> CloudInitRunner {
         program: recording(dir, "cloud-init", body),
         validate: true,
         wait: None,
+        secret_wait: Duration::from_secs(5),
+        sudo: Sudo::Off,
         misconfigured: None,
     }
 }
@@ -210,15 +213,17 @@ fn user_data_cloud_init_rejects_never_becomes_the_seed() {
         assert_eq!(err.msg, "cloud-init rejected the user-data");
         assert_eq!(err.exit_code, Some(1));
         assert_eq!(err.failures[0].cause.as_str(), "invalid-config");
+        // A failure's fields are not printed in an assertion message: a
+        // runner that handles secrets must keep them out of whatever a panic
+        // writes, and the host does not trust a plugin to mask (CodeQL's
+        // "cleartext logging of sensitive information").
         assert!(
             err.output.contains("is not of type array"),
-            "{}",
-            err.output
+            "the tool's own output is carried"
         );
         assert!(
             err.command.ends_with("schema --config-file user-data"),
-            "{}",
-            err.command
+            "the command that ran is named"
         );
         assert!(err.changes.is_empty());
     }
@@ -232,6 +237,8 @@ fn a_missing_cloud_init_says_how_to_go_on_and_the_check_can_be_turned_off() {
         program: "meridian-no-such-cloud-init".into(),
         validate: true,
         wait: None,
+        secret_wait: Duration::from_secs(5),
+        sudo: Sudo::Off,
         misconfigured: None,
     };
     let err = runner
@@ -240,16 +247,14 @@ fn a_missing_cloud_init_says_how_to_go_on_and_the_check_can_be_turned_off() {
     assert!(
         err.msg
             .starts_with("could not run meridian-no-such-cloud-init: it is not installed"),
-        "{}",
-        err.msg
+        "the message says the program is missing"
     );
     assert!(
         err.msg.ends_with(
             "install it, name it with MERIDIAN_CLOUD_INIT, or set \
              MERIDIAN_CLOUD_INIT_VALIDATE=off to go without the check"
         ),
-        "{}",
-        err.msg
+        "the message says how to go on"
     );
 
     runner.validate = false;
@@ -347,14 +352,12 @@ fn a_failed_first_boot_fails_the_apply_and_keeps_what_was_done() {
     assert_eq!(err.exit_code, Some(1));
     assert!(
         err.output.contains("Runparts: 1 failures"),
-        "{}",
-        err.output
+        "the boot's own output is carried"
     );
     assert!(
         err.command
             .ends_with("web01.example.com cloud-init status --wait --long"),
-        "{}",
-        err.command
+        "the command that ran is named"
     );
     let f = &err.failures[0];
     assert_eq!(
@@ -433,4 +436,295 @@ fn a_host_ssh_would_read_as_an_option_is_refused_before_the_wait() {
         "{err}"
     );
     assert!(!dir.join("ssh.args").exists());
+}
+
+/// An artifact whose user-data waits for one delivered key file.
+fn compiled_with_secret() -> Artifact {
+    artifact(&[
+        ("user-data", "#cloud-config\npackages:\n  - nginx\n"),
+        ("meta-data", "instance-id: meridian-web\n"),
+        (
+            "meridian-secrets.json",
+            "{\"files\":[{\"group\":\"root\",\"mode\":\"0600\",\"owner\":\"root\",\
+             \"path\":\"/etc/ssl/private/web.key\",\"secret\":\"tls_key_secret\"}]}\n",
+        ),
+    ])
+}
+
+/// A stand-in `ssh` that captures the script Meridian pipes to it when it
+/// delivers a secret, and answers the boot wait otherwise.
+fn delivering_ssh(dir: &Path) -> String {
+    recording(
+        dir,
+        "ssh",
+        &format!(
+            "case \"$*\" in\n  *cloud-init*) echo 'status: done' ;;\n  *) cat > \"{}/ssh.stdin\" ;;\nesac\nexit 0",
+            dir.display()
+        ),
+    )
+}
+
+#[test]
+fn a_secret_is_delivered_over_ssh_and_never_put_on_the_command_line() {
+    let dir = scratch(TMP, "secret-deliver");
+    let runner = CloudInitRunner {
+        wait: Some(Wait {
+            program: delivering_ssh(&dir),
+            args: vec!["-l".into(), "ubuntu".into()],
+        }),
+        ..runner(&dir, "echo 'Valid schema user-data'")
+    };
+    let mut context = context(&dir);
+    context.secrets = secrets(&[(SecretRef::new(41), "tls_key_secret", "hunter2 x'y")]);
+
+    let applied = runner
+        .apply(&context, &compiled_with_secret(), &KeptLog::default())
+        .expect("the secret is delivered");
+
+    // The value the run holds reaches the tool on standard input, as a
+    // single-quoted word the shell never re-reads, into a fresh file beside
+    // the target that is renamed into place once it is complete and owned.
+    let script = read(dir.join("ssh.stdin"));
+    assert!(
+        script.contains("t=$(mktemp \"$d/.meridian.XXXXXX\")"),
+        "{script}"
+    );
+    assert!(
+        script.contains("printf '%s' 'hunter2 x'\\''y' > \"$t\""),
+        "{script}"
+    );
+    assert!(script.contains("chmod 0600 \"$t\""), "{script}");
+    assert!(
+        script.contains("chown root:root \"$t\""),
+        "the owner and group are set before the rename: {script}"
+    );
+    assert!(
+        script.contains("mv -f \"$t\" /etc/ssl/private/web.key"),
+        "the file is renamed into place, so a symlink is replaced rather than \
+         written through: {script}"
+    );
+
+    // It never appears on ssh's command line, where every user of the
+    // machine can read it.
+    let args = read(dir.join("ssh.args"));
+    assert!(!args.contains("hunter2"), "{args}");
+
+    // The delivery is reported beside the seed, and the boot wait still ran.
+    let summaries: Vec<&str> = applied.changes.iter().map(|c| c.summary.as_str()).collect();
+    assert!(
+        summaries
+            .iter()
+            .any(|s| s.starts_with("delivered the secret \"tls_key_secret\"")),
+        "{summaries:?}"
+    );
+}
+
+#[test]
+fn a_plan_names_the_delivery_and_writes_nothing() {
+    let dir = scratch(TMP, "secret-plan");
+    let runner = CloudInitRunner {
+        wait: Some(Wait {
+            program: delivering_ssh(&dir),
+            args: vec!["-l".into(), "ubuntu".into()],
+        }),
+        ..runner(&dir, "echo 'Valid schema user-data'")
+    };
+    let mut context = context(&dir);
+    context.secrets = secrets(&[(SecretRef::new(41), "tls_key_secret", "hunter2")]);
+
+    let plan = runner
+        .plan(&context, &compiled_with_secret(), &KeptLog::default())
+        .expect("the plan is made");
+    assert!(
+        plan.changes.iter().any(|c| c
+            .summary
+            .starts_with("the secret \"tls_key_secret\" would be delivered")),
+        "{:?}",
+        plan.changes
+    );
+    // A plan delivers nothing.
+    assert!(!dir.join("ssh.stdin").exists());
+}
+
+#[test]
+fn a_delivery_that_succeeds_reports_nothing_the_second_time() {
+    let dir = scratch(TMP, "secret-again");
+    let runner = CloudInitRunner {
+        wait: Some(Wait {
+            program: delivering_ssh(&dir),
+            args: vec!["-l".into(), "ubuntu".into()],
+        }),
+        ..runner(&dir, "echo 'Valid schema user-data'")
+    };
+    let mut context = context(&dir);
+    context.secrets = secrets(&[(SecretRef::new(41), "tls_key_secret", "hunter2")]);
+    let artifact = compiled_with_secret();
+    let log = KeptLog::default();
+
+    let first = runner
+        .apply(&context, &artifact, &log)
+        .expect("the secret is delivered");
+    assert!(
+        first
+            .changes
+            .iter()
+            .any(|c| c.summary.contains("delivered the secret")),
+        "{:?}",
+        first.changes
+    );
+
+    // The same manifest again: the same bytes are written, which is no
+    // change, and a plan that always found one would never be in sync.
+    let plan = runner
+        .plan(&context, &artifact, &log)
+        .expect("the plan is made");
+    assert!(
+        plan.in_sync(),
+        "a plan after the delivery is in sync: {:?}",
+        plan.changes
+    );
+    let again = runner
+        .apply(&context, &artifact, &log)
+        .expect("the secret is delivered again");
+    assert!(
+        again.changes.is_empty(),
+        "the second apply changes nothing: {:?}",
+        again.changes
+    );
+}
+
+#[test]
+fn a_failed_delivery_says_nothing_about_the_secret() {
+    let dir = scratch(TMP, "secret-failed");
+    let runner = CloudInitRunner {
+        wait: Some(Wait {
+            program: recording(
+                &dir,
+                "ssh",
+                "cat > /dev/null\necho 'mkdir: cannot create directory: Permission denied' >&2\nexit 1",
+            ),
+            args: vec!["-l".into(), "ubuntu".into()],
+        }),
+        ..runner(&dir, "echo 'Valid schema user-data'")
+    };
+    let mut context = context(&dir);
+    const VALUE: &str = "zzq-the-secret-itself";
+    context.secrets = secrets(&[(SecretRef::new(41), "tls_key_secret", VALUE)]);
+
+    let err = runner
+        .apply(&context, &compiled_with_secret(), &KeptLog::default())
+        .expect_err("the delivery fails");
+    // CodeQL's "cleartext logging of sensitive information": the value is on
+    // ssh's stdin, and nothing a failure carries may repeat it. The host does
+    // not trust a plugin to mask, so the runner keeps it out of every field.
+    // Each assertion names the field it failed on, and prints none of them.
+    assert!(!err.msg.contains(VALUE), "the message repeats the value");
+    assert!(!err.output.contains(VALUE), "the output repeats the value");
+    assert!(
+        !err.command.contains(VALUE),
+        "the command repeats the value"
+    );
+    for failure in &err.failures {
+        assert!(
+            !failure.summary.contains(VALUE),
+            "a failure summary repeats the value"
+        );
+        assert!(
+            !failure.resource.contains(VALUE)
+                && !failure.endpoint.contains(VALUE)
+                && !failure.tool_code.contains(VALUE),
+            "a failure's place repeats the value"
+        );
+    }
+}
+
+#[test]
+fn a_delivery_over_a_sudo_account_runs_as_sudo_and_a_root_one_does_not() {
+    // The stand-in answers `id -u` as the account would, then records how it
+    // was called for the delivery itself.
+    let how = |dir: &Path, uid: &str| {
+        recording(
+            dir,
+            "ssh",
+            &format!(
+                "case \"$*\" in\n  *'id -u'*) echo {uid} ;;\n  *) echo \"$@\" >> \"{0}/delivery.args\"; cat > /dev/null ;;\nesac\nexit 0",
+                dir.display()
+            ),
+        )
+    };
+
+    // A sudo account: the delivery goes through `sudo -n`, and never prompts
+    // for a password nobody is there to type.
+    let dir = scratch(TMP, "secret-sudo");
+    let sudo_runner = CloudInitRunner {
+        wait: Some(Wait {
+            program: how(&dir, "1000"),
+            args: vec!["-l".into(), "ubuntu".into()],
+        }),
+        sudo: Sudo::Auto,
+        ..runner(&dir, "echo 'Valid schema user-data'")
+    };
+    let mut sudo_context = context(&dir);
+    sudo_context.secrets = secrets(&[(SecretRef::new(41), "tls_key_secret", "hunter2")]);
+    sudo_runner
+        .apply(&sudo_context, &compiled_with_secret(), &KeptLog::default())
+        .expect("the secret is delivered");
+    let calls = read(dir.join("delivery.args"));
+    assert!(
+        calls.lines().any(|call| call.ends_with("sudo -n sh")),
+        "a delivery as a sudo account goes through sudo: {calls}"
+    );
+
+    // Root: no sudo, which a minimal image may not have.
+    let root = scratch(TMP, "secret-root");
+    let root_runner = CloudInitRunner {
+        wait: Some(Wait {
+            program: how(&root, "0"),
+            args: vec!["-l".into(), "root".into()],
+        }),
+        sudo: Sudo::Auto,
+        ..runner(&root, "echo 'Valid schema user-data'")
+    };
+    let mut root_context = context(&root);
+    root_context.secrets = secrets(&[(SecretRef::new(41), "tls_key_secret", "hunter2")]);
+    root_runner
+        .apply(&root_context, &compiled_with_secret(), &KeptLog::default())
+        .expect("the secret is delivered");
+    let calls = read(root.join("delivery.args"));
+    assert!(
+        calls.lines().any(|call| call.ends_with(" sh")),
+        "a root delivery runs its script: {calls}"
+    );
+    assert!(
+        !calls.contains("sudo"),
+        "a root delivery needs no sudo: {calls}"
+    );
+}
+
+#[test]
+fn a_boot_still_waiting_for_a_secret_fails_as_timed_out() {
+    let dir = scratch(TMP, "secret-timeout");
+    let runner = CloudInitRunner {
+        wait: Some(Wait {
+            program: recording(
+                &dir,
+                "ssh",
+                "case \"$*\" in\n  *cloud-init*) sleep 30 ;;\n  *) cat > /dev/null ;;\nesac\nexit 0",
+            ),
+            args: vec!["-l".into(), "ubuntu".into()],
+        }),
+        secret_wait: Duration::from_millis(300),
+        ..runner(&dir, "echo 'Valid schema user-data'")
+    };
+    let mut context = context(&dir);
+    context.secrets = secrets(&[(SecretRef::new(41), "tls_key_secret", "hunter2")]);
+
+    let err = runner
+        .apply(&context, &compiled_with_secret(), &KeptLog::default())
+        .expect_err("the wait is stopped at its bound");
+    assert_eq!(
+        err.failures.first().map(|f| f.cause.as_str()),
+        Some("timed-out"),
+        "{err}"
+    );
 }
