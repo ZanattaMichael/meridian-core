@@ -932,7 +932,9 @@ service Runner {
   // Facts reads a fixed set of facts about one endpoint over the endpoint's
   // own connection, changing nothing: the values Meridian evaluates `when`
   // over facts.* with. Asked only of a plugin whose Describe says
-  // gathers_facts.
+  // gathers_facts. Its context carries the endpoint's credential and none of
+  // the document's secrets, so a gather reaches the endpoint without being
+  // handed a value the document supplies.
   rpc Facts(FactsRequest) returns (FactsResponse);
 }
 

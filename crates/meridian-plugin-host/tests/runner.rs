@@ -672,6 +672,45 @@ fn a_fact_gather_that_does_not_answer_is_stopped_by_its_deadline() {
     );
 }
 
+#[test]
+fn a_fact_gather_gets_the_credential_and_none_of_the_documents_secrets() {
+    // The fake reports what its context carried, so the wire is read from the
+    // plugin's side rather than from the host's own encoder.
+    let mut env: Vec<(String, String)> = std::env::vars().collect();
+    env.push(("FAKE_FACTS".to_owned(), "context".to_owned()));
+    let client = Client::start(
+        &fake(),
+        &StartOptions {
+            env: Some(env),
+            ..StartOptions::default()
+        },
+    )
+    .expect("the fake plugin starts");
+    let mut context = context("facts-context");
+    context.secrets = Secrets::from_values(vec![(
+        SecretRef::new(1),
+        "db_password".to_owned(),
+        SecretValue::from_reader(&b"hunter2"[..], 64).unwrap(),
+    )]);
+    context.credential = Some(meridian_sdk::HeldCredential::from_values(
+        meridian_sdk::Credential {
+            name: "api".to_owned(),
+            kind: "token".to_owned(),
+            ..meridian_sdk::Credential::default()
+        },
+        vec![(
+            "token".to_owned(),
+            SecretValue::from_reader(&b"t0ken"[..], 64).unwrap(),
+        )],
+    ));
+    let facts = client.facts(&context, "web-1").expect("it gathers facts");
+    assert_eq!(
+        facts.values.get("facts.hostname"),
+        Some(&Value::from("secrets=0 credential=api")),
+        "a gather is handed the endpoint's credential and none of the document's secrets"
+    );
+}
+
 // Unix only: on Windows a plugin listens on a named pipe, which is not a file
 // and is gone when the plugin is, so there is nothing it could leave behind.
 #[cfg(unix)]

@@ -856,7 +856,7 @@ impl Client {
     ) -> Result<meridian_sdk::Facts, RunFailure> {
         let mut runner = self.runner("gather facts", self.info.gathers_facts)?;
         let request = pb::FactsRequest {
-            context: Some(wire::context_to_wire(context)),
+            context: Some(wire::context_to_wire_with_credential(context)),
             endpoint: endpoint.to_owned(),
         };
         let result = self.runtime.block_on(async {

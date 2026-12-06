@@ -603,6 +603,7 @@ pub trait Runner: Send + Sync {
 /// the language's own names (`facts.os.family`, `facts.kernel`, ...) mapped to
 /// their values.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct Facts {
     /// Named facts, keyed by the fixed names the language uses under `facts.*`.
     pub values: Data,
@@ -613,6 +614,15 @@ pub struct Facts {
 }
 
 impl Facts {
+    /// The facts a plugin gathered, as it reports them. It has dropped no
+    /// name: only the host knows which names it kept, and it reports the rest.
+    pub fn new(values: Data) -> Self {
+        Facts {
+            values,
+            dropped: Vec::new(),
+        }
+    }
+
     /// The fact names the language defines. A plugin maps its tool's gatherer
     /// onto these names and the host keeps no other, so a plugin cannot shadow
     /// another namespace (`vars.*`, `secret.*`) by returning a key of its own.

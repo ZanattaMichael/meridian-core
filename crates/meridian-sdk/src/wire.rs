@@ -701,6 +701,17 @@ pub fn context_to_wire_without_secrets(c: &RunContext) -> pb::RunContext {
     }
 }
 
+/// Converts a run context with the endpoint's credential and none of the
+/// document's secrets, for a read-only call that must reach the endpoint: a
+/// plugin testing the credential still gets it, and no other value the
+/// document supplies crosses.
+pub fn context_to_wire_with_credential(c: &RunContext) -> pb::RunContext {
+    pb::RunContext {
+        secrets: Vec::new(),
+        ..context_to_wire(c)
+    }
+}
+
 /// Converts a run context back. Each secret is taken into protected memory
 /// and its bytes in the message are wiped on the way.
 pub fn context_from_wire(c: Option<pb::RunContext>) -> Result<RunContext, String> {
@@ -1725,5 +1736,31 @@ mod tests {
         assert!(context_to_wire_without_secrets(&context)
             .credential
             .is_none());
+    }
+
+    #[test]
+    fn a_call_given_the_credential_is_given_none_of_the_documents_secrets() {
+        let context = RunContext {
+            document: "web".to_owned(),
+            secrets: Secrets::from_values(vec![(
+                SecretRef::new(1),
+                "db_password".to_owned(),
+                secret("hunter2"),
+            )]),
+            credential: Some(HeldCredential::from_values(
+                declared_credential(),
+                vec![("privateKey".to_owned(), secret("-----KEY-----"))],
+            )),
+            ..RunContext::default()
+        };
+        let sent = context_to_wire_with_credential(&context);
+        assert!(
+            sent.secrets.is_empty(),
+            "no value the document supplies crosses with a gather"
+        );
+        let credential = sent.credential.expect("the credential is carried");
+        assert_eq!(credential.name, "deploy");
+        assert_eq!(credential.secrets.len(), 1);
+        assert_eq!(credential.secrets[0].field, "privateKey");
     }
 }

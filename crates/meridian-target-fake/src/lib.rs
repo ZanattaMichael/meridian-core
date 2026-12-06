@@ -601,10 +601,23 @@ impl Runner for FakeRunner {
             values.insert("vars.x".to_owned(), Value::from("not a fact"));
             values.insert("secret.y".to_owned(), Value::from("not a fact"));
         }
-        Ok(meridian_sdk::Facts {
-            values,
-            dropped: Vec::new(),
-        })
+        // `FAKE_FACTS=context` reports what the gather was handed rather than
+        // a hostname, so a test can see the context that reached the plugin.
+        if mode == "context" {
+            values.insert(
+                "facts.hostname".to_owned(),
+                Value::String(format!(
+                    "secrets={} credential={}",
+                    context.secrets.len(),
+                    context
+                        .credential
+                        .as_ref()
+                        .map(|c| c.name().to_owned())
+                        .unwrap_or_else(|| "none".to_owned())
+                )),
+            );
+        }
+        Ok(meridian_sdk::Facts::new(values))
     }
 
     fn plan(
