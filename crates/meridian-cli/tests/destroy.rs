@@ -53,6 +53,35 @@ fn scratch(test: &str, motd: &str) -> PathBuf {
     dir
 }
 
+/// A document that takes over a resource it did not make, then asks for the
+/// whole document to be destroyed.
+const SITE_ADOPT: &str = r#"apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web
+spec:
+  target: fake
+  targetHost:
+    from: inline
+    host: web01.example.com
+  resources:
+    - id: motd
+      type: file
+      adopt: "motd-0042"
+      params:
+        content: "welcome\n"
+"#;
+
+fn scratch_adopt(kind: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("destroy")
+        .join(format!("adopted-{kind}"));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("adopt.yaml"), SITE_ADOPT).unwrap();
+    dir
+}
+
 fn meridian_with(dir: &Path, env: &[(&str, &str)], args: &[&str]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_meridian"));
     command
@@ -156,6 +185,49 @@ fn destroy_removes_what_was_applied_last_stage_first() {
         pairs(&[("web", "kept"), ("network", "kept")])
     );
     assert_eq!(again["stages"][0]["kept"], "never-applied");
+}
+
+/// The owner's call (2026-12-04): `destroy` keeps no resource because it was
+/// adopted rather than created. A converging target accepted the thing and
+/// made nothing, and an importing one recorded it in state; either way the
+/// resource leaves with the rest of the document.
+#[test]
+fn an_adopted_resource_is_destroyed_like_one_meridian_made() {
+    for kind in ["converge", "import"] {
+        let dir = scratch_adopt(kind);
+        let env = [("FAKE_ADOPT", kind)];
+        ok(&meridian_with(&dir, &env, &["apply", "adopt.yaml"]));
+        let motd = work(&dir, "resourceset", "web").join("current/files/motd");
+        assert!(motd.is_file(), "{kind}: {} is missing", motd.display());
+
+        // The preview names the delete and removes nothing.
+        let preview = meridian_with(
+            &dir,
+            &env,
+            &["plan", "--destroy", "adopt.yaml", "--output", "json"],
+        );
+        assert!(preview.status.success(), "{}", text(&preview));
+        let preview = json(&preview);
+        assert!(
+            preview["stages"][0]["changes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["action"] == "delete" && c["resource"] == "files/motd"),
+            "{kind}: {preview}"
+        );
+        assert!(motd.is_file(), "{kind}: the preview removed it");
+
+        let destroyed = meridian_with(
+            &dir,
+            &env,
+            &["destroy", "--yes", "adopt.yaml", "--output", "json"],
+        );
+        assert!(destroyed.status.success(), "{}", text(&destroyed));
+        let result = json(&destroyed);
+        assert_eq!(stages(&result), pairs(&[("web", "destroyed")]));
+        assert!(!motd.exists(), "{kind}: the adopted resource was left");
+    }
 }
 
 #[test]
