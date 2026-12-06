@@ -348,12 +348,32 @@ impl CloudInitRunner {
         if files.is_empty() {
             return Ok(Vec::new());
         }
+        for file in &files {
+            let Some(value) = context.secrets.get(&file.secret) else {
+                return Err(RunError::new(format!(
+                    "no secret named {:?} is in this run, so {} cannot be delivered",
+                    file.secret, file.path
+                )));
+            };
+            // The boot waits for the file to hold something, so an empty value
+            // would never satisfy it and the machine would fail its first boot
+            // after the wait instead. Refusing it here says why, before
+            // anything is written.
+            if value.is_empty() {
+                return Err(RunError::new(format!(
+                    "the secret {:?} for {} is empty, and the boot waits for that file to \
+                     hold something: an empty value cannot be delivered",
+                    file.secret, file.path
+                )));
+            }
+        }
         // What the last apply delivered, as the manifest it read then. The
         // same manifest describes the same files with the same owners and
-        // modes, so a second run would write the same bytes and is not
-        // reported as a change; without this a plan would always find one. The
-        // files are still written, because the host may have been made again
-        // from the same seed.
+        // modes, so a plan does not report a delivery that would write the
+        // same bytes again; without this a plan would always find one. It
+        // holds no value, so a rotated secret for the same file looks the
+        // same to a plan: an apply reports every file it wrote, which is what
+        // tells an operator the new value reached the host.
         let manifest = artifact
             .files
             .get(SECRET_MANIFEST_PATH)
@@ -400,21 +420,18 @@ impl CloudInitRunner {
         };
         let mut changes = Vec::new();
         for file in files {
-            if context.secrets.get(&file.secret).is_none() {
-                return Err(RunError::new(format!(
-                    "no secret named {:?} is in this run, so {} cannot be delivered",
-                    file.secret, file.path
-                )));
-            }
             // The value is written by `printf` as a single-quoted word, so the
             // shell never reads it as anything but text. It goes into a fresh
             // file beside the target, with its mode and owner already set, and
             // is renamed into place: a waiter never sees an empty or partial
             // file, and `mv` replaces a symlink instead of writing through it.
+            // The trap removes the temporary file if anything after `mktemp`
+            // fails, so a value is never left behind in one.
             let token = format!("${{meridian_secret_{}}}", file.secret);
             let script = format!(
                 "umask 077 && d=$(dirname {p}) && mkdir -p \"$d\" && \
-                 t=$(mktemp \"$d/.meridian.XXXXXX\") && printf '%s' '{t}' > \"$t\" && \
+                 t=$(mktemp \"$d/.meridian.XXXXXX\") && trap 'rm -f \"$t\"' EXIT && \
+                 printf '%s' '{t}' > \"$t\" && \
                  chmod {m} \"$t\" && chown {o}:{g} \"$t\" && mv -f \"$t\" {p}",
                 p = quote(&file.path),
                 t = token,
@@ -463,28 +480,27 @@ impl CloudInitRunner {
                 );
                 return Err(error);
             }
-            if changed {
-                changes.push(Change {
-                    resource: file.path.clone(),
-                    action: ChangeAction::Update,
-                    summary: format!(
-                        "delivered the secret {:?} to {} over ssh",
-                        file.secret, file.path
-                    ),
-                });
-            }
+            // The write happened, so it is reported: a rotated value for the
+            // same file changes no byte of the manifest, and only this tells
+            // the operator the new value reached the host.
+            changes.push(Change {
+                resource: file.path.clone(),
+                action: ChangeAction::Update,
+                summary: format!(
+                    "delivered the secret {:?} to {} over ssh",
+                    file.secret, file.path
+                ),
+            });
         }
-        if changed {
-            let record = delivery_record(context);
-            if let Some(parent) = record.parent() {
-                fs::create_dir_all(parent).map_err(|e| {
-                    RunError::new(format!("{} could not be written: {e}", record.display()))
-                })?;
-            }
-            fs::write(&record, manifest).map_err(|e| {
+        let record = delivery_record(context);
+        if let Some(parent) = record.parent() {
+            fs::create_dir_all(parent).map_err(|e| {
                 RunError::new(format!("{} could not be written: {e}", record.display()))
             })?;
         }
+        fs::write(&record, manifest).map_err(|e| {
+            RunError::new(format!("{} could not be written: {e}", record.display()))
+        })?;
         Ok(changes)
     }
 }

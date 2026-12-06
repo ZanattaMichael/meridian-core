@@ -490,6 +490,11 @@ fn a_secret_is_delivered_over_ssh_and_never_put_on_the_command_line() {
         "{script}"
     );
     assert!(
+        script.contains("trap 'rm -f \"$t\"' EXIT"),
+        "a delivery that fails part-way removes the temporary file instead of \
+         leaving the value beside the target: {script}"
+    );
+    assert!(
         script.contains("printf '%s' 'hunter2 x'\\''y' > \"$t\""),
         "{script}"
     );
@@ -547,7 +552,7 @@ fn a_plan_names_the_delivery_and_writes_nothing() {
 }
 
 #[test]
-fn a_delivery_that_succeeds_reports_nothing_the_second_time() {
+fn a_plan_after_a_delivery_is_in_sync_and_an_apply_reports_each_file_it_wrote() {
     let dir = scratch(TMP, "secret-again");
     let runner = CloudInitRunner {
         wait: Some(Wait {
@@ -574,7 +579,8 @@ fn a_delivery_that_succeeds_reports_nothing_the_second_time() {
     );
 
     // The same manifest again: the same bytes are written, which is no
-    // change, and a plan that always found one would never be in sync.
+    // change, and a plan that always found one would never be in sync. The
+    // plan compares the manifest, which holds no value.
     let plan = runner
         .plan(&context, &artifact, &log)
         .expect("the plan is made");
@@ -583,13 +589,86 @@ fn a_delivery_that_succeeds_reports_nothing_the_second_time() {
         "a plan after the delivery is in sync: {:?}",
         plan.changes
     );
+
+    // The apply writes each file again, so it says so: the write happened,
+    // and only the apply can tell an operator that a rotated value reached
+    // the host, because the manifest holds no value to compare.
     let again = runner
         .apply(&context, &artifact, &log)
         .expect("the secret is delivered again");
+    let summaries: Vec<&str> = again.changes.iter().map(|c| c.summary.as_str()).collect();
     assert!(
-        again.changes.is_empty(),
-        "the second apply changes nothing: {:?}",
-        again.changes
+        summaries
+            .iter()
+            .any(|s| s.starts_with("delivered the secret \"tls_key_secret\"")),
+        "the second apply reports the file it wrote: {summaries:?}"
+    );
+}
+
+#[test]
+fn a_rotated_secret_is_delivered_and_reported_by_the_apply_that_writes_it() {
+    let dir = scratch(TMP, "secret-rotated");
+    let runner = CloudInitRunner {
+        wait: Some(Wait {
+            program: delivering_ssh(&dir),
+            args: vec!["-l".into(), "ubuntu".into()],
+        }),
+        ..runner(&dir, "echo 'Valid schema user-data'")
+    };
+    let artifact = compiled_with_secret();
+    let log = KeptLog::default();
+
+    let mut before = context(&dir);
+    before.secrets = secrets(&[(SecretRef::new(41), "tls_key_secret", "first-key")]);
+    runner
+        .apply(&before, &artifact, &log)
+        .expect("the first key is delivered");
+
+    // The same file with a new value: the manifest is unchanged, so only the
+    // write itself can say the new value reached the host.
+    let mut after = context(&dir);
+    after.secrets = secrets(&[(SecretRef::new(42), "tls_key_secret", "rotated-key")]);
+    let rotated = runner
+        .apply(&after, &artifact, &log)
+        .expect("the rotated key is delivered");
+    let summaries: Vec<&str> = rotated.changes.iter().map(|c| c.summary.as_str()).collect();
+    assert!(
+        summaries.iter().any(|s| s.contains("delivered the secret")),
+        "an operator rotating a key sees it delivered: {summaries:?}"
+    );
+    assert!(
+        read(dir.join("ssh.stdin")).contains("rotated-key"),
+        "the new value is the one written"
+    );
+}
+
+#[test]
+fn an_empty_secret_is_refused_before_anything_is_written() {
+    let dir = scratch(TMP, "secret-empty");
+    let runner = CloudInitRunner {
+        wait: Some(Wait {
+            program: delivering_ssh(&dir),
+            args: vec!["-l".into(), "ubuntu".into()],
+        }),
+        ..runner(&dir, "echo 'Valid schema user-data'")
+    };
+    let mut context = context(&dir);
+    context.secrets = secrets(&[(SecretRef::new(41), "tls_key_secret", "")]);
+
+    // The boot waits for the file to hold something, so an empty value could
+    // never satisfy it: the run says so instead of failing the boot after the
+    // wait.
+    let err = runner
+        .apply(&context, &compiled_with_secret(), &KeptLog::default())
+        .expect_err("an empty secret is refused");
+    assert!(err.to_string().contains("is empty"), "{err}");
+    assert!(
+        err.to_string().contains("tls_key_secret"),
+        "the message names the secret: {err}"
+    );
+    assert!(
+        !dir.join("ssh.stdin").exists(),
+        "nothing was written to the host"
     );
 }
 

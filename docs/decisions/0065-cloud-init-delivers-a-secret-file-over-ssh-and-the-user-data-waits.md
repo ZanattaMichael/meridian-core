@@ -38,7 +38,12 @@
   command line or in the environment. A non-root ssh account is used through
   `sudo -n`, and one without sudo says so rather than failing on `chown`.
 - **A plan writes nothing**: it names the delivery once, and names it again
-  only when what is delivered has changed since the last apply. No secret
+  only when the manifest of delivered files — paths, owners, groups, modes —
+  differs from the last apply's. It holds no value, so a plan cannot see a
+  rotated value for a file already delivered; an apply reports every file it
+  writes, so the apply is what tells an operator the new value arrived. The
+  temporary file a failed delivery leaves is removed, and an empty value is
+  refused rather than seeded into a wait that can never be satisfied. No secret
   reaches the plan, the logs, the state or the compiled files (decision 0044).
 - **A missing channel is said, not swallowed**: a document with a secret and no
   resolved host is refused at compile time; an apply with no `wait: ssh` says
