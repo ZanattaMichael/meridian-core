@@ -136,8 +136,10 @@ fn a_narrowed_plan_is_refused_when_the_target_cannot_narrow() {
 
 #[test]
 fn a_narrowed_endpoint_run_is_refused_when_the_target_cannot_narrow() {
-    let dir = scratch("refused-endpoint", INFRA);
-    let out = meridian_with(&dir, &[], &["plan", "site.yaml", "--endpoint", "10.0.0.5"]);
+    // HOSTED declares the endpoint, so the refusal is the capability's rather
+    // than `unknown-narrow-name`.
+    let dir = scratch("refused-endpoint", HOSTED);
+    let out = meridian_with(&dir, &[], &["plan", "site.yaml", "--endpoint", "10.0.0.9"]);
     assert!(!out.status.success(), "{}", text(&out));
     assert!(
         text(&out).contains("unsupported-narrow-endpoint"),
@@ -291,6 +293,20 @@ fn an_endpoint_no_document_configures_is_refused_before_anything_runs() {
     assert!(said.contains("unknown-narrow-name"), "{said}");
     assert!(said.contains("10.0.0.99"), "{said}");
     assert!(said.contains("10.0.0.9"), "{said}");
+}
+
+#[test]
+fn an_endpoint_is_refused_when_the_run_declares_no_host_at_all() {
+    // No document here has a `targetHost`, so no endpoint can be named. Left
+    // to the stage, a target that can narrow would ignore the empty host and
+    // run the whole stage, reporting success.
+    let dir = scratch("no-host-endpoint", INFRA);
+    let out = meridian_with(&dir, ON, &["plan", "site.yaml", "--endpoint", "10.0.0.99"]);
+    let said = text(&out);
+    assert!(!out.status.success(), "{said}");
+    assert!(said.contains("unknown-narrow-name"), "{said}");
+    assert!(said.contains("10.0.0.99"), "{said}");
+    assert!(said.contains("configure nothing"), "{said}");
 }
 
 #[test]

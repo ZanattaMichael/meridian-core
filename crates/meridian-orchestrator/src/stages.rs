@@ -132,7 +132,11 @@ pub(crate) fn unknown_narrow_name(
             ));
         }
     }
-    if hosts_unread || hosts.is_empty() {
+    // A host an Infrastructure document produces is not known until that
+    // document has been applied, so an endpoint the run names may be one of
+    // them yet. When no stage declares a host and none is unread, nothing in
+    // the run can match an endpoint, and the loop below refuses every one.
+    if hosts_unread {
         return None;
     }
     for host in &narrow.endpoints {

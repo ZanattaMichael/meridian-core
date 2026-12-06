@@ -41,7 +41,9 @@
   nothing and reports success. The rule is `unknown-narrow-name`, and the
   refusal names what the documents do have. A host that only an Infrastructure
   document's output will produce is not known until that document is applied,
-  so a run with one is not refused on an endpoint's account.
+  so a run with one is not refused on an endpoint's account. A run whose
+  documents declare no host at all has no endpoint to name, so every
+  `--endpoint` is refused.
 - **`--resource` brings the resources it depends on.** Meridian takes the
   transitive `dependsOn` closure within the document and sends it, in the
   document's own order. Several tools that can narrow do not pull a dependency
