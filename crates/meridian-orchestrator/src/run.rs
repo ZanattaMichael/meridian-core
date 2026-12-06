@@ -1786,8 +1786,9 @@ impl Run<'_> {
 
     /// Records what became of a stage. `partial` says the apply was narrowed
     /// to part of the document: the step keeps the state it was in -- what was
-    /// applied, and the last artifact that was good -- and is marked as part
-    /// done, which `resume`, `drift` and `status` read.
+    /// applied, the artifact that was applied, and the last artifact that was
+    /// good -- and is marked as part done, which `resume`, `drift` and `status`
+    /// read.
     pub(crate) fn record(
         &mut self,
         id: &StageId,
@@ -1797,22 +1798,27 @@ impl Run<'_> {
         partial: bool,
     ) {
         let previous = self.state.get(id).cloned();
-        let (applied, last_good) = if partial {
+        let (applied, last_good, artifact_hash) = if partial {
+            // The artifact this run was narrowed to is not the one the step
+            // applied: the resources it skipped are still waiting. Keeping the
+            // last full apply's artifact is what lets `drift` tell those from a
+            // world that no longer matches what was applied.
             let previous = previous.unwrap_or_default();
-            (previous.applied, previous.last_good)
+            (previous.applied, previous.last_good, previous.artifact_hash)
         } else if applied {
-            (true, hash.to_owned())
+            (true, hash.to_owned(), hash.to_owned())
         } else {
             (
                 false,
                 previous.map(|record| record.last_good).unwrap_or_default(),
+                hash.to_owned(),
             )
         };
         self.state.set(
             id,
             StageRecord {
                 target: target.to_owned(),
-                artifact_hash: hash.to_owned(),
+                artifact_hash,
                 applied,
                 run: self.run_id.clone(),
                 last_good,

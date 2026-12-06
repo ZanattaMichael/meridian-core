@@ -388,3 +388,26 @@ fn a_narrowed_apply_reports_no_outputs_as_the_steps() {
         "{narrowed}"
     );
 }
+
+#[test]
+fn a_drift_check_after_a_narrowed_apply_reports_what_it_skipped_as_pending() {
+    // A narrowed apply runs part of the step. The document was edited before
+    // it, so the rest of the step is waiting to be applied; a drift check
+    // compares against the artifact the last full apply applied and must not
+    // report that rest as drift.
+    let dir = scratch("drift-partial", INFRA);
+    let full = meridian_with(&dir, ON, &["apply", "site.yaml"]);
+    assert!(full.status.success(), "{}", text(&full));
+
+    let edited = INFRA.replace("content: disk", "content: disk, edited");
+    fs::write(dir.join("site.yaml"), &edited).expect("the document");
+
+    let narrowed = meridian_with(&dir, ON, &["apply", "site.yaml", "--resource", "vm"]);
+    assert!(narrowed.status.success(), "{}", text(&narrowed));
+
+    let drift = meridian_with(&dir, ON, &["drift", "site.yaml"]);
+    let said = text(&drift);
+    assert!(drift.status.success(), "{said}");
+    assert!(!said.contains("DRIFTED"), "{said}");
+    assert!(said.contains("pending"), "{said}");
+}

@@ -29,9 +29,11 @@
   `apply`; it is never compiled into a file, so the artifact hash — and the
   saved-plan guard that rests on it — is unchanged by narrowing.
 - **A narrowed apply is recorded as partial, and says so.** The run-state keeps
-  `applied` and `last_good` from the last full apply, marks the step `partial`,
-  and takes none of the narrowed run's outputs for the step's: later stages and
-  a resume keep reading what the step produced. The step is kept out of
+  `applied`, `last_good` and the artifact of the last full apply, marks the step
+  `partial`, and takes none of the narrowed run's outputs for the step's: later
+  stages and a resume keep reading what the step produced. A drift check then
+  compares against that artifact, so the part the narrowed run left out reads as
+  waiting to be applied rather than as drift. The step is kept out of
   rollback, its plan is not saved with `plan --out`, and its step status says
   `partial`. A full apply clears the mark. Meridian warns when the apply is
   narrowed.
