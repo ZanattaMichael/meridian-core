@@ -166,6 +166,8 @@ By target (the `adopt` column of the [capability matrix](../capability-matrix.md
   `meridian apply --yes`. `meridian plan` shows the `adopt` line and changes
   nothing.
 - `adopt` can stay after the import; it then does nothing.
+- `destroy` removes an adopted resource like one Meridian made ([destroying](../../operations/destroying.md)):
+  `adopt` names what to take over, not what to leave behind.
 - [`meridian retarget`](../../operations/retargeting.md) writes `adopt` lines when a
   document moves to another tool.
 
