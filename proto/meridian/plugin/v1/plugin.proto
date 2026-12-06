@@ -414,6 +414,12 @@ message DescribeResponse {
   // plugin built before this field answers no checks, and `meridian doctor`
   // reports its checks as skipped.
   bool checks = 32;
+  // gathers_facts is true when the plugin's Runner answers Facts: it reads a
+  // fixed set of facts about one endpoint over the endpoint's own connection,
+  // changing nothing, so Meridian can evaluate `when` over facts.* for that
+  // endpoint. A plugin built before this field gathers none, and `when` over
+  // facts.* is refused for its target.
+  bool gathers_facts = 33;
 }
 
 // ActSchema is the notify actions a Runner performs on one resource type.
@@ -928,6 +934,23 @@ message CheckResponse {
   RunError error = 3;
 }
 
+message FactsRequest {
+  RunContext context = 1;
+  // endpoint is the machine to read the facts on: the context's host unless
+  // the operator named another one.
+  string endpoint = 2;
+}
+
+message FactsResponse {
+  // facts_json is a JSON object of the fixed fact names (facts.os.family,
+  // facts.kernel, facts.hostname, ...) and their values, as the plugin mapped
+  // them from its tool's own gatherer. The host keeps only the names it
+  // defines and drops any other key, so a plugin cannot shadow vars.* or
+  // secret.* by returning a key of its own.
+  bytes facts_json = 1;
+  RunError error = 2;
+}
+
 // Runner hands an artifact to the real tool. Unlike Emitter it has side
 // effects, takes as long as the tool takes, and can fail for reasons that have
 // nothing to do with the document. Plan and Apply stream, so an operator sees
@@ -968,6 +991,13 @@ service Runner {
   // write to the tool's state. Asked only of a plugin whose Describe says
   // checks; `meridian doctor` runs them for a step.
   rpc Check(CheckRequest) returns (CheckResponse);
+  // Facts reads a fixed set of facts about one endpoint over the endpoint's
+  // own connection, changing nothing: the values Meridian evaluates `when`
+  // over facts.* with. Asked only of a plugin whose Describe says
+  // gathers_facts. Its context carries the endpoint's credential and none of
+  // the document's secrets, so a gather reaches the endpoint without being
+  // handed a value the document supplies.
+  rpc Facts(FactsRequest) returns (FactsResponse);
 }
 
 message CancelRequest {}

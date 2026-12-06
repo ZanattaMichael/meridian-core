@@ -35,7 +35,9 @@ use meridian_sdk::{
     PlacedEscape, RunError, SecretRef, Value,
 };
 
-pub use client::{Client, StartOptions, CHECK_TIMEOUT, EVIDENCE_LIMIT, HANDSHAKE_TIMEOUT};
+pub use client::{
+    Client, StartOptions, CHECK_TIMEOUT, EVIDENCE_LIMIT, FACTS_TIMEOUT, HANDSHAKE_TIMEOUT,
+};
 pub use registry::{binary_name, Registry, Target};
 pub use signature::{Policy, PublicKey, SecretKey, Signature, Verification};
 
@@ -87,6 +89,9 @@ pub struct Info {
     /// endpoint and credential, for `meridian doctor`. A plugin built before
     /// the field says no.
     pub checks: bool,
+    /// Whether the target reads a fixed set of facts about an endpoint, for
+    /// `when` over `facts.*`. A plugin built before the field says no.
+    pub gathers_facts: bool,
     /// The notify actions the runner performs itself, by resource type. A
     /// plugin built before the field acts on nothing.
     pub acts: Vec<meridian_sdk::ActSchema>,

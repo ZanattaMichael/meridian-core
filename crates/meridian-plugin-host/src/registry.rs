@@ -315,6 +315,7 @@ impl Registry {
             destroys: false,
             inspects: false,
             checks: false,
+            gathers_facts: false,
             acts: Vec::new(),
             path: String::new(),
             signature: crate::Signature::NotChecked,

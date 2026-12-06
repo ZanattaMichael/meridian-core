@@ -711,4 +711,64 @@ pub trait Runner: Send + Sync {
         let _ = (context, artifact, endpoint, collect);
         Err(RunError::new("this plugin does not check"))
     }
+
+    /// Whether [`Runner::facts`] is answered. Say true only when the plugin
+    /// reads a fixed set of facts about an endpoint over the endpoint's own
+    /// connection, changing nothing.
+    fn gathers_facts(&self) -> bool {
+        false
+    }
+
+    /// Reads a fixed set of facts about `endpoint` over the endpoint's own
+    /// connection, changing nothing. The host maps them to the language's
+    /// fixed names (`facts.os.family`, `facts.kernel`, ...) and evaluates
+    /// `when` over `facts.*` per endpoint before compiling its artifact.
+    fn facts(&self, context: &RunContext, endpoint: &str) -> Result<Facts, RunError> {
+        let _ = (context, endpoint);
+        Err(RunError::new("this plugin does not gather facts"))
+    }
+}
+
+/// A fixed set of facts about one endpoint, as [`Runner::facts`] reads them:
+/// the language's own names (`facts.os.family`, `facts.kernel`, ...) mapped to
+/// their values.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct Facts {
+    /// Named facts, keyed by the fixed names the language uses under `facts.*`.
+    pub values: Data,
+    /// Keys the plugin sent that are not in [`Facts::NAMES`], sorted. The host
+    /// kept none of them; the caller reports them, so a plugin that invents a
+    /// name is corrected rather than silently obeyed.
+    pub dropped: Vec<String>,
+}
+
+impl Facts {
+    /// The facts a plugin gathered, as it reports them. It has dropped no
+    /// name: only the host knows which names it kept, and it reports the rest.
+    pub fn new(values: Data) -> Self {
+        Facts {
+            values,
+            dropped: Vec::new(),
+        }
+    }
+
+    /// The fact names the language defines. A plugin maps its tool's gatherer
+    /// onto these names and the host keeps no other, so a plugin cannot shadow
+    /// another namespace (`vars.*`, `secret.*`) by returning a key of its own.
+    pub const NAMES: &'static [&'static str] = &[
+        "facts.os.family",
+        "facts.os.name",
+        "facts.os.version",
+        "facts.os.arch",
+        "facts.kernel",
+        "facts.hostname",
+        "facts.fqdn",
+        "facts.memory.totalMb",
+        "facts.cpu.count",
+        "facts.network.addresses",
+        "facts.packages",
+        "facts.services",
+        "facts.files",
+    ];
 }

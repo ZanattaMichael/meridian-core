@@ -1119,6 +1119,19 @@ pub fn inspect_response_from_wire(
     }))
 }
 
+pub fn facts_response(outcome: Result<crate::Facts, RunError>) -> pb::FactsResponse {
+    match outcome {
+        Ok(f) => pb::FactsResponse {
+            facts_json: canonical_map(&f.values).into_bytes(),
+            error: None,
+        },
+        Err(e) => pb::FactsResponse {
+            error: Some(run_error_to_wire(e)),
+            ..Default::default()
+        },
+    }
+}
+
 pub fn check_response(outcome: Result<crate::Checked, RunError>) -> pb::CheckResponse {
     match outcome {
         Ok(c) => pb::CheckResponse {
@@ -1188,6 +1201,32 @@ pub fn check_response_from_wire(
             .collect(),
         evidence: r.evidence,
     }))
+}
+
+/// The outer error is a malformed message; the inner one is the tool failing.
+pub fn facts_response_from_wire(
+    r: pb::FactsResponse,
+) -> Result<Result<crate::Facts, RunError>, String> {
+    if let Some(e) = r.error {
+        return Ok(Err(run_error_from_wire(e, Vec::new())));
+    }
+    let mut values = if r.facts_json.is_empty() {
+        Data::new()
+    } else {
+        decode_map(&r.facts_json).map_err(|e| format!("reading the facts: {e}"))?
+    };
+    // The plugin is not trusted to name what it may write: only the language's
+    // own fact names are kept, so a key it invents cannot shadow `vars.*` or
+    // `secret.*` once the facts are merged into the data `when` reads.
+    let mut dropped = Vec::new();
+    values.retain(|name, _| {
+        let known = crate::Facts::NAMES.contains(&name.as_str());
+        if !known {
+            dropped.push(name.clone());
+        }
+        known
+    });
+    Ok(Ok(crate::Facts { values, dropped }))
 }
 
 pub fn settings_to_wire(settings: Vec<Setting>) -> Vec<pb::Setting> {
@@ -1784,5 +1823,31 @@ mod tests {
             .expect("well formed")
             .expect("the plugin answered");
         assert_eq!(round, checked);
+    }
+
+    #[test]
+    fn a_call_given_the_credential_is_given_none_of_the_documents_secrets() {
+        let context = RunContext {
+            document: "web".to_owned(),
+            secrets: Secrets::from_values(vec![(
+                SecretRef::new(1),
+                "db_password".to_owned(),
+                secret("hunter2"),
+            )]),
+            credential: Some(HeldCredential::from_values(
+                declared_credential(),
+                vec![("privateKey".to_owned(), secret("-----KEY-----"))],
+            )),
+            ..RunContext::default()
+        };
+        let sent = context_to_wire_with_credential(&context);
+        assert!(
+            sent.secrets.is_empty(),
+            "no value the document supplies crosses with a gather"
+        );
+        let credential = sent.credential.expect("the credential is carried");
+        assert_eq!(credential.name, "deploy");
+        assert_eq!(credential.secrets.len(), 1);
+        assert_eq!(credential.secrets[0].field, "privateKey");
     }
 }

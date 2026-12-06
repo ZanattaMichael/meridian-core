@@ -151,6 +151,7 @@ async fn serve_async(plugin: Plugin) -> Result<(), ServeError> {
         destroys: plugin.runner.as_ref().is_some_and(|r| r.destroys()),
         inspects: plugin.runner.as_ref().is_some_and(|r| r.inspects()),
         checks: plugin.runner.as_ref().is_some_and(|r| r.checks()),
+        gathers_facts: plugin.runner.as_ref().is_some_and(|r| r.gathers_facts()),
         acts: plugin.runner.as_ref().map(|r| r.acts()).unwrap_or_default(),
         settings: plugin
             .runner
@@ -238,6 +239,8 @@ struct EmitterHandler {
     /// Whether the runner reports read-only checks about a step's tool,
     /// endpoint and credential.
     checks: bool,
+    /// Whether the runner reads a fixed set of facts about an endpoint.
+    gathers_facts: bool,
     /// The notify actions the runner performs itself.
     acts: Vec<crate::ActSchema>,
     /// What the runner can be configured with, for the host to list.
@@ -281,6 +284,7 @@ impl EmitterService for EmitterHandler {
             destroys: self.destroys,
             inspects: self.inspects,
             checks: self.checks,
+            gathers_facts: self.gathers_facts,
             acts: self.acts.iter().map(wire::act_schema_to_wire).collect(),
             import_formats: wire::import_formats_to_wire(
                 self.importer
@@ -692,5 +696,22 @@ impl RunnerService for RunnerHandler {
         .await
         .map_err(|e| Status::internal(format!("the runner panicked: {e}")))?;
         Ok(Response::new(wire::check_response(outcome)))
+    }
+
+    async fn facts(
+        &self,
+        request: Request<pb::FactsRequest>,
+    ) -> Result<Response<pb::FactsResponse>, Status> {
+        if !self.runner.gathers_facts() {
+            return Err(Status::unimplemented("this plugin does not gather facts"));
+        }
+        let request = request.into_inner();
+        let context = wire::context_from_wire(request.context).map_err(Status::invalid_argument)?;
+        let runner = Arc::clone(&self.runner);
+        let endpoint = request.endpoint;
+        let outcome = tokio::task::spawn_blocking(move || runner.facts(&context, &endpoint))
+            .await
+            .map_err(|e| Status::internal(format!("the runner panicked: {e}")))?;
+        Ok(Response::new(wire::facts_response(outcome)))
     }
 }
