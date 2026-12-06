@@ -17,10 +17,10 @@
 - **Read only by contract.** A check may run the tool's own read-only commands (a
   reachability probe, a version, a status), but changes nothing: no apply, no write
   to the tool's state.
-- **A check is handed no secret values.** The host sends the run context without the
-  document's secrets and without the credential's values: a check tests whether a
-  credential is accepted, and needs no password of the document to probe a host. A
-  plugin that needs one to make a check asks for it by name, one at a time.
+- **A check is handed the step's credential and none of the document's
+  secrets.** The host sends the run context with the credential's values and
+  with no secret of the document: a check tests whether a credential is
+  accepted, and needs no password of the document to probe a host.
 - **The call has a deadline**: 30 s by default, and `meridian doctor --timeout` in
   part 2. Running out is reported as one `endpoint` check that failed, "timed out
   after N s", because an endpoint that does not answer is what `doctor` is most

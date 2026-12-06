@@ -904,11 +904,9 @@ message CheckResult {
 }
 
 message CheckRequest {
-  // context is the run's, without its secrets and without the credential's
-  // values: a check tests that a credential is accepted, and is handed none
-  // of the document's secret values to do it. A plugin that needs one to
-  // make a check must ask the host for it by name, one at a time; a secret
-  // is never sent to a check by default.
+  // context is the run's, with the credential's values and with no secret of
+  // the document: a check tests that a credential is accepted, and is handed
+  // none of the document's secret values to do it.
   RunContext context = 1;
   Artifact artifact = 2;
   // endpoint is the machine to check: the context's host unless the operator

@@ -918,8 +918,24 @@ impl Runner for FakeRunner {
                 } else {
                     names.join(", ")
                 };
+                let credential = match &context.credential {
+                    None => "none".to_owned(),
+                    Some(held) => {
+                        let mut fields: Vec<&str> =
+                            held.secrets().map(|(field, _)| field).collect();
+                        fields.sort_unstable();
+                        if fields.is_empty() {
+                            held.name().to_owned()
+                        } else {
+                            format!("{} {}", held.name(), fields.join(", "))
+                        }
+                    }
+                };
                 return Ok(meridian_sdk::Checked {
-                    checks: vec![meridian_sdk::Check::ok("secrets", detail)],
+                    checks: vec![
+                        meridian_sdk::Check::ok("secrets", detail),
+                        meridian_sdk::Check::ok("credential", credential),
+                    ],
                     evidence: Vec::new(),
                 });
             }

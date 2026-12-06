@@ -1,14 +1,18 @@
 //! `Runner.Check`: what a host asks of a plugin, and what it does with the
 //! answer. A check is the one call made against a step that may not work at
-//! all, so the host trusts none of it: no secrets are sent, the call has a
-//! deadline, and what comes back is masked and capped before anyone sees it.
+//! all, so the host trusts none of it: none of the document's secrets are
+//! sent, the call has a deadline, and what comes back is masked and capped
+//! before anyone sees it.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use meridian_plugin_host::{Client, StartOptions, EVIDENCE_LIMIT};
-use meridian_sdk::{Artifact, CheckStatus, RunContext, SecretRef, SecretValue, Secrets};
+use meridian_sdk::{
+    Artifact, CheckStatus, Credential, HeldCredential, RunContext, SecretRef, SecretValue, Secrets,
+};
 
 fn fake() -> String {
     meridian_target_fake::plugin_path()
@@ -68,6 +72,54 @@ fn a_check_is_handed_none_of_the_steps_secrets() {
         .find(|c| c.name == "secrets")
         .expect("the fake says what it was handed");
     assert_eq!(reported.detail, "none", "the step's secret was sent");
+}
+
+/// The other half of the rule: a check answers whether the step's credential
+/// is accepted, so the credential crosses and nothing else the document
+/// supplies does.
+#[test]
+fn a_check_is_handed_the_credential_and_none_of_the_documents_secrets() {
+    let client = start("report-secrets");
+
+    let mut context = context("credential");
+    context.secrets = Secrets::from_values(vec![(
+        SecretRef::new(1),
+        "db_password".to_owned(),
+        secret("hunter2-but-long-enough"),
+    )]);
+    context.credential = Some(HeldCredential::from_values(
+        Credential {
+            name: "deploy".to_owned(),
+            kind: "ssh".to_owned(),
+            ambient: false,
+            text: BTreeMap::from([("user".to_owned(), "deploy".to_owned())]),
+            flags: BTreeMap::new(),
+            secret_fields: vec!["privateKey".to_owned()],
+        },
+        vec![(
+            "privateKey".to_owned(),
+            secret("-----BEGIN KEY-----but-long-enough"),
+        )],
+    ));
+
+    let checked = client
+        .check(&context, &Artifact::default(), "web01", false)
+        .expect("the fake checks");
+    let credential = checked
+        .checks
+        .iter()
+        .find(|c| c.name == "credential")
+        .expect("the fake says what credential it was handed");
+    assert_eq!(
+        credential.detail, "deploy privateKey",
+        "the credential did not reach the check, so it cannot test it"
+    );
+    let secrets = checked
+        .checks
+        .iter()
+        .find(|c| c.name == "secrets")
+        .expect("the fake says what else it was handed");
+    assert_eq!(secrets.detail, "none", "the step's secret was sent");
 }
 
 #[test]

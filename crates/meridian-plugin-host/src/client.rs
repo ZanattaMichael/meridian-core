@@ -875,7 +875,7 @@ impl Client {
         // other secret: a doctor run does not hand out the document's
         // passwords to probe reachability.
         let request = pb::CheckRequest {
-            context: Some(wire::context_to_wire_without_secrets(context)),
+            context: Some(wire::context_to_wire_with_credential(context)),
             artifact: Some(wire::artifact_to_wire(artifact)),
             endpoint: endpoint.to_owned(),
             collect,

@@ -701,6 +701,17 @@ pub fn context_to_wire_without_secrets(c: &RunContext) -> pb::RunContext {
     }
 }
 
+/// Converts a run context with the endpoint's credential and none of the
+/// document's secrets, for a read-only call that must reach the endpoint: a
+/// plugin testing the credential still gets it, and no other value the
+/// document supplies crosses.
+pub fn context_to_wire_with_credential(c: &RunContext) -> pb::RunContext {
+    pb::RunContext {
+        secrets: Vec::new(),
+        ..context_to_wire(c)
+    }
+}
+
 /// Converts a run context back. Each secret is taken into protected memory
 /// and its bytes in the message are wiped on the way.
 pub fn context_from_wire(c: Option<pb::RunContext>) -> Result<RunContext, String> {
