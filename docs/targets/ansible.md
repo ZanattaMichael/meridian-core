@@ -32,6 +32,8 @@ Not supported:
 - **Roles and vault.** A play is one task list. Collections are not installed for you.
 - **Short module names.** Write `ansible.builtin.lineinfile`.
 - **Inventory beyond the host.** Use [`MERIDIAN_ANSIBLE_ARGS`](#settings) or Ansible's config.
+  A host that only that inventory has cannot be named by `--endpoint`: a narrowed run names hosts
+  its documents declare, and one it does not is refused with `unknown-narrow-name`.
 - **`package.version`** ([refused](#what-is-refused)).
 - **Creating infrastructure.**
 
