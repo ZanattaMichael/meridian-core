@@ -701,6 +701,17 @@ pub fn context_to_wire_without_secrets(c: &RunContext) -> pb::RunContext {
     }
 }
 
+/// Converts a run context with the endpoint's credential and none of the
+/// document's secrets, for a read-only call that must reach the endpoint: a
+/// plugin testing the credential still gets it, and no other value the
+/// document supplies crosses.
+pub fn context_to_wire_with_credential(c: &RunContext) -> pb::RunContext {
+    pb::RunContext {
+        secrets: Vec::new(),
+        ..context_to_wire(c)
+    }
+}
+
 /// Converts a run context back. Each secret is taken into protected memory
 /// and its bytes in the message are wiped on the way.
 pub fn context_from_wire(c: Option<pb::RunContext>) -> Result<RunContext, String> {
@@ -1105,6 +1116,77 @@ pub fn inspect_response_from_wire(
             _ => None,
         },
         command: r.command,
+    }))
+}
+
+pub fn check_response(outcome: Result<crate::Checked, RunError>) -> pb::CheckResponse {
+    match outcome {
+        Ok(c) => pb::CheckResponse {
+            results: c.checks.into_iter().map(check_to_wire).collect(),
+            evidence: c.evidence,
+            error: None,
+        },
+        Err(e) => pb::CheckResponse {
+            results: Vec::new(),
+            evidence: Vec::new(),
+            error: Some(run_error_to_wire(e)),
+        },
+    }
+}
+
+fn check_to_wire(c: crate::Check) -> pb::CheckResult {
+    pb::CheckResult {
+        name: c.name,
+        status: check_status_to_wire(c.status) as i32,
+        detail: c.detail,
+        fix: c.fix,
+    }
+}
+
+fn check_status_to_wire(s: crate::CheckStatus) -> pb::CheckStatus {
+    match s {
+        crate::CheckStatus::Unspecified => pb::CheckStatus::Unspecified,
+        crate::CheckStatus::Ok => pb::CheckStatus::Ok,
+        crate::CheckStatus::Warn => pb::CheckStatus::Warn,
+        crate::CheckStatus::Fail => pb::CheckStatus::Fail,
+        crate::CheckStatus::Skipped => pb::CheckStatus::Skipped,
+    }
+}
+
+/// The outer error is a malformed message; the inner one is the tool failing.
+pub fn check_response_from_wire(
+    r: pb::CheckResponse,
+) -> Result<Result<crate::Checked, RunError>, String> {
+    if let Some(e) = r.error {
+        return Ok(Err(run_error_from_wire(e, Vec::new())));
+    }
+    Ok(Ok(crate::Checked {
+        checks: r
+            .results
+            .into_iter()
+            .map(|c| {
+                // A status the plugin did not give is not `ok`: a check that
+                // never said it passed must not let `doctor` exit 0.
+                let (status, stated) = match pb::CheckStatus::try_from(c.status) {
+                    Ok(pb::CheckStatus::Ok) => (crate::CheckStatus::Ok, true),
+                    Ok(pb::CheckStatus::Warn) => (crate::CheckStatus::Warn, true),
+                    Ok(pb::CheckStatus::Fail) => (crate::CheckStatus::Fail, true),
+                    Ok(pb::CheckStatus::Skipped) => (crate::CheckStatus::Skipped, true),
+                    _ => (crate::CheckStatus::Warn, false),
+                };
+                let detail = match (stated, c.detail.is_empty()) {
+                    (false, true) => "the plugin reported no status".to_owned(),
+                    _ => c.detail,
+                };
+                crate::Check {
+                    name: c.name,
+                    status,
+                    detail,
+                    fix: c.fix,
+                }
+            })
+            .collect(),
+        evidence: r.evidence,
     }))
 }
 
@@ -1686,5 +1768,21 @@ mod tests {
         assert!(context_to_wire_without_secrets(&context)
             .credential
             .is_none());
+    }
+
+    #[test]
+    fn checked_round_trips_through_the_wire() {
+        let checked = crate::Checked {
+            checks: vec![
+                crate::Check::ok("tool", "present"),
+                crate::Check::fail("endpoint", "no answer", "check the host"),
+                crate::Check::skipped("credential"),
+            ],
+            evidence: b"status".to_vec(),
+        };
+        let round = check_response_from_wire(check_response(Ok(checked.clone())))
+            .expect("well formed")
+            .expect("the plugin answered");
+        assert_eq!(round, checked);
     }
 }

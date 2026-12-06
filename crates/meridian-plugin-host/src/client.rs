@@ -15,6 +15,7 @@ use meridian_sdk::{
     version, wire, Applied, Artifact, Data, Emitted, ImportSource, Imported, LogLine, Output, Plan,
     ResourceGraph, RunContext, SchemaExport, SchemaRequest, HANDSHAKE_MAGIC, VERSION,
 };
+use meridian_secret::Masker;
 use tokio::runtime::Runtime;
 use tonic::transport::{Channel, Endpoint};
 
@@ -40,6 +41,19 @@ const STOP_POLL: Duration = Duration::from_millis(100);
 
 /// How long the plugin has to acknowledge a request to stop.
 const CANCEL_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long a `Check` call is given. A check probes a tool and an endpoint,
+/// and `meridian doctor` is most useful exactly when one of them does not
+/// answer, so a call that runs on is ended and reported.
+pub const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The most evidence a check may bring back. It goes into a bug report, so a
+/// plugin that returns the tool's whole log must not be able to grow the
+/// bundle without bound.
+pub const EVIDENCE_LIMIT: usize = 1 << 20;
+
+/// What is written after evidence that was cut at [`EVIDENCE_LIMIT`].
+const TRUNCATED: &[u8] = b"\n[evidence truncated]\n";
 
 /// How reading a run's stream ended.
 struct Driven<R> {
@@ -239,6 +253,7 @@ impl Client {
             debug_levels: reply.debug_levels,
             destroys: reply.destroys,
             inspects: reply.inspects,
+            checks: reply.checks,
             acts: wire::acts_from_wire(reply.acts),
             import_formats: wire::import_formats_from_wire(reply.import_formats),
             exports_schemas: reply.exports_schemas,
@@ -829,6 +844,102 @@ impl Client {
             .map_err(RunFailure::Tool)
     }
 
+    /// Runs the read-only checks the plugin can make about a step's tool,
+    /// endpoint and credential, without changing anything. Asked only of a
+    /// plugin that declared it checks.
+    pub fn check(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        endpoint: &str,
+        collect: bool,
+    ) -> Result<meridian_sdk::Checked, RunFailure> {
+        self.check_with_timeout(context, artifact, endpoint, collect, CHECK_TIMEOUT)
+    }
+
+    /// [`Client::check`], with how long the plugin is given. Pointing
+    /// `meridian doctor` at an endpoint that does not answer is what it is
+    /// most used for, so running out of time is an answer about the endpoint
+    /// rather than a failure of the step: it is reported as one `endpoint`
+    /// check that failed.
+    pub fn check_with_timeout(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        endpoint: &str,
+        collect: bool,
+        timeout: Duration,
+    ) -> Result<meridian_sdk::Checked, RunFailure> {
+        let mut runner = self.runner("check", self.info.checks)?;
+        // A check needs the credential to test that it is accepted, and no
+        // other secret: a doctor run does not hand out the document's
+        // passwords to probe reachability.
+        let request = pb::CheckRequest {
+            context: Some(wire::context_to_wire_with_credential(context)),
+            artifact: Some(wire::artifact_to_wire(artifact)),
+            endpoint: endpoint.to_owned(),
+            collect,
+        };
+        let mut request = tonic::Request::new(request);
+        request.set_timeout(timeout);
+        let started = Instant::now();
+        let end = self
+            .runtime
+            .block_on(async { tokio::time::timeout(timeout, runner.check(request)).await });
+        let end = match end {
+            Ok(Ok(response)) => Ok(Some(response.into_inner())),
+            Ok(Err(status)) => {
+                // The deadline reaches the plugin as well, so the call can
+                // end on the plugin's side a moment either way. A status that
+                // says nothing but "out of time" is the endpoint not
+                // answering, which is what the operator asked about.
+                let out_of_time = status.code() == tonic::Code::DeadlineExceeded
+                    || (status.code() == tonic::Code::Cancelled
+                        && started.elapsed() + Duration::from_millis(100) >= timeout);
+                if out_of_time {
+                    return Ok(timed_out(endpoint, timeout));
+                }
+                Err(status)
+            }
+            Err(_) => return Ok(timed_out(endpoint, timeout)),
+        };
+        let result = self.finished("checking", end)?;
+        let mut checked = wire::check_response_from_wire(result)
+            .map_err(|e| self.unreadable("checking", e))?
+            .map_err(RunFailure::Tool)?;
+        self.mask_check(context, &mut checked);
+        Ok(checked)
+    }
+
+    /// Masks a check's words and evidence with every secret the run holds,
+    /// then caps the evidence. A plugin is not trusted to have left a secret
+    /// out: one that echoes the tool's own state can carry a value into a
+    /// bug report, and the credential's fields are the likeliest to be
+    /// echoed by a probe of it.
+    fn mask_check(&self, context: &RunContext, checked: &mut meridian_sdk::Checked) {
+        let mut masker = Masker::new();
+        for (_, value) in context.secrets.iter() {
+            // A secret too short to search for cannot be hidden in a tool's
+            // printed output either.
+            let _ = masker.add(value);
+        }
+        if let Some(credential) = &context.credential {
+            for (_, value) in credential.secrets() {
+                let _ = masker.add(value);
+            }
+        }
+        for check in &mut checked.checks {
+            check.name = masker.mask(&check.name);
+            check.detail = masker.mask(&check.detail);
+            check.fix = masker.mask(&check.fix);
+        }
+        checked.evidence = masker.mask_bytes(&checked.evidence);
+        if checked.evidence.len() > EVIDENCE_LIMIT {
+            checked.evidence.truncate(EVIDENCE_LIMIT);
+            checked.evidence.extend_from_slice(TRUNCATED);
+        }
+    }
+
     /// The runner connection, if the plugin declared the operation. A plugin
     /// is never asked for something it did not offer: the declaration is the
     /// contract, and probing past it would make it meaningless.
@@ -1043,6 +1154,29 @@ fn truncate(s: &str, max_chars: usize) -> String {
     match s.char_indices().nth(max_chars) {
         Some((cut, _)) => format!("{}...", &s[..cut]),
         None => s.to_owned(),
+    }
+}
+
+/// The answer to a check that ran out of time: one `endpoint` check that
+/// failed, so a host that asks an endpoint which does not answer is told so
+/// instead of waiting on it.
+fn timed_out(endpoint: &str, timeout: Duration) -> meridian_sdk::Checked {
+    meridian_sdk::Checked {
+        checks: vec![meridian_sdk::Check::fail(
+            "endpoint",
+            format!("timed out after {}", how_long(timeout)),
+            format!("check that {endpoint} is reachable and answers"),
+        )],
+        evidence: Vec::new(),
+    }
+}
+
+/// A duration as a person reads it: `30 s`, `200 ms`.
+fn how_long(d: Duration) -> String {
+    if d.subsec_nanos() == 0 {
+        format!("{} s", d.as_secs())
+    } else {
+        format!("{} ms", d.as_millis())
     }
 }
 

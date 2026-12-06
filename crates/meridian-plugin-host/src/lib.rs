@@ -35,7 +35,7 @@ use meridian_sdk::{
     PlacedEscape, RunError, SecretRef, Value,
 };
 
-pub use client::{Client, StartOptions, HANDSHAKE_TIMEOUT};
+pub use client::{Client, StartOptions, CHECK_TIMEOUT, EVIDENCE_LIMIT, HANDSHAKE_TIMEOUT};
 pub use registry::{binary_name, Registry, Target};
 pub use signature::{Policy, PublicKey, SecretKey, Signature, Verification};
 
@@ -83,6 +83,10 @@ pub struct Info {
     /// Whether the target reads one resource as it is now, for `meridian
     /// inspect`. A plugin built before the field says no.
     pub inspects: bool,
+    /// Whether the target reports read-only checks about a step's tool,
+    /// endpoint and credential, for `meridian doctor`. A plugin built before
+    /// the field says no.
+    pub checks: bool,
     /// The notify actions the runner performs itself, by resource type. A
     /// plugin built before the field acts on nothing.
     pub acts: Vec<meridian_sdk::ActSchema>,
