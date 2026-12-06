@@ -411,3 +411,22 @@ fn a_drift_check_after_a_narrowed_apply_reports_what_it_skipped_as_pending() {
     assert!(!said.contains("DRIFTED"), "{said}");
     assert!(said.contains("pending"), "{said}");
 }
+
+#[test]
+fn a_first_narrowed_apply_records_the_step_as_failed_and_partial() {
+    // None of the step has been applied whole, so the run-state cannot say it
+    // is applied: it says `failed` with `partial` set, and the run's own step
+    // says `partial`. docs/reference/state.md states this.
+    let dir = scratch("first-partial", INFRA);
+    let out = meridian_with(&dir, ON, &["apply", "site.yaml", "--resource", "vm"]);
+    assert!(out.status.success(), "{}", text(&out));
+
+    let state = fs::read_to_string(dir.join(".meridian/state.json")).expect("the run-state");
+    assert!(state.contains(r#""status":"failed""#), "{state}");
+    assert!(state.contains(r#""partial":true"#), "{state}");
+
+    let status = meridian_with(&dir, ON, &["status"]);
+    let said = text(&status);
+    assert!(status.status.success(), "{said}");
+    assert!(said.contains("): partial"), "{said}");
+}

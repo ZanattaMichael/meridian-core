@@ -162,7 +162,7 @@ One entry per stage, keyed by the document's kind and name:
 |---|---|
 | `target` | the target the document selected |
 | `artifactHash` | the hash of the artifact that was applied, or that the apply was attempted with; a narrowed apply leaves it at the artifact of the last full apply |
-| `status` | `applied` or `failed` |
+| `status` | `applied` or `failed`. A narrowed apply of a step that has never been applied whole reads `failed`, since no full apply has succeeded; `partial` says so, and the run's own step is `partial` |
 | `run` | the run that did it |
 | `lastGood` | the artifact hash of the last apply that succeeded; equal to `artifactHash` after a success, unchanged by a failure, empty when no apply ever succeeded |
 | `partial` | present and `true` when the last apply was narrowed to part of the document: part of the step has run since the whole of it did, and the next full apply clears it. `status`, `lastGood` and `artifactHash` are then what they were after the last full apply |

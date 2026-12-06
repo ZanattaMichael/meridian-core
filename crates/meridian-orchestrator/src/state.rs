@@ -24,9 +24,12 @@ pub const STATE_KEY: &str = "state.json";
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StageRecord {
     pub target: String,
-    /// The hash of the artifact that was applied, from [`artifact_hash`].
+    /// The hash of the artifact that was applied, from [`artifact_hash`]. A
+    /// narrowed apply leaves it at the artifact of the last full apply, so
+    /// `drift` keeps comparing against what the step applied.
     pub artifact_hash: String,
-    /// Whether the apply succeeded.
+    /// Whether the last full apply succeeded; a narrowed apply leaves it as it
+    /// was, which is `false` until one has.
     pub applied: bool,
     /// Whether the last apply of this stage was narrowed to part of the
     /// document. It says part of the step has run since the whole of it last
