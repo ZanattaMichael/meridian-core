@@ -90,3 +90,4 @@ page it affects. The pull request template asks for it.
 | [A fault is a document the lab proves per environment](0063-a-fault-is-a-document-the-lab-proves.md) | Testing | accepted |
 | [A step's tool, endpoint and credential are checked through an optional plugin call](0064-a-step-is-checked-through-an-optional-plugin-call.md) | Runs | proposed |
 | [A destroy removes an adopted resource like one Meridian made](0067-a-destroy-removes-an-adopted-resource-like-one-meridian-made.md) | Targets | proposed |
+| [A dependency or a notify can name another document](0068-a-dependency-or-notify-can-name-another-document.md) | Language | proposed |

@@ -155,7 +155,10 @@ pub(crate) fn prune_in(
             if dropped_deps.contains(&j) {
                 continue;
             }
-            if removed.contains(dep.resource.as_str()) && dep.if_missing != IfMissing::Skip {
+            if !dep.crosses()
+                && removed.contains(dep.resource.as_str())
+                && dep.if_missing != IfMissing::Skip
+            {
                 return Err(dangling(
                     "depends on",
                     "dependsOn",
@@ -169,7 +172,10 @@ pub(crate) fn prune_in(
             if dropped_notifies.contains(&j) {
                 continue;
             }
-            if removed.contains(n.resource.as_str()) && n.if_missing != IfMissing::Skip {
+            if !n.crosses()
+                && removed.contains(n.resource.as_str())
+                && n.if_missing != IfMissing::Skip
+            {
                 return Err(dangling(
                     "notifies",
                     "notifies",
@@ -181,14 +187,16 @@ pub(crate) fn prune_in(
         }
         let mut j = 0;
         r.depends_on.retain_mut(|dep| {
-            let keep = !dropped_deps.contains(&j) && !removed.contains(dep.resource.as_str());
+            let keep = !dropped_deps.contains(&j)
+                && (dep.crosses() || !removed.contains(dep.resource.as_str()));
             dep.when.clear();
             j += 1;
             keep
         });
         let mut j = 0;
         r.notifies.retain_mut(|n| {
-            let keep = !dropped_notifies.contains(&j) && !removed.contains(n.resource.as_str());
+            let keep = !dropped_notifies.contains(&j)
+                && (n.crosses() || !removed.contains(n.resource.as_str()));
             n.when.clear();
             j += 1;
             keep
