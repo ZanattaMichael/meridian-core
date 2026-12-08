@@ -238,6 +238,8 @@ impl Emitter for CloudInit {
             secrets: false,
             credentials: false,
             cloud_credentials: false,
+            narrow_endpoint: false,
+            narrow_resource: false,
             adopt: Adoption::None,
         }
     }

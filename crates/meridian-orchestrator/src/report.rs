@@ -83,6 +83,9 @@ pub enum Outcome {
     Applied {
         changes: Vec<Change>,
         outputs: Vec<Output>,
+        /// The run was narrowed, so the tool acted on part of the document:
+        /// the step is not applied, and the outputs are not the step's.
+        partial: bool,
     },
     /// The stage needs a value that does not exist yet: an output of an
     /// Infrastructure document that has not been applied. It is not a
@@ -241,6 +244,8 @@ pub enum Refusal {
     Rollback(String),
     /// The saved plan does not fit this run.
     Plan(String),
+    /// The narrowing names a resource or a host no document in the run has.
+    Narrow(String),
 }
 
 impl fmt::Display for Refusal {
@@ -250,6 +255,7 @@ impl fmt::Display for Refusal {
             Refusal::State(why)
             | Refusal::Resume(why)
             | Refusal::Rollback(why)
+            | Refusal::Narrow(why)
             | Refusal::Plan(why) => f.write_str(why),
         }
     }

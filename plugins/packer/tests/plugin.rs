@@ -43,6 +43,8 @@ fn the_binary_describes_itself_to_the_host() {
         Capabilities {
             secrets: true,
             cloud_credentials: true,
+            narrow_endpoint: false,
+            narrow_resource: false,
             ..Capabilities::default()
         }
     );

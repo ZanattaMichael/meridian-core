@@ -52,6 +52,8 @@ fn the_plugin_says_what_it_is() {
             synthetic_notify: true,
             secrets: true,
             cloud_credentials: true,
+            narrow_endpoint: false,
+            narrow_resource: false,
             adopt: meridian_sdk::Adoption::Import,
             ..Capabilities::default()
         }

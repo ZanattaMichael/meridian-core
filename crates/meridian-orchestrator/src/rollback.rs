@@ -473,7 +473,7 @@ fn one(
     };
     match outcome {
         Ok(applied) => {
-            run.record(&id, &target_name, &previous, true);
+            run.record(&id, &target_name, &previous, true, false);
             run.learn(&id, &applied.outputs);
             for change in &applied.changes {
                 journal.emit(observer, event::RESOURCE_CHANGED, at, resource(change));
@@ -499,7 +499,7 @@ fn one(
             // The stage is now part way between two artifacts. The
             // run-state says so: the last attempt failed, and the last good
             // artifact is still the one a rollback would go to.
-            run.record(&id, &target_name, &previous, false);
+            run.record(&id, &target_name, &previous, false, false);
             let reason = reason_of(&failure);
             journal.emit(
                 observer,

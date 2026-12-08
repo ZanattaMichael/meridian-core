@@ -118,6 +118,40 @@ pub struct RunContext {
     /// up to [`crate::debug::MAX_LEVEL`]. A runner reads it through
     /// [`crate::debug::pick`] with its [`Runner::debug_levels`].
     pub debug_level: u32,
+    /// The part of the artifact a narrowed run asks the tool to act on, set
+    /// only when the run was narrowed with `--endpoint` or `--resource`. The
+    /// host sets it only for a target whose
+    /// [`Capabilities::narrow_endpoint`](crate::Capabilities::narrow_endpoint)
+    /// or
+    /// [`Capabilities::narrow_resource`](crate::Capabilities::narrow_resource)
+    /// says so, and refuses the run otherwise, so a tool never silently runs
+    /// against more than was asked for. `None` means every endpoint and every
+    /// resource.
+    pub narrow: Option<Narrowing>,
+}
+
+/// The part of an artifact a narrowed run asks the tool to act on: the
+/// endpoints a run named with `--endpoint` and the resources it named with
+/// `--resource`. Empty endpoints means every endpoint; empty resources means
+/// every resource; a run that named neither carries no `Narrowing` at all.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Narrowing {
+    /// The `targetHost` hosts to act on, as the run named them; empty for
+    /// every endpoint.
+    pub endpoints: Vec<String>,
+    /// The resource ids to act on, as the run named them; empty for every
+    /// resource.
+    pub resources: Vec<String>,
+    /// Run exactly the named resources, without their `dependsOn` ancestors.
+    /// Meridian warns when it is set.
+    pub exact: bool,
+}
+
+impl Narrowing {
+    /// Whether this asks the tool to act on less than the whole artifact.
+    pub fn is_narrowed(&self) -> bool {
+        !self.endpoints.is_empty() || !self.resources.is_empty()
+    }
 }
 
 /// A tool's own saved plan, as the plugin chose to keep it: a Terraform plan

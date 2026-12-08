@@ -373,17 +373,35 @@ impl Printer<'_> {
                     writeln!(out, "  {} to make", count(plan.changes.len(), "change"))?;
                 }
             }
-            Outcome::Applied { changes, outputs } => {
+            Outcome::Applied {
+                changes,
+                outputs,
+                partial,
+            } => {
                 for change in changes {
                     writeln!(out, "  {}", change_line(change))?;
                 }
                 if changes.is_empty() {
-                    writeln!(out, "  applied, nothing needed changing")?;
+                    writeln!(
+                        out,
+                        "  {}, nothing needed changing",
+                        if *partial { "ran part of the step" } else { "applied" }
+                    )?;
                 } else {
-                    writeln!(out, "  applied {}", count(changes.len(), "change"))?;
+                    writeln!(
+                        out,
+                        "  {} {}{}",
+                        if *partial { "ran" } else { "applied" },
+                        count(changes.len(), "change"),
+                        if *partial { ", part of the step" } else { "" }
+                    )?;
                 }
-                for output in outputs {
-                    writeln!(out, "  output {} = {}", output.name, shown(output))?;
+                // A narrowed run's outputs are what part of the step
+                // produced, not what the step promises.
+                if !*partial {
+                    for output in outputs {
+                        writeln!(out, "  output {} = {}", output.name, shown(output))?;
+                    }
                 }
             }
             Outcome::Deferred { waiting_on, output } => writeln!(

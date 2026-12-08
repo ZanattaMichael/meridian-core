@@ -173,6 +173,8 @@ impl Emitter for Dsc {
             secrets: false,
             credentials: false,
             cloud_credentials: false,
+            narrow_endpoint: false,
+            narrow_resource: false,
             adopt: Adoption::Converge,
         }
     }

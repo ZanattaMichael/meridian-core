@@ -302,6 +302,8 @@ fn the_target_declares_what_it_is_and_can_express() {
             secrets: false,
             credentials: false,
             cloud_credentials: false,
+            narrow_endpoint: false,
+            narrow_resource: false,
             adopt: meridian_sdk::Adoption::None,
         }
     );
