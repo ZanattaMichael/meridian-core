@@ -26,6 +26,13 @@ use crate::catalog::Catalog;
 use crate::check::{Diagnostic, Fix, Parsed, ParsedDoc, Severity, Workspace};
 use crate::syntax::{line_kind, LineKind, Span};
 
+/// The rule a `runtimeWhen` carries: text in one tool's own language, refused
+/// by every target that does not read that language, so a document holding one
+/// compiles for a few targets only. Named here because it is a finding of the
+/// linter and of `validate --portable`, not a compile-time refusal: a document
+/// with a `runtimeWhen` is valid, and compiles for the target that reads it.
+pub const NON_PORTABLE_RUNTIME_CONDITION: &str = "non-portable-runtime-condition";
+
 /// One lint rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rule {
@@ -123,6 +130,16 @@ pub const RULES: &[Rule] = &[
                       `ansible.builtin.lineinfile` is one tool's own, so the document now \
                       compiles for that target only. That is often what is wanted; the \
                       rule says where the document stopped being portable.",
+    },
+    Rule {
+        code: NON_PORTABLE_RUNTIME_CONDITION,
+        severity: Severity::Warning,
+        summary: "A `runtimeWhen` ties the document to the tools that read one.",
+        explanation: "`runtimeWhen` is text in the tool's own language: `ansible`, \
+                      `chef`, `dsc` and `salt` read it, each its own way, and every other \
+                      target refuses the document. A compile-time `when` is decided by \
+                      Meridian and compiles for any target, so it moves between tools. \
+                      `meridian validate --portable` refuses a `runtimeWhen` outright.",
     },
     Rule {
         code: "unused-resource-set-host",
@@ -322,6 +339,20 @@ impl Ctx<'_> {
     }
 
     fn resource(&mut self, r: &Resource) {
+        // A `runtimeWhen` is text in the tool's own language, so this document
+        // compiles for the tools that read one and no other (see the rule).
+        if !r.runtime_when.trim().is_empty() {
+            self.report(
+                NON_PORTABLE_RUNTIME_CONDITION,
+                self.at(r, "runtimeWhen"),
+                format!(
+                    "runtimeWhen {} is checked by the tool on the node, not by Meridian, so \
+                     this document compiles for ansible, chef, dsc and salt only; a \
+                     compile-time when is decided here and compiles for any target",
+                    r.runtime_when.trim()
+                ),
+            );
+        }
         if !r.id.is_empty()
             && !r
                 .id

@@ -60,6 +60,34 @@ fn unquoted_mode_is_found_and_fixed() {
 }
 
 #[test]
+fn non_portable_runtime_condition() {
+    // Four targets read a `runtimeWhen`; every other refuses the document, so
+    // the rule marks where a document stops moving between tools.
+    let text = doc(
+        "    - id: svc\n      type: service\n      params:\n        name: app\n      \
+         runtimeWhen: ansible_os_family == 'Debian'\n",
+    );
+    assert_eq!(
+        found(&text),
+        [pair(
+            "non-portable-runtime-condition",
+            "ansible_os_family == 'Debian'"
+        )]
+    );
+}
+
+#[test]
+fn a_compile_time_when_is_not_reported() {
+    // A `when` is decided here and compiles for every target, so it is not a
+    // portability finding.
+    let text = doc(
+        "    - id: svc\n      type: service\n      params:\n        name: app\n      \
+         when: vars.family == 'Debian'\n",
+    );
+    assert_eq!(found(&text), []);
+}
+
+#[test]
 fn lossy_number_is_found_and_fixed_where_the_spelling_is_lost() {
     // Each of these reaches the tool as a different spelling.
     let noisy = doc("    - id: app
