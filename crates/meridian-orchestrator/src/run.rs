@@ -74,6 +74,11 @@ pub(crate) struct Run<'a> {
     /// memory, and whether the run has already said so.
     pub(crate) unlocked: Vec<String>,
     pub(crate) warned_unlocked: bool,
+    /// The notifies earlier stages of this run handed to each later stage
+    /// (issue 262), with what a plan says of each.
+    pub(crate) incoming: BTreeMap<StageId, Vec<(meridian_sdk::MeridianRun, ActionStatus)>>,
+    /// The stages this run runs.
+    pub(crate) in_run: Vec<StageId>,
 }
 
 /// A stage, compiled.
@@ -399,7 +404,11 @@ impl Run<'_> {
         if self.mode == Mode::Plan && !operations.plan {
             // Compiling is still a result worth having; the target just
             // cannot say what applying it would change. A policy is still
-            // asked, about what the document compiled to.
+            // asked, about what the document compiled to. Every notify it
+            // makes on another document may run.
+            if !self.options.destroy {
+                self.hand_on(&document, &[], true, &mut report);
+            }
             if let Some(policy) = asked {
                 let decisions = self.decide(policy, &stage, &report, info.category, &graph, None);
                 report.policy = Some(decisions.clone());
@@ -721,6 +730,17 @@ impl Run<'_> {
                 Ok(plan) => {
                     let pending = self.pending(&id);
                     report.actions = act::planned(&meridian_run, &plan, &pending, &order(&graph));
+                    for action in &mut report.actions {
+                        let may = self.handed(&id).iter().any(|(run, status)| {
+                            *status == ActionStatus::May
+                                && run.resource == action.resource
+                                && run.action == action.action
+                        });
+                        if may {
+                            action.status = ActionStatus::May;
+                        }
+                    }
+                    self.hand_on(&document, &plan.changes, plan.unknown, &mut report);
                     report.outcome = Outcome::Planned(plan);
                 }
                 Err(e) => {
@@ -898,6 +918,7 @@ impl Run<'_> {
                             &mut log,
                         );
                         report.actions = actions;
+                        self.hand_on(&document, &applied.changes, false, &mut report);
                         if let Some((reason, why)) = why {
                             report.done_before_failing = applied.changes;
                             report.failures = failures;
@@ -939,6 +960,8 @@ impl Run<'_> {
                                 command: String::new(),
                             })
                             .collect();
+                        let done = report.done_before_failing.clone();
+                        self.hand_on(&document, &done, false, &mut report);
                         report.failures = self.failures(&e, &document);
                         return fail(report, reason_of(&e), self.describe(e));
                     }
@@ -1316,8 +1339,50 @@ impl Run<'_> {
         );
         // A notify the tool cannot express and the runner performs itself
         // never reaches the emitter.
-        let (meridian_run, acted_warnings) =
+        let (mut meridian_run, mut acted_warnings) =
             meridian_sdk::notify::take_meridian_run(&mut graph, &info.acts);
+        // A notify from another document is run by this stage's target,
+        // after this stage applies (issue 262).
+        for run in act::incoming(self.bundle, &stage.id().name) {
+            let Some(ty) = graph.resource(&run.resource).map(|r| r.r#type.clone()) else {
+                acted_warnings.push(Warning {
+                    target: "notify".to_owned(),
+                    resource: run.resource.clone(),
+                    msg: format!(
+                        "{} notifies {}, which a `when` removed from this run, so {} is not run",
+                        run.notifier, run.resource, run.action
+                    ),
+                });
+                continue;
+            };
+            if !meridian_sdk::notify::performs(&info.acts, &ty, &run.action) {
+                let runs: Vec<String> = info
+                    .acts
+                    .iter()
+                    .map(|a| format!("{} on {}", a.actions.join(", "), a.r#type))
+                    .collect();
+                let runs = if runs.is_empty() {
+                    "it runs none".to_owned()
+                } else {
+                    format!("it runs: {}", runs.join("; "))
+                };
+                return Err(refuse(
+                    Reason::CompileRefused,
+                    format!(
+                        "{} notifies {} ({ty}) with {:?} from another document, and target \
+                         {:?} cannot run that action itself; a notify across documents is \
+                         run by the notified document's target ({runs})",
+                        run.notifier,
+                        run.resource,
+                        run.action,
+                        stage.target()
+                    ),
+                ));
+            }
+            if !meridian_run.contains(&run) {
+                meridian_run.push(run);
+            }
+        }
         let failed =
             |reason: Reason, why: String, host: String| NotCompiled::Failed { reason, why, host };
         // The run id reached every value through the resolve; the plugin is
@@ -1840,11 +1905,19 @@ impl Run<'_> {
     }
 
     /// The stage's Meridian-run actions an earlier apply left pending.
+    /// With them, the notifies earlier stages of this run handed it.
     pub(crate) fn pending(&self, id: &StageId) -> Vec<meridian_sdk::MeridianRun> {
-        self.state
+        let mut pending = self
+            .state
             .get(id)
             .map(|r| r.pending.clone())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        for (run, _) in self.handed(id) {
+            if !pending.contains(run) {
+                pending.push(run.clone());
+            }
+        }
+        pending
     }
 
     /// Whether a resumed run can leave this stage alone, and if so which run

@@ -143,7 +143,9 @@ impl Graph {
         }
 
         for (to, r) in resources.iter().enumerate() {
-            for dep in &r.depends_on {
+            // An entry naming another document is Meridian's to order and
+            // to run; the tool's own graph never holds it.
+            for dep in r.depends_on.iter().filter(|d| !d.crosses()) {
                 if dep.resource == r.id {
                     return Err(Error::at(
                         &dep.pos,
@@ -171,7 +173,7 @@ impl Graph {
                 g.out_hard[from].push(idx);
                 g.in_hard[to].push(idx);
             }
-            for n in &r.notifies {
+            for n in r.notifies.iter().filter(|n| !n.crosses()) {
                 if n.resource == r.id {
                     return Err(Error::at(
                         &n.pos,

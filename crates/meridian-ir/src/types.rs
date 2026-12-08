@@ -91,6 +91,11 @@ pub struct Metadata {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Dependency {
     pub resource: String,
+    /// `document`: the `metadata.name` of another document of the workflow,
+    /// which declares `resource` (issue 262). Empty for a resource of this
+    /// document. Such an entry never reaches the target: Meridian orders the
+    /// two stages, and runs a notify itself after the notified stage applies.
+    pub document: String,
     pub if_missing: IfMissing,
     /// A condition on the edge itself; empty means always. A false one drops
     /// the entry and leaves both resources.
@@ -103,6 +108,11 @@ pub struct Dependency {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Notification {
     pub resource: String,
+    /// `document`: the `metadata.name` of another document of the workflow,
+    /// which declares `resource` (issue 262). Empty for a resource of this
+    /// document. Such an entry never reaches the target: Meridian orders the
+    /// two stages, and runs a notify itself after the notified stage applies.
+    pub document: String,
     /// The event that fires the notify. Empty means [`NOTIFY_ON_CHANGED`],
     /// which is also the only value validation accepts: every target's
     /// notification mechanism fires on a change and on nothing else.
@@ -112,6 +122,20 @@ pub struct Notification {
     /// A condition on the notify itself; empty means always.
     pub when: String,
     pub pos: Position,
+}
+
+impl Dependency {
+    /// Whether the entry names a resource of another document.
+    pub fn crosses(&self) -> bool {
+        !self.document.is_empty()
+    }
+}
+
+impl Notification {
+    /// Whether the entry names a resource of another document.
+    pub fn crosses(&self) -> bool {
+        !self.document.is_empty()
+    }
 }
 
 /// One declared unit of desired state.

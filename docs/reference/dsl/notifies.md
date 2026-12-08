@@ -19,7 +19,8 @@ runs. It sets no order ([`dependsOn`](dependson.md)) and carries no data
 
 | Field | Required | Value |
 |---|---|---|
-| `resource` | yes | the `id` of the resource to act on, in the same document |
+| `resource` | yes | the `id` of the resource to act on, in the same document, or in the document `document` names |
+| `document` | no | the `metadata.name` of another document of the workflow. See [Across documents](#across-documents) |
 | `action` | yes | what to do to it. One word, from the list the target accepts for that type of resource |
 | `on` | no | `changed`, the default and only value. Any other is refused by `validate` (`unknown event "always" (expected "changed", ...)`) |
 | `when` | no | a [condition](conditions.md#where-a-when-can-be-written) on the notify itself. False, and the entry is dropped; both resources stay |
@@ -33,6 +34,7 @@ the **notified** resource.
 | Rule | Checked by | Message |
 |---|---|---|
 | The resource named must be in the document | `validate` | `resource "a" notifies unknown resource "b"` |
+| A `document` entry must name one loaded document other than its own, and a resource it declares | `validate` | `no document named "x" is loaded`, `ResourceSet "web" declares no resource "x"` |
 | A resource cannot notify itself | `validate` | `resource "a" cannot notify itself` |
 | `action` must be given | `validate` | `missing required field` |
 | The target must be able to perform that action on that type of resource | `compile` | `[unsupported-action]`, with the reason |
@@ -49,6 +51,37 @@ flowchart LR
     pkg -->|"dependsOn: order"| svc["nginx_svc"]
     conf -.->|"notifies: restart, only if conf changed"| svc
 ```
+
+## Across documents
+
+```yaml
+# kind: Infrastructure, metadata.name: vault, target: bicep
+- id: tls_cert
+  type: Microsoft.KeyVault/vaults/secrets
+  notifies:
+    - resource: nginx_svc
+      document: web-hosts
+      action: restart
+```
+
+When `tls_cert` changes, Meridian runs `restart` on `nginx_svc` of `web-hosts` after that
+document's stage applies. No tool sees the entry.
+
+| What | Behaviour |
+|---|---|
+| Order | the notified document is applied after the notifier's. A notify on a document the notifier already waits on is a cycle, refused by `validate` |
+| Who runs the action | the notified document's target, as a [Meridian-run notify](../../concepts/dependencies.md#meridian-run-notifies). A target that cannot run that action on that type refuses at `compile`: `web-hosts/... notifies nginx_svc (service) with "restart" from another document, and target "ansible" cannot run that action itself` |
+| Plan | the notified stage lists `would restart nginx_svc (vault/tls_cert changes)`; `may` when the notifier's tool cannot preview |
+| Apply | the action is recorded as pending on the notified stage, then run after that stage applies, even when the stage changed nothing |
+| Notified document left out (`-l`) | a warning; the action stays pending and runs at that document's next apply. A document never applied keeps nothing |
+| Notified resource removed by its `when` | a warning; the action is not run |
+
+Example: [`notify-across-documents.yaml`](../../../examples/language/notify-across-documents.yaml),
+a Key Vault secret that restarts a web app deployed by another document.
+
+Which targets can run an action this way: the Meridian-run rows of
+[Actions, by target](#actions-by-target). Configuration management and container targets
+follow ([issue 262](https://github.com/ZanattaMichael/meridian-core/issues/262)).
 
 ## Native and synthetic
 

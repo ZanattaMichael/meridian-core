@@ -406,7 +406,7 @@ impl Ctx<'_> {
                     continue;
                 }
                 for dep in by_id.get(id).map_or(&[][..], |r| &r.depends_on) {
-                    if !dep.when.is_empty() {
+                    if !dep.when.is_empty() || dep.crosses() {
                         continue;
                     }
                     if dep.resource == wanted {
@@ -420,12 +420,12 @@ impl Ctx<'_> {
         for (j, dep) in r.depends_on.iter().enumerate() {
             // An entry with its own `when` is there for the runs where the
             // other path is not.
-            if !dep.when.is_empty() {
+            if !dep.when.is_empty() || dep.crosses() {
                 continue;
             }
             let earlier = r.depends_on[..j]
                 .iter()
-                .any(|d| d.resource == dep.resource && d.when.is_empty());
+                .any(|d| d.resource == dep.resource && d.when.is_empty() && !d.crosses());
             let implied = r
                 .depends_on
                 .iter()
@@ -433,6 +433,7 @@ impl Ctx<'_> {
                 .find(|(k, other)| {
                     *k != j
                         && other.when.is_empty()
+                        && !other.crosses()
                         && other.resource != dep.resource
                         && reaches(&other.resource, &dep.resource)
                 })
@@ -458,7 +459,7 @@ impl Ctx<'_> {
 
         let conditional = |id: &str| by_id.get(id).is_some_and(|r| !r.when.is_empty());
         for (j, dep) in r.depends_on.iter().enumerate() {
-            if dep.if_missing.skips() && !conditional(&dep.resource) {
+            if dep.if_missing.skips() && !dep.crosses() && !conditional(&dep.resource) {
                 self.report(
                     "useless-if-missing",
                     self.at(r, &format!("dependsOn[{j}].ifMissing")),
@@ -467,7 +468,7 @@ impl Ctx<'_> {
             }
         }
         for (j, n) in r.notifies.iter().enumerate() {
-            if n.if_missing.skips() && !conditional(&n.resource) {
+            if n.if_missing.skips() && !n.crosses() && !conditional(&n.resource) {
                 self.report(
                     "useless-if-missing",
                     self.at(r, &format!("notifies[{j}].ifMissing")),

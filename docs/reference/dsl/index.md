@@ -425,7 +425,8 @@ Order only. In depth: [`dependsOn`](dependson.md).
 
 | Field | Required | Value |
 |---|---|---|
-| `resource` | yes | the `id` of another resource in the same document |
+| `resource` | yes | the `id` of another resource in the same document, or in the one `document` names |
+| `document` | no | the `metadata.name` of another document, applied first. See [across documents](dependson.md#across-documents) |
 | `ifMissing` | no | `error` (the default) or `skip`: what happens when a [`when`](#when-and-runtimewhen) removed the resource this entry names. See [`ifMissing`](#ifmissing) |
 
 Rules:
@@ -437,7 +438,8 @@ Rules:
   the resources in it, in the order they would have to be applied:
   `dependency cycle among 2 resources: a -> b -> a`. Every resource counts, whatever
   its `when`. Notifies do not form cycles.
-- A dependency cannot point into another document.
+- An entry with `document` names one loaded document other than its own, and a
+  resource it declares. Documents must not wait on each other.
 
 What each tool writes: [dependencies and notifications](../../concepts/dependencies.md).
 
@@ -454,7 +456,8 @@ depth: [`notifies`](notifies.md).
 
 | Field | Required | Value |
 |---|---|---|
-| `resource` | yes | the `id` of another resource in the same document |
+| `resource` | yes | the `id` of another resource in the same document, or in the one `document` names |
+| `document` | no | the `metadata.name` of a later document; Meridian runs the action after it applies. See [across documents](notifies.md#across-documents) |
 | `action` | yes | what to do to it. The words a target accepts depend on the tool and on the type of the notified resource |
 | `on` | no | `changed`, which is also what leaving it out means |
 | `ifMissing` | no | `error` (the default) or `skip`: what happens when a [`when`](#when-and-runtimewhen) removed the notified resource. See [`ifMissing`](#ifmissing) |

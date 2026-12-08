@@ -819,8 +819,10 @@ pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
         }
         for (j, dep) in r.depends_on.iter().enumerate() {
             let p = format!("{path}.dependsOn[{j}]");
-            if has_interpolation(&dep.resource) {
-                fail(&dep.pos, format!("{p}.resource"), SKELETON.into());
+            for (field, text) in [("resource", &dep.resource), ("document", &dep.document)] {
+                if has_interpolation(text) {
+                    fail(&dep.pos, format!("{p}.{field}"), SKELETON.into());
+                }
             }
             if !dep.when.is_empty() {
                 if let Err(why) = check_condition(&dep.when) {
@@ -830,7 +832,11 @@ pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
         }
         for (j, n) in r.notifies.iter().enumerate() {
             let p = format!("{path}.notifies[{j}]");
-            for (field, text) in [("resource", &n.resource), ("action", &n.action)] {
+            for (field, text) in [
+                ("resource", &n.resource),
+                ("document", &n.document),
+                ("action", &n.action),
+            ] {
                 if has_interpolation(text) {
                     fail(&n.pos, format!("{p}.{field}"), SKELETON.into());
                 }

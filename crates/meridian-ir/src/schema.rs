@@ -110,6 +110,8 @@ pub enum Role {
     DocumentName,
     /// The name of an Infrastructure document in the same workflow.
     InfrastructureRef,
+    /// The name of another document of either kind in the same workflow.
+    DocumentRef,
     /// The name an output is declared under.
     OutputName,
     /// The name of an output of the referenced Infrastructure document.
@@ -238,6 +240,13 @@ pub const DEPENDENCY: Shape = Shape {
             Role::ResourceRef,
             "The id of the resource that must be applied first.",
         ),
+        text(
+            "document",
+            false,
+            Role::DocumentRef,
+            "The `metadata.name` of another document that declares the resource. Its stage \
+             is applied before this document's.",
+        ),
         Field {
             name: "ifMissing",
             doc: "What to do when a `when` condition has removed the named resource.",
@@ -264,6 +273,13 @@ pub const NOTIFICATION: Shape = Shape {
             true,
             Role::ResourceRef,
             "The id of the resource to notify.",
+        ),
+        text(
+            "document",
+            false,
+            Role::DocumentRef,
+            "The `metadata.name` of a later document that declares the resource. Meridian \
+             runs the action after that document's stage applies.",
         ),
         Field {
             name: "on",
