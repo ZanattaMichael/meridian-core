@@ -547,11 +547,18 @@ impl Run<'_> {
             Ok(held) => held,
             Err(why) => return fail(report, Reason::CompileRefused, why),
         };
+        // A narrowed run acts on only part of the artifact: the resources it
+        // names, and unless `--exact`, the ones they depend on in this
+        // document. A tool that pulls a dependency in itself does so in its
+        // own way; these are the ones Meridian knows, so a tool that does
+        // not (Chef `-o`, Salt `state.sls_id`, a single DSC instance) is
+        // handed them too.
         let mut context =
             match self.context(&id, stage.target(), &report.host, inputs, handed, held) {
                 Ok(context) => context,
                 Err(why) => return fail(report, Reason::StateFailed, why),
             };
+        context.narrow = narrowing_for(&graph, self.options.narrow.as_ref());
         context.saved_plan = saved_plan;
         // More of the tool's own output, when asked for this stage. Its lines
         // are masked as every tool line is.
@@ -571,8 +578,48 @@ impl Run<'_> {
             }
         }
         // A plan that will be written asks each tool that can for the plan
-        // it saved, so the apply can carry out exactly that.
-        context.save_plan = self.mode == Mode::Plan && options.save_plan && info.saves_plans;
+        // it saved, so the apply can carry out exactly that. A narrowed plan
+        // is not written: it covers part of the step, and an apply from it
+        // would be taken for the whole.
+        context.save_plan = self.mode == Mode::Plan
+            && options.save_plan
+            && info.saves_plans
+            && self.options.narrow.is_none();
+
+        // A narrowed run acts on only part of the artifact. Its tool includes
+        // what it must (a resource's own dependencies), but Meridian does not:
+        // a narrowed apply is not the whole step, so it is not recorded as
+        // applied and is kept out of rollback, which would otherwise put back
+        // more than the run touched.
+        let narrowed = context.narrow.as_ref().is_some_and(|n| n.is_narrowed());
+        if narrowed && self.mode == Mode::Apply {
+            let what = match &context.narrow {
+                Some(n) if !n.endpoints.is_empty() && !n.resources.is_empty() => {
+                    "endpoints and resources".to_owned()
+                }
+                Some(n) if !n.endpoints.is_empty() => "endpoints".to_owned(),
+                _ => "resources".to_owned(),
+            };
+            report.warnings.push(Warning {
+                target: stage.target().to_owned(),
+                resource: String::new(),
+                msg: format!(
+                    "this apply was narrowed to {what}, so it is part of the step and is not \
+                     recorded as applied: a full apply still has work to do"
+                ),
+            });
+        }
+        if let Some(n) = context.narrow.as_ref().filter(|n| n.exact) {
+            report.warnings.push(Warning {
+                target: stage.target().to_owned(),
+                resource: String::new(),
+                msg: format!(
+                    "--exact runs only the named resource(s) {}; the tool still includes \
+                     whatever it must for them to exist",
+                    n.resources.join(", ")
+                ),
+            });
+        }
 
         // A resumed run leaves alone what the run it continues already
         // applied, as long as the document still compiles to the same thing.
@@ -715,7 +762,10 @@ impl Run<'_> {
             Mode::Drift => match target.plan_with(&context, &emitted.artifact, &mut log, stop) {
                 Ok(plan) => {
                     let last = last.unwrap_or_default();
-                    let same = last.applied && last.artifact_hash == hash;
+                    // A narrowed apply ran part of the step against this
+                    // artifact: the rest is waiting, not drift, so `partial`
+                    // means the world is not yet the artifact's.
+                    let same = last.applied && !last.partial && last.artifact_hash == hash;
                     report.outcome = Outcome::Drift(if plan.unknown {
                         Drift::Unknown
                     } else if !same {
@@ -791,18 +841,20 @@ impl Run<'_> {
                 report.previous_good = last.map(|l| l.last_good).unwrap_or_default();
                 // Kept without the stage's secrets, which are wiped when the
                 // stage ends; a rollback fetches them again at its turn.
-                self.touched.push(rollback::Touched {
-                    id: id.clone(),
-                    target: stage.target().to_owned(),
-                    context: RunContext {
-                        secrets: meridian_sdk::Secrets::none(),
-                        credential: None,
-                        ..context.clone()
-                    },
-                    previous: report.previous_good.clone(),
-                    attempted: hash.clone(),
-                    masker: Masker::new(),
-                });
+                if !narrowed {
+                    self.touched.push(rollback::Touched {
+                        id: id.clone(),
+                        target: stage.target().to_owned(),
+                        context: RunContext {
+                            secrets: meridian_sdk::Secrets::none(),
+                            credential: None,
+                            ..context.clone()
+                        },
+                        previous: report.previous_good.clone(),
+                        attempted: hash.clone(),
+                        masker: Masker::new(),
+                    });
+                }
                 let outcome = target.apply_with(&context, &emitted.artifact, &mut log, stop);
                 let pending = self.pending(&id);
                 match outcome {
@@ -816,9 +868,16 @@ impl Run<'_> {
                                 }
                             }
                         }
-                        self.record(&id, stage.target(), &hash, true);
-                        self.snapshot(&id, &emitted.artifact, &report.previous_good);
-                        self.learn(&id, &applied.outputs);
+                        self.record(&id, stage.target(), &hash, !narrowed, narrowed);
+                        if !narrowed {
+                            self.snapshot(&id, &emitted.artifact, &report.previous_good);
+                        }
+                        // A narrowed run returned the outputs of what it
+                        // touched, not the step's: later stages and a resume
+                        // keep reading the ones the step last produced.
+                        if !narrowed {
+                            self.learn(&id, &applied.outputs);
+                        }
                         // The triggered actions are recorded before any
                         // runs, so a run that dies between leaves them for
                         // the next apply.
@@ -847,10 +906,11 @@ impl Run<'_> {
                         report.outcome = Outcome::Applied {
                             changes: applied.changes,
                             outputs: applied.outputs,
+                            partial: narrowed,
                         };
                     }
                     Err(e) => {
-                        self.record(&id, stage.target(), &hash, false);
+                        self.record(&id, stage.target(), &hash, false, false);
                         match &e {
                             RunFailure::Tool(tool) => {
                                 report.done_before_failing = tool.changes.clone();
@@ -1076,6 +1136,38 @@ impl Run<'_> {
                      it. Remove adopt; {takers}",
                     r.id,
                     r.adopt,
+                    document.target()
+                ));
+            }
+        }
+        // A narrowed run: the tool must be able to act on only part of the
+        // artifact, or it would run against everything the document says. A
+        // target says so in its capabilities; every plugin built before the
+        // field reports false, so a narrowed run of it is refused here rather
+        // than silently running against every endpoint or resource.
+        if let Some(narrow) = self.options.narrow.as_ref() {
+            let caps = self
+                .registry
+                .target(document.target())
+                .map(|t| t.info().capabilities)
+                .unwrap_or_default();
+            if !narrow.endpoints.is_empty() && !caps.narrow_endpoint {
+                return Read::Failed(format!(
+                    "the run is narrowed to the endpoint(s) {} and target {:?} cannot narrow \
+                     its tool to them (unsupported-narrow-endpoint), so the tool would run \
+                     against every endpoint. Run the whole step, or use a target that maps \
+                     --endpoint onto its tool",
+                    narrow.endpoints.join(", "),
+                    document.target()
+                ));
+            }
+            if !narrow.resources.is_empty() && !caps.narrow_resource {
+                return Read::Failed(format!(
+                    "the run is narrowed to the resource(s) {} and target {:?} cannot narrow \
+                     its tool to them (unsupported-narrow-resource), so the tool would run \
+                     against every resource. Run the whole step, or use a target that maps \
+                     --resource onto its tool",
+                    narrow.resources.join(", "),
                     document.target()
                 ));
             }
@@ -1504,6 +1596,9 @@ impl Run<'_> {
         }
     }
 
+    /// The context a stage is handed. It carries no narrowing: a run that is
+    /// narrowed sets [`RunContext::narrow`] on the context it built.
+    ///
     /// The host a ResourceSet configures, and the values it receives from the
     /// Infrastructure document it names.
     pub(crate) fn host_of(&mut self, doc: &ResourceSet) -> Result<(String, Data), Halt> {
@@ -1660,6 +1755,7 @@ impl Run<'_> {
             save_plan: false,
             saved_plan: None,
             debug_level: 0,
+            narrow: None,
         })
     }
 
@@ -1691,14 +1787,30 @@ impl Run<'_> {
         }
     }
 
-    pub(crate) fn record(&mut self, id: &StageId, target: &str, hash: &str, applied: bool) {
-        let last_good = if applied {
-            hash.to_owned()
+    /// Records what became of a stage. `partial` says the apply was narrowed
+    /// to part of the document: the step keeps the state it was in -- whether
+    /// it is applied, and the last artifact that was good -- records the
+    /// artifact this run was applied with, and is marked as part done, which
+    /// `resume`, `drift` and `status` read.
+    pub(crate) fn record(
+        &mut self,
+        id: &StageId,
+        target: &str,
+        hash: &str,
+        applied: bool,
+        partial: bool,
+    ) {
+        let previous = self.state.get(id).cloned();
+        let (applied, last_good) = if partial {
+            let previous = previous.unwrap_or_default();
+            (previous.applied, previous.last_good)
+        } else if applied {
+            (true, hash.to_owned())
         } else {
-            self.state
-                .get(id)
-                .map(|record| record.last_good.clone())
-                .unwrap_or_default()
+            (
+                false,
+                previous.map(|record| record.last_good).unwrap_or_default(),
+            )
         };
         self.state.set(
             id,
@@ -1708,6 +1820,7 @@ impl Run<'_> {
                 applied,
                 run: self.run_id.clone(),
                 last_good,
+                partial,
                 pending: self.pending(id),
             },
         );
@@ -1748,8 +1861,14 @@ impl Run<'_> {
             return None;
         }
         let record = self.state.get(id)?;
-        // Actions left pending are run by applying the stage again.
-        if !record.applied || record.artifact_hash != hash || !record.pending.is_empty() {
+        // Actions left pending are run by applying the stage again, and so is
+        // a step whose last apply was narrowed: part of it ran since the
+        // whole of it did.
+        if !record.applied
+            || record.partial
+            || record.artifact_hash != hash
+            || !record.pending.is_empty()
+        {
             return None;
         }
         let applied_in = if record.run.is_empty() {
@@ -1834,6 +1953,52 @@ impl Run<'_> {
 /// The resources of a compiled tree, in the order they are declared.
 fn order(graph: &meridian_sdk::ResourceGraph) -> Vec<String> {
     graph.resources.iter().map(|r| r.id.clone()).collect()
+}
+
+/// The narrowing a stage is handed: the resources `--resource` names, and
+/// unless `--exact`, every resource of this document they depend on,
+/// directly or through others. They are sent in the document's declaration
+/// order, the same order the tool is given. A name this document does not
+/// have is passed on as it was given: the narrowing is not this document's
+/// to drop.
+fn narrowing_for(
+    graph: &meridian_sdk::ResourceGraph,
+    narrow: Option<&meridian_sdk::Narrowing>,
+) -> Option<meridian_sdk::Narrowing> {
+    let narrow = narrow.filter(|n| n.is_narrowed())?;
+    let mut wanted: std::collections::BTreeSet<&str> =
+        narrow.resources.iter().map(String::as_str).collect();
+    if !narrow.exact {
+        let mut queue: Vec<&str> = wanted.iter().copied().collect();
+        while let Some(id) = queue.pop() {
+            for edge in graph
+                .edges
+                .iter()
+                .filter(|edge| edge.kind == meridian_sdk::EdgeKind::HardOrder && edge.to == id)
+            {
+                if wanted.insert(edge.from.as_str()) {
+                    queue.push(edge.from.as_str());
+                }
+            }
+        }
+    }
+    let mut resources: Vec<String> = graph
+        .resources
+        .iter()
+        .filter(|r| wanted.contains(r.id.as_str()))
+        .map(|r| r.id.clone())
+        .collect();
+    resources.extend(
+        narrow
+            .resources
+            .iter()
+            .filter(|id| !graph.resources.iter().any(|r| &r.id == *id))
+            .cloned(),
+    );
+    Some(meridian_sdk::Narrowing {
+        resources,
+        ..narrow.clone()
+    })
 }
 
 /// What a denied stage says.

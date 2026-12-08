@@ -91,6 +91,11 @@ pub struct Options {
     pub destroy: bool,
     /// The resource [`Mode::Inspect`] reads; only that mode takes one.
     pub inspect: Option<crate::inspect::Ask>,
+    /// The part of the artifact a plan or an apply is narrowed to, from
+    /// `--endpoint` and `--resource`. `None` runs the whole document. The
+    /// host refuses a narrowed stage whose target cannot narrow, so the tool
+    /// never runs against more than was asked for.
+    pub narrow: Option<meridian_sdk::Narrowing>,
 }
 
 /// What an apply does when a stage fails.
@@ -134,6 +139,7 @@ impl Options {
             tool_debug_steps: Vec::new(),
             destroy: false,
             inspect: None,
+            narrow: None,
         }
     }
 

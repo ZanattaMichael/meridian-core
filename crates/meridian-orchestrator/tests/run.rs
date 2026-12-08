@@ -206,9 +206,15 @@ fn apply_hands_an_output_to_the_next_stage_and_masks_the_secret_one() {
     assert!(report.succeeded(), "{report:?}");
 
     let network = &report.stages[0];
-    let Outcome::Applied { changes, outputs } = &network.outcome else {
+    let Outcome::Applied {
+        changes,
+        outputs,
+        partial,
+    } = &network.outcome
+    else {
         panic!("{:?}", network.outcome);
     };
+    assert!(!partial);
     assert_eq!(changes.len(), 4);
     let address = outputs.iter().find(|o| o.name == "address").unwrap();
     assert_eq!(address.value, Value::from("10.0.0.5"));

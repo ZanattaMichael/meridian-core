@@ -281,6 +281,8 @@ pub fn capabilities_to_wire(c: Capabilities) -> pb::Capabilities {
         secrets: c.secrets,
         credentials: c.credentials,
         cloud_credentials: c.cloud_credentials,
+        narrow_endpoint: c.narrow_endpoint,
+        narrow_resource: c.narrow_resource,
         adopt: adoption_to_wire(c.adopt) as i32,
     }
 }
@@ -360,6 +362,8 @@ pub fn capabilities_from_wire(c: Option<pb::Capabilities>) -> Capabilities {
         secrets: c.secrets,
         credentials: c.credentials,
         cloud_credentials: c.cloud_credentials,
+        narrow_endpoint: c.narrow_endpoint,
+        narrow_resource: c.narrow_resource,
         adopt: adoption_from_wire(c.adopt),
     })
     .unwrap_or_default()
@@ -668,6 +672,23 @@ pub fn context_to_wire(c: &RunContext) -> pb::RunContext {
         save_plan: c.save_plan,
         saved_plan: c.saved_plan.as_ref().map(saved_plan_to_wire),
         debug_level: c.debug_level,
+        narrow: c.narrow.as_ref().map(narrow_to_wire),
+    }
+}
+
+pub fn narrow_to_wire(n: &Narrowing) -> pb::Narrowing {
+    pb::Narrowing {
+        endpoints: n.endpoints.clone(),
+        resources: n.resources.clone(),
+        exact: n.exact,
+    }
+}
+
+pub fn narrow_from_wire(n: pb::Narrowing) -> Narrowing {
+    Narrowing {
+        endpoints: n.endpoints,
+        resources: n.resources,
+        exact: n.exact,
     }
 }
 
@@ -698,6 +719,7 @@ pub fn context_to_wire_without_secrets(c: &RunContext) -> pb::RunContext {
         save_plan: c.save_plan,
         saved_plan: c.saved_plan.as_ref().map(saved_plan_to_wire),
         debug_level: c.debug_level,
+        narrow: c.narrow.as_ref().map(narrow_to_wire),
     }
 }
 
@@ -763,6 +785,7 @@ pub fn context_from_wire(c: Option<pb::RunContext>) -> Result<RunContext, String
             Some(saved) => Some(saved_plan_from_wire(saved)?),
         },
         debug_level: c.debug_level,
+        narrow: c.narrow.map(narrow_from_wire),
     })
 }
 
@@ -1621,6 +1644,11 @@ mod tests {
                 "db_password".to_owned(),
                 secret("hunter2"),
             )]),
+            narrow: Some(Narrowing {
+                endpoints: vec!["web01".to_owned()],
+                resources: vec!["service.web".to_owned()],
+                exact: true,
+            }),
             ..RunContext::default()
         };
         let wire = context_to_wire(&context);
@@ -1628,8 +1656,11 @@ mod tests {
         assert_eq!(wire.secrets[0].name, "db_password");
         assert_eq!(wire.secrets[0].slot, 3);
         assert_eq!(wire.secrets[0].value, b"hunter2");
+        assert_eq!(wire.narrow.as_ref().unwrap().endpoints, ["web01"]);
         let back = context_from_wire(Some(wire)).unwrap();
         assert_eq!(back, context);
+        assert_eq!(back.narrow.as_ref().unwrap().resources, ["service.web"]);
+        assert!(back.narrow.as_ref().unwrap().exact);
         assert!(back
             .secrets
             .of(SecretRef::new(3))
@@ -1647,10 +1678,22 @@ mod tests {
             secrets: true,
             credentials: false,
             cloud_credentials: false,
+            narrow_endpoint: true,
+            narrow_resource: false,
             adopt: Adoption::Import,
         };
         assert_eq!(capabilities_from_wire(Some(capabilities_to_wire(all))), all);
         assert!(!capabilities_from_wire(None).secrets);
+        assert!(!capabilities_from_wire(None).narrow_endpoint);
+        assert!(!capabilities_from_wire(None).narrow_resource);
+        let with_narrowing = Capabilities {
+            narrow_resource: true,
+            ..all
+        };
+        assert_eq!(
+            capabilities_from_wire(Some(capabilities_to_wire(with_narrowing))),
+            with_narrowing
+        );
         let with_credentials = Capabilities {
             credentials: true,
             ..all

@@ -227,7 +227,11 @@ In `lib.rs` (published in the [capability matrix](../reference/capability-matrix
   [private handover](#secrets) and [host credentials](#credentials). `adopt` is
   `Adoption::Import` (stateful tool; compile `Resource::adopt` into the tool's import and
   report `ChangeAction::Adopt`), `Adoption::Converge` (stateless; the SDK adds the warning)
-  or `Adoption::None` (the host refuses `adopt`).
+  or `Adoption::None` (the host refuses `adopt`). `narrow_endpoint` and `narrow_resource` say
+  the runner maps `--endpoint` and `--resource` onto the tool's own narrowing (Ansible's
+  `--limit` and tags, Terraform's `-target`), reading the names from `RunContext.narrow` in
+  `plan` and `apply`. Say false when the tool cannot narrow: the run is then refused with
+  `unsupported-narrow-endpoint` / `unsupported-narrow-resource` rather than run whole.
 - `category()`: decides the document kind.
 - `target_versions()`: only if output differs by tool version (DSC); otherwise versions are
   refused.

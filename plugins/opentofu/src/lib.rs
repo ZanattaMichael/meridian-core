@@ -308,6 +308,8 @@ impl Emitter for OpenTofu {
             secrets: true,
             credentials: false,
             cloud_credentials: true,
+            narrow_endpoint: false,
+            narrow_resource: false,
             adopt: Adoption::Import,
         }
     }

@@ -66,6 +66,21 @@ pub(crate) enum Command {
         /// first
         #[arg(long, conflicts_with = "out")]
         destroy: bool,
+        /// Run only the endpoints named, as `targetHost.host`; may be given
+        /// more than once. The step's target must be able to narrow its tool
+        /// to them, or the run is refused
+        #[arg(long, value_name = "HOST")]
+        endpoint: Vec<String>,
+        /// Run only the resources named, by id; may be given more than once.
+        /// The step's target must be able to narrow its tool to them, or the
+        /// run is refused. Their `dependsOn` ancestors run too unless
+        /// --exact. A narrowed plan is not written with --out
+        #[arg(long, value_name = "ID")]
+        resource: Vec<String>,
+        /// With --resource: run exactly the named resources and no others,
+        /// without adding their `dependsOn` ancestors
+        #[arg(long, requires = "resource")]
+        exact: bool,
     },
     /// Make the documents' desired state real
     Apply {
@@ -101,6 +116,23 @@ pub(crate) enum Command {
         /// cannot be checked against the plan
         #[arg(long, requires = "plan")]
         accept_unknown: bool,
+        /// Run only the endpoints named, as `targetHost.host`; may be given
+        /// more than once. The step's target must be able to narrow its tool
+        /// to them, or the run is refused. A narrowed apply is part of the
+        /// step: it is not recorded as applied
+        #[arg(long, value_name = "HOST", conflicts_with = "plan")]
+        endpoint: Vec<String>,
+        /// Run only the resources named, by id; may be given more than once.
+        /// The step's target must be able to narrow its tool to them, or the
+        /// run is refused. Their `dependsOn` ancestors run too unless
+        /// --exact. A narrowed apply is part of the step: it is not recorded
+        /// as applied, and its outputs are not taken for the step's
+        #[arg(long, value_name = "ID", conflicts_with = "plan")]
+        resource: Vec<String>,
+        /// With --resource: run exactly the named resources and no others,
+        /// without adding their `dependsOn` ancestors
+        #[arg(long, requires = "resource")]
+        exact: bool,
         /// Take over what a document adopts by replacing it, without asking.
         /// `adopt: replace` removes an existing container and makes it again;
         /// needed when standard input is not a terminal, or with --output json

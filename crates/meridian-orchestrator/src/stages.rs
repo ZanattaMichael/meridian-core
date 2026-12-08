@@ -90,6 +90,77 @@ impl Stage<'_> {
     }
 }
 
+/// The first name in `narrow` that no selected stage has, with what the
+/// stages do have. A name the run cannot check before it starts -- a host
+/// that only an infrastructure output will produce -- is taken on trust, so
+/// a document reached that way is not refused here.
+pub(crate) fn unknown_narrow_name(
+    bundle: &Bundle,
+    selector: &Selector,
+    data: &Data,
+    narrow: &meridian_sdk::Narrowing,
+) -> Option<String> {
+    let selected = stages(bundle, selector, data);
+    let mut ids: Vec<&str> = Vec::new();
+    let mut hosts: Vec<&str> = Vec::new();
+    // A host an Infrastructure document produces is not known until that
+    // document has been applied, so an endpoint the run names may be one of
+    // them yet.
+    let mut hosts_unread = false;
+    for stage in &selected {
+        let (resources, host) = match stage {
+            Stage::Infrastructure(d) => (&d.spec.resources, None),
+            Stage::ResourceSet(d) => (&d.spec.resources, d.spec.target_host.as_ref()),
+        };
+        ids.extend(resources.iter().map(|r| r.id.as_str()));
+        match host {
+            Some(host) if host.from != meridian_ir::TARGET_HOST_FROM_INFRASTRUCTURE => {
+                hosts.push(host.host.as_str());
+            }
+            Some(_) => hosts_unread = true,
+            None => {}
+        }
+    }
+    let rule = meridian_sdk::rules::UNKNOWN_NARROW_NAME;
+    for id in &narrow.resources {
+        if !ids.contains(&id.as_str()) {
+            return Some(format!(
+                "the run is narrowed to the resource {id:?}, and no document in it has one ({}); \
+                 the resources are {}",
+                rule.name,
+                list(&ids)
+            ));
+        }
+    }
+    // A host an Infrastructure document produces is not known until that
+    // document has been applied, so an endpoint the run names may be one of
+    // them yet. When no stage declares a host and none is unread, nothing in
+    // the run can match an endpoint, and the loop below refuses every one.
+    if hosts_unread {
+        return None;
+    }
+    for host in &narrow.endpoints {
+        if !hosts.contains(&host.as_str()) {
+            return Some(format!(
+                "the run is narrowed to the endpoint {host:?}, and no document in it configures \
+                 that host ({}); they configure {}",
+                rule.name,
+                list(&hosts)
+            ));
+        }
+    }
+    None
+}
+
+/// Names as a sentence, with "nothing" for none.
+fn list(names: &[&str]) -> String {
+    match names {
+        [] => "nothing".to_owned(),
+        [one] => (*one).to_owned(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
 /// How many documents of `bundle` a selector picks. A run that picks none
 /// does nothing, which a caller will usually want to say out loud.
 pub fn selected(bundle: &Bundle, selector: &Selector, data: &Data) -> usize {

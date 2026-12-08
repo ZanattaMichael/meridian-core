@@ -76,6 +76,8 @@ fn the_plugin_describes_itself_as_infrastructure_as_code() {
             secrets: true,
             credentials: false,
             cloud_credentials: true,
+            narrow_endpoint: false,
+            narrow_resource: false,
             adopt: meridian_sdk::Adoption::Import,
         }
     );

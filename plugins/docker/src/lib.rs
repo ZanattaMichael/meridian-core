@@ -254,6 +254,8 @@ impl Emitter for Docker {
             secrets: true,
             credentials: false,
             cloud_credentials: false,
+            narrow_endpoint: false,
+            narrow_resource: false,
             adopt: Adoption::Replace,
         }
     }
