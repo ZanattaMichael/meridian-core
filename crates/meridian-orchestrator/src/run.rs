@@ -1144,7 +1144,9 @@ impl Run<'_> {
         // artifact, or it would run against everything the document says. A
         // target says so in its capabilities; every plugin built before the
         // field reports false, so a narrowed run of it is refused here rather
-        // than silently running against every endpoint or resource.
+        // than silently running against every endpoint or resource. Only a
+        // name this document has can narrow it: one it does not have is left
+        // out of the run, or kept only for the host it makes, and runs whole.
         if let Some(narrow) = self.options.narrow.as_ref() {
             let caps = self
                 .registry
@@ -1161,13 +1163,14 @@ impl Run<'_> {
                     document.target()
                 ));
             }
-            if !narrow.resources.is_empty() && !caps.narrow_resource {
+            let named = named_resources(&stage, narrow);
+            if !named.is_empty() && !caps.narrow_resource {
                 return Read::Failed(format!(
                     "the run is narrowed to the resource(s) {} and target {:?} cannot narrow \
                      its tool to them (unsupported-narrow-resource), so the tool would run \
                      against every resource. Run the whole step, or use a target that maps \
                      --resource onto its tool",
-                    narrow.resources.join(", "),
+                    named.join(", "),
                     document.target()
                 ));
             }
@@ -1959,8 +1962,9 @@ fn order(graph: &meridian_sdk::ResourceGraph) -> Vec<String> {
 /// unless `--exact`, every resource of this document they depend on,
 /// directly or through others. They are sent in the document's declaration
 /// order, the same order the tool is given. A name this document does not
-/// have is passed on as it was given: the narrowing is not this document's
-/// to drop.
+/// have is not passed on: the run has already refused a name no document
+/// has, and a document that has none of them runs whole, which is what a
+/// stage kept for the host it makes does.
 fn narrowing_for(
     graph: &meridian_sdk::ResourceGraph,
     narrow: Option<&meridian_sdk::Narrowing>,
@@ -1982,19 +1986,15 @@ fn narrowing_for(
             }
         }
     }
-    let mut resources: Vec<String> = graph
+    let resources: Vec<String> = graph
         .resources
         .iter()
         .filter(|r| wanted.contains(r.id.as_str()))
         .map(|r| r.id.clone())
         .collect();
-    resources.extend(
-        narrow
-            .resources
-            .iter()
-            .filter(|id| !graph.resources.iter().any(|r| &r.id == *id))
-            .cloned(),
-    );
+    if resources.is_empty() && narrow.endpoints.is_empty() {
+        return None;
+    }
     Some(meridian_sdk::Narrowing {
         resources,
         ..narrow.clone()

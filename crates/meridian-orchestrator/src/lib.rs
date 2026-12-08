@@ -351,6 +351,41 @@ pub fn run_selected(
     } else {
         to_run
     };
+    // A narrowed run leaves out a document that has none of the resources it
+    // names: asking that document's tool to act on another one's id would
+    // narrow it to nothing, or refuse the run where the target cannot narrow.
+    // The run says which documents it left out.
+    let (to_run, left_out) = match mode {
+        Mode::Plan | Mode::Apply => narrowed_scope(to_run, options.narrow.as_ref()),
+        _ => (to_run, Vec::new()),
+    };
+    if let Some(narrow) = options.narrow.as_ref().filter(|_| !left_out.is_empty()) {
+        let named: Vec<String> = narrow
+            .resources
+            .iter()
+            .map(|id| format!("{id:?}"))
+            .collect();
+        let named = if named.len() == 1 {
+            format!("the resource {}", named[0])
+        } else {
+            format!("the resources {}", named.join(", "))
+        };
+        let documents = left_out
+            .iter()
+            .map(|name| format!("{name:?}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let (what, has) = if left_out.len() == 1 {
+            ("the document", "it has")
+        } else {
+            ("the documents", "they have")
+        };
+        run.warnings.push(format!(
+            "the run is narrowed to {named}, so {what} {documents} {} left out: {has} none of \
+             them",
+            if left_out.len() == 1 { "is" } else { "are" }
+        ));
+    }
 
     // With a policy, an apply asks about every stage it can before it
     // applies the first: a change that is not allowed stops the run while

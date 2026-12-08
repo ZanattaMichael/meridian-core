@@ -231,7 +231,10 @@ In `lib.rs` (published in the [capability matrix](../reference/capability-matrix
   the runner maps `--endpoint` and `--resource` onto the tool's own narrowing (Ansible's
   `--limit` and tags, Terraform's `-target`), reading the names from `RunContext.narrow` in
   `plan` and `apply`. Say false when the tool cannot narrow: the run is then refused with
-  `unsupported-narrow-endpoint` / `unsupported-narrow-resource` rather than run whole.
+  `unsupported-narrow-endpoint` / `unsupported-narrow-resource` rather than run whole. A
+  document that has none of the named resources is left out of the run rather than handed
+  names it does not declare; the names in `RunContext.narrow.resources` are the
+  document's own, and its `dependsOn` ancestors.
 - `category()`: decides the document kind.
 - `target_versions()`: only if output differs by tool version (DSC); otherwise versions are
   refused.

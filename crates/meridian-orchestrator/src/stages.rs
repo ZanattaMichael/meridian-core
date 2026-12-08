@@ -161,6 +161,102 @@ fn list(names: &[&str]) -> String {
     }
 }
 
+/// The resources `narrow` names that `stage` declares itself, in the order
+/// they were named. An id another document declares is not this one's to act
+/// on, so it is not passed on.
+pub(crate) fn named_resources<'a>(
+    stage: &Stage<'_>,
+    narrow: &'a meridian_sdk::Narrowing,
+) -> Vec<&'a str> {
+    let resources = match stage {
+        Stage::Infrastructure(d) => &d.spec.resources,
+        Stage::ResourceSet(d) => &d.spec.resources,
+    };
+    narrow
+        .resources
+        .iter()
+        .filter(|id| resources.iter().any(|r| &r.id == *id))
+        .map(String::as_str)
+        .collect()
+}
+
+/// The stages a narrowed run keeps, and the names of the documents it leaves
+/// out, in stage order.
+///
+/// `--resource` names ids in one document and not in another: a workflow of an
+/// Infrastructure document and a Configuration Management one, narrowed to the
+/// Infrastructure resource, would otherwise ask the other tool to act on an id
+/// it does not have, and refuse the whole run where that target cannot narrow
+/// at all. A document that has none of the named ids is left out of the run,
+/// and said to be.
+///
+/// Two exceptions, taken until nothing new is added. A document a kept stage
+/// takes its target host from, or imports a value from, stays and runs whole:
+/// the host it makes and the value it produces are what the kept stage needs.
+/// And an endpoint leaves nothing out: whether a document has the host is the
+/// tool's to decide when it narrows.
+pub(crate) fn narrowed_scope<'a>(
+    stages: Vec<Stage<'a>>,
+    narrow: Option<&meridian_sdk::Narrowing>,
+) -> (Vec<Stage<'a>>, Vec<String>) {
+    let Some(narrow) = narrow.filter(|n| !n.resources.is_empty()) else {
+        return (stages, Vec::new());
+    };
+    let mut keep: Vec<bool> = stages
+        .iter()
+        .map(|stage| !named_resources(stage, narrow).is_empty())
+        .collect();
+    loop {
+        let mut next = keep.clone();
+        for (i, stage) in stages.iter().enumerate() {
+            if keep[i] {
+                continue;
+            }
+            let name = stage.id().name;
+            if stages.iter().zip(&keep).any(|(other, other_kept)| {
+                *other_kept && (takes_host_from(other, &name) || imports_from(other, &name))
+            }) {
+                next[i] = true;
+            }
+        }
+        if next == keep {
+            break;
+        }
+        keep = next;
+    }
+    // A name no document has was refused before the run started, so a
+    // narrowing that keeps nothing cannot reach here; run everything rather
+    // than nothing if it does.
+    if !keep.iter().any(|kept| *kept) {
+        return (stages, Vec::new());
+    }
+    let mut kept = Vec::new();
+    let mut left_out = Vec::new();
+    for (stage, keeps) in stages.into_iter().zip(keep) {
+        if keeps {
+            kept.push(stage);
+        } else {
+            left_out.push(stage.id().name);
+        }
+    }
+    (kept, left_out)
+}
+
+/// Whether `stage` runs on the host `name` makes.
+fn takes_host_from(stage: &Stage<'_>, name: &str) -> bool {
+    let Stage::ResourceSet(d) = stage else {
+        return false;
+    };
+    d.spec.target_host.as_ref().is_some_and(|host| {
+        host.from == meridian_ir::TARGET_HOST_FROM_INFRASTRUCTURE && host.r#ref == name
+    })
+}
+
+/// Whether `stage` is handed a value `name` produces.
+fn imports_from(stage: &Stage<'_>, name: &str) -> bool {
+    stage.imports().iter().any(|import| import.r#ref == name)
+}
+
 /// How many documents of `bundle` a selector picks. A run that picks none
 /// does nothing, which a caller will usually want to say out loud.
 pub fn selected(bundle: &Bundle, selector: &Selector, data: &Data) -> usize {

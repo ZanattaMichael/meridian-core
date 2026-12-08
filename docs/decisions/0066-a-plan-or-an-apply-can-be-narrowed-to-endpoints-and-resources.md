@@ -47,6 +47,14 @@
   so a run with one is not refused on an endpoint's account. A run whose
   documents declare no host at all has no endpoint to name, so every
   `--endpoint` is refused.
+- **A document that has none of the named resources is left out of the run.**
+  `--resource` names ids one document has and another does not: asked to act
+  on none of them, a tool has nothing to narrow to, and a target that cannot
+  narrow at all would refuse the run over a name its document never had. The
+  document is not part of the run, and the run's warnings name it. A document
+  that a kept stage takes its target host from still runs, whole: the host it
+  makes is what that stage runs on. An `--endpoint` leaves nothing out —
+  whether a document has the host is the tool's to decide when it narrows.
 - **`--resource` brings the resources it depends on.** Meridian takes the
   transitive `dependsOn` closure within the document and sends it, in the
   document's own order. Several tools that can narrow do not pull a dependency
