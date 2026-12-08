@@ -314,6 +314,116 @@ pub struct Inspection {
     pub command: String,
 }
 
+/// What one read-only check found: what [`Runner::check`] reports.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Check {
+    /// A short name, such as `tool`, `endpoint` or `credential`.
+    pub name: String,
+    /// What the check found.
+    pub status: CheckStatus,
+    /// What was found, with no secret in it.
+    pub detail: String,
+    /// What to do when the status is `Warn` or `Fail`; empty otherwise.
+    pub fix: String,
+}
+
+impl Check {
+    /// A check that passed.
+    pub fn ok(name: impl Into<String>, detail: impl Into<String>) -> Self {
+        Check {
+            name: name.into(),
+            status: CheckStatus::Ok,
+            detail: detail.into(),
+            fix: String::new(),
+        }
+    }
+
+    /// A check that passed with something worth naming, and what to do.
+    pub fn warn(
+        name: impl Into<String>,
+        detail: impl Into<String>,
+        fix: impl Into<String>,
+    ) -> Self {
+        Check {
+            name: name.into(),
+            status: CheckStatus::Warn,
+            detail: detail.into(),
+            fix: fix.into(),
+        }
+    }
+
+    /// A check that failed, and what to do.
+    pub fn fail(
+        name: impl Into<String>,
+        detail: impl Into<String>,
+        fix: impl Into<String>,
+    ) -> Self {
+        Check {
+            name: name.into(),
+            status: CheckStatus::Fail,
+            detail: detail.into(),
+            fix: fix.into(),
+        }
+    }
+
+    /// A check the plugin cannot make.
+    pub fn skipped(name: impl Into<String>) -> Self {
+        Check {
+            name: name.into(),
+            status: CheckStatus::Skipped,
+            detail: String::new(),
+            fix: String::new(),
+        }
+    }
+}
+
+/// What one read-only check found.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CheckStatus {
+    /// The check did not run, or the plugin did not say. A host reports it
+    /// as [`CheckStatus::Warn`], never as a pass: a check that did not say
+    /// it was ok must not read as one.
+    #[default]
+    Unspecified,
+    /// The check passed.
+    Ok,
+    /// It passed, but something is worth naming.
+    Warn,
+    /// It failed.
+    Fail,
+    /// The plugin cannot make this check.
+    Skipped,
+}
+
+impl CheckStatus {
+    /// The line word for a status: `ok`, `warn`, `fail` or `skipped`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CheckStatus::Unspecified => "unknown",
+            CheckStatus::Ok => "ok",
+            CheckStatus::Warn => "warn",
+            CheckStatus::Fail => "fail",
+            CheckStatus::Skipped => "skipped",
+        }
+    }
+
+    /// Whether the status means the check did not pass.
+    pub fn is_failure(self) -> bool {
+        matches!(self, CheckStatus::Fail)
+    }
+}
+
+/// What [`Runner::check`] answers: named checks, and any evidence collected.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Checked {
+    /// The checks the plugin made, in the order it made them.
+    pub checks: Vec<Check>,
+    /// The engine's own evidence from the endpoint; empty unless `collect`
+    /// was asked. The host masks it with the run's secrets and cuts it at
+    /// 1 MiB before anything shows it or writes it.
+    pub evidence: Vec<u8>,
+}
+
 /// What [`Runner::act`] did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Acted {
@@ -615,4 +725,84 @@ pub trait Runner: Send + Sync {
         let _ = (context, artifact, resource, action, log);
         Err(RunError::new("this plugin does not act"))
     }
+
+    /// Whether [`Runner::check`] is answered.
+    fn checks(&self) -> bool {
+        false
+    }
+
+    /// Runs the read-only checks the plugin can make about a step's tool,
+    /// endpoint and credential, and returns them. `collect` additionally
+    /// gathers the engine's own evidence from the endpoint. It must change
+    /// nothing: no apply, no write to the tool's state.
+    fn check(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        endpoint: &str,
+        collect: bool,
+    ) -> Result<Checked, RunError> {
+        let _ = (context, artifact, endpoint, collect);
+        Err(RunError::new("this plugin does not check"))
+    }
+
+    /// Whether [`Runner::facts`] is answered. Say true only when the plugin
+    /// reads a fixed set of facts about an endpoint over the endpoint's own
+    /// connection, changing nothing.
+    fn gathers_facts(&self) -> bool {
+        false
+    }
+
+    /// Reads a fixed set of facts about `endpoint` over the endpoint's own
+    /// connection, changing nothing. The host maps them to the language's
+    /// fixed names (`facts.os.family`, `facts.kernel`, ...) and evaluates
+    /// `when` over `facts.*` per endpoint before compiling its artifact.
+    fn facts(&self, context: &RunContext, endpoint: &str) -> Result<Facts, RunError> {
+        let _ = (context, endpoint);
+        Err(RunError::new("this plugin does not gather facts"))
+    }
+}
+
+/// A fixed set of facts about one endpoint, as [`Runner::facts`] reads them:
+/// the language's own names (`facts.os.family`, `facts.kernel`, ...) mapped to
+/// their values.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct Facts {
+    /// Named facts, keyed by the fixed names the language uses under `facts.*`.
+    pub values: Data,
+    /// Keys the plugin sent that are not in [`Facts::NAMES`], sorted. The host
+    /// kept none of them; the caller reports them, so a plugin that invents a
+    /// name is corrected rather than silently obeyed.
+    pub dropped: Vec<String>,
+}
+
+impl Facts {
+    /// The facts a plugin gathered, as it reports them. It has dropped no
+    /// name: only the host knows which names it kept, and it reports the rest.
+    pub fn new(values: Data) -> Self {
+        Facts {
+            values,
+            dropped: Vec::new(),
+        }
+    }
+
+    /// The fact names the language defines. A plugin maps its tool's gatherer
+    /// onto these names and the host keeps no other, so a plugin cannot shadow
+    /// another namespace (`vars.*`, `secret.*`) by returning a key of its own.
+    pub const NAMES: &'static [&'static str] = &[
+        "facts.os.family",
+        "facts.os.name",
+        "facts.os.version",
+        "facts.os.arch",
+        "facts.kernel",
+        "facts.hostname",
+        "facts.fqdn",
+        "facts.memory.totalMb",
+        "facts.cpu.count",
+        "facts.network.addresses",
+        "facts.packages",
+        "facts.services",
+        "facts.files",
+    ];
 }

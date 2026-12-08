@@ -74,6 +74,10 @@ A configuration-management target keeps no state, so its inverse removes what th
 removed even when it existed on the host before Meridian ran. Review the document before
 destroying a host that runs other things.
 
+An adopted resource goes too, on every target: [`adopt`](../reference/dsl/resources.md#adopting-what-exists)
+names what to take over, not what to leave behind, so the thing it names is removed as if Meridian
+had made it ([decision 0067](../decisions/0067-a-destroy-removes-an-adopted-resource-like-one-meridian-made.md)).
+
 ## What a stage can end as
 
 | Status | Meaning |

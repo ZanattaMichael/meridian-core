@@ -580,6 +580,140 @@ fn a_plugin_is_never_asked_for_an_operation_it_did_not_declare() {
         .expect("it still compiles");
 }
 
+#[test]
+fn facts_are_read_from_the_target_and_a_plugin_without_them_says_so() {
+    let client = start();
+    assert!(client.info().gathers_facts, "the fake target gathers facts");
+    let context = context("facts");
+    let facts = client.facts(&context, "web-1").expect("it gathers facts");
+    assert_eq!(
+        facts.values.get("facts.hostname"),
+        Some(&Value::from("web-1"))
+    );
+    assert_eq!(
+        facts.values.get("facts.os.family"),
+        Some(&Value::from("Linux"))
+    );
+    // With no endpoint named, the facts are read for the context's own host.
+    let own = client.facts(&context, "").expect("it gathers facts");
+    assert_eq!(
+        own.values.get("facts.hostname"),
+        Some(&Value::String(context.host.clone()))
+    );
+
+    let mut env: Vec<(String, String)> = std::env::vars().collect();
+    env.push(("FAKE_FACTS".to_owned(), "off".to_owned()));
+    let options = StartOptions {
+        env: Some(env),
+        ..StartOptions::default()
+    };
+    let without = Client::start(&fake(), &options).expect("the fake plugin starts");
+    assert!(!without.info().gathers_facts);
+    let err = plugin_error(without.facts(&context, "web-1").unwrap_err());
+    assert_eq!(
+        err.to_string(),
+        "plugin \"fake\": this target does not gather facts"
+    );
+}
+
+#[test]
+fn a_fact_name_the_language_does_not_define_is_dropped_and_reported() {
+    let mut env: Vec<(String, String)> = std::env::vars().collect();
+    env.push(("FAKE_FACTS".to_owned(), "extra".to_owned()));
+    let client = Client::start(
+        &fake(),
+        &StartOptions {
+            env: Some(env),
+            ..StartOptions::default()
+        },
+    )
+    .expect("the fake plugin starts");
+    let facts = client
+        .facts(&context("facts-extra"), "web-1")
+        .expect("it gathers facts");
+    assert!(
+        facts.values.contains_key("facts.hostname"),
+        "the fixed names are kept"
+    );
+    assert!(
+        !facts.values.contains_key("vars.x") && !facts.values.contains_key("secret.y"),
+        "a key the language does not define is not kept: {:?}",
+        facts.values.keys().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        facts.dropped,
+        vec!["secret.y".to_owned(), "vars.x".to_owned()],
+        "the keys that were dropped are reported"
+    );
+}
+
+#[test]
+fn a_fact_gather_that_does_not_answer_is_stopped_by_its_deadline() {
+    let mut env: Vec<(String, String)> = std::env::vars().collect();
+    env.push(("FAKE_FACTS".to_owned(), "hang".to_owned()));
+    let client = Client::start(
+        &fake(),
+        &StartOptions {
+            env: Some(env),
+            ..StartOptions::default()
+        },
+    )
+    .expect("the fake plugin starts");
+    let started = Instant::now();
+    let err = plugin_error(
+        client
+            .facts_within(&context("facts-hang"), "web-1", Duration::from_millis(200))
+            .unwrap_err(),
+    );
+    assert!(
+        err.to_string().contains("no answer within"),
+        "the deadline is reported: {err}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "the call returned instead of waiting for the plugin"
+    );
+}
+
+#[test]
+fn a_fact_gather_gets_the_credential_and_none_of_the_documents_secrets() {
+    // The fake reports what its context carried, so the wire is read from the
+    // plugin's side rather than from the host's own encoder.
+    let mut env: Vec<(String, String)> = std::env::vars().collect();
+    env.push(("FAKE_FACTS".to_owned(), "context".to_owned()));
+    let client = Client::start(
+        &fake(),
+        &StartOptions {
+            env: Some(env),
+            ..StartOptions::default()
+        },
+    )
+    .expect("the fake plugin starts");
+    let mut context = context("facts-context");
+    context.secrets = Secrets::from_values(vec![(
+        SecretRef::new(1),
+        "db_password".to_owned(),
+        SecretValue::from_reader(&b"hunter2"[..], 64).unwrap(),
+    )]);
+    context.credential = Some(meridian_sdk::HeldCredential::from_values(
+        meridian_sdk::Credential {
+            name: "api".to_owned(),
+            kind: "token".to_owned(),
+            ..meridian_sdk::Credential::default()
+        },
+        vec![(
+            "token".to_owned(),
+            SecretValue::from_reader(&b"t0ken"[..], 64).unwrap(),
+        )],
+    ));
+    let facts = client.facts(&context, "web-1").expect("it gathers facts");
+    assert_eq!(
+        facts.values.get("facts.hostname"),
+        Some(&Value::from("secrets=0 credential=api")),
+        "a gather is handed the endpoint's credential and none of the document's secrets"
+    );
+}
+
 // Unix only: on Windows a plugin listens on a named pipe, which is not a file
 // and is gone when the plugin is, so there is nothing it could leave behind.
 #[cfg(unix)]
