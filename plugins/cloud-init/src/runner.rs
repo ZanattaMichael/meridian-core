@@ -425,12 +425,15 @@ impl CloudInitRunner {
             // file beside the target, with its mode and owner already set, and
             // is renamed into place: a waiter never sees an empty or partial
             // file, and `mv` replaces a symlink instead of writing through it.
-            // The trap removes the temporary file if anything after `mktemp`
-            // fails, so a value is never left behind in one.
+            // The traps remove the temporary file if anything after `mktemp`
+            // fails, and if the connection drops: a shell killed by a signal
+            // runs no `EXIT` trap, so `HUP`, `INT` and `TERM` have their own,
+            // which then ends the script rather than carrying on to `mv`.
             let token = format!("${{meridian_secret_{}}}", file.secret);
             let script = format!(
                 "umask 077 && d=$(dirname {p}) && mkdir -p \"$d\" && \
                  t=$(mktemp \"$d/.meridian.XXXXXX\") && trap 'rm -f \"$t\"' EXIT && \
+                 trap 'rm -f \"$t\"; exit 1' HUP INT TERM && \
                  printf '%s' '{t}' > \"$t\" && \
                  chmod {m} \"$t\" && chown {o}:{g} \"$t\" && mv -f \"$t\" {p}",
                 p = quote(&file.path),
