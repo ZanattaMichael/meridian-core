@@ -259,6 +259,7 @@ mod tests {
             document: "web".to_owned(),
             host: "web01".to_owned(),
             files: vec![file("conf", "/etc/app.conf")],
+            delivered: Vec::new(),
             groups: vec![group("ops", "ops")],
             users: vec![user("deploy", "deploy")],
             packages: vec![package("pkg", "nginx")],

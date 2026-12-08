@@ -1556,7 +1556,7 @@ the value at apply time by the route its tool has:
 | `kubernetes`, `helm` | a `Secret` object the workload references; `--set` from memory | as the cluster stores Secrets |
 | `docker`, `podman` | a secret of the engine, or an environment file removed after the run | engine secret: yes |
 | `packer` | a `sensitive` variable | masked |
-| `cloud-init` | none: user-data is readable on the machine | refused |
+| `cloud-init` | none: user-data is readable on the machine, so a file whose whole content is a secret is not compiled at all | delivered to the host over ssh after the first boot, owner-only, while the user-data waits for it |
 
 A target with no route refuses a document that gives it a secret. A resource
 may override that, in the open:
@@ -1721,10 +1721,12 @@ in the `salt-ssh` configuration); `chef` by node attributes
 with a `client.rb` beside it that moves `node_path`, where local mode writes
 the node back, into the private directory). `chef-run` takes attributes on
 its command line only, so an apply through it with a secret stops before it
-starts. `cloud-init` and `dsc` take none by design: the user-data is the
-compiled file, read by a machine that does not exist yet, and DSC compiles
-every value into the MOF. The example `secret-in-a-setting.yaml` targets
-`cloud-init` as the target that takes none.
+starts. `dsc` takes none by design: DSC compiles
+every value into the MOF. `cloud-init` has no place for a secret in user-data,
+which a machine reads back through its metadata service, so a file whose whole
+content is a secret is delivered to the host over SSH after the first boot,
+owner-only, and the user-data waits for it. The example
+`secret-in-a-setting.yaml` shows that delivery.
 
 **As built (phase 7, fourth part).** Delivery on the infrastructure targets,
 each by the channel the table gives: `packer` by a sensitive input variable
