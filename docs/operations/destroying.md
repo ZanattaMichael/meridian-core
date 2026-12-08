@@ -44,6 +44,14 @@ in the same DSL, with each resource in the tool's `absent` state and a `service`
 disabled, in the reverse of the document's order. Commit it with the source. `plan` writes
 nothing. `destroy` runs the stored document, so a hand-adjustment persists.
 
+An entry names what the tool matches what it made by — a `cron` by `name` and `user`, a
+`packageRepository` by `name` and `format` — and, beside that, every param the type refuses to
+compile without in any state: a `cron`'s `command`, a repository's `url`, and an apt repository's
+`distribution`. Those do not change what is found; they are what makes the stored document one
+its target accepts. A document whose every resource is left in place — only an `exec`, or only
+native types — stores no teardown at all, because an empty `resources:` list is not a document;
+`destroy` then runs the target's own inverse and names what it cannot remove.
+
 The file's first line records two hashes: the source file it was computed from (`source=`) and
 what Meridian wrote below the line (`body=`). Line endings are ignored, so a CRLF checkout matches.
 They tell Meridian whether the source changed and whether the file was edited; a Meridian upgrade
