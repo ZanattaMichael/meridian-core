@@ -762,7 +762,10 @@ impl Run<'_> {
             Mode::Drift => match target.plan_with(&context, &emitted.artifact, &mut log, stop) {
                 Ok(plan) => {
                     let last = last.unwrap_or_default();
-                    let same = last.applied && last.artifact_hash == hash;
+                    // A narrowed apply ran part of the step against this
+                    // artifact: the rest is waiting, not drift, so `partial`
+                    // means the world is not yet the artifact's.
+                    let same = last.applied && !last.partial && last.artifact_hash == hash;
                     report.outcome = Outcome::Drift(if plan.unknown {
                         Drift::Unknown
                     } else if !same {
@@ -1785,10 +1788,10 @@ impl Run<'_> {
     }
 
     /// Records what became of a stage. `partial` says the apply was narrowed
-    /// to part of the document: the step keeps the state it was in -- what was
-    /// applied, the artifact that was applied, and the last artifact that was
-    /// good -- and is marked as part done, which `resume`, `drift` and `status`
-    /// read.
+    /// to part of the document: the step keeps the state it was in -- whether
+    /// it is applied, and the last artifact that was good -- records the
+    /// artifact this run was applied with, and is marked as part done, which
+    /// `resume`, `drift` and `status` read.
     pub(crate) fn record(
         &mut self,
         id: &StageId,
@@ -1798,27 +1801,22 @@ impl Run<'_> {
         partial: bool,
     ) {
         let previous = self.state.get(id).cloned();
-        let (applied, last_good, artifact_hash) = if partial {
-            // The artifact this run was narrowed to is not the one the step
-            // applied: the resources it skipped are still waiting. Keeping the
-            // last full apply's artifact is what lets `drift` tell those from a
-            // world that no longer matches what was applied.
+        let (applied, last_good) = if partial {
             let previous = previous.unwrap_or_default();
-            (previous.applied, previous.last_good, previous.artifact_hash)
+            (previous.applied, previous.last_good)
         } else if applied {
-            (true, hash.to_owned(), hash.to_owned())
+            (true, hash.to_owned())
         } else {
             (
                 false,
                 previous.map(|record| record.last_good).unwrap_or_default(),
-                hash.to_owned(),
             )
         };
         self.state.set(
             id,
             StageRecord {
                 target: target.to_owned(),
-                artifact_hash,
+                artifact_hash: hash.to_owned(),
                 applied,
                 run: self.run_id.clone(),
                 last_good,

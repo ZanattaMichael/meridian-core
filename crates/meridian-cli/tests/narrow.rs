@@ -330,6 +330,26 @@ fn a_saved_plan_is_never_narrowed() {
 }
 
 #[test]
+fn a_plan_taken_before_a_narrowed_apply_is_refused() {
+    // The narrowed apply is an apply: the step's world has moved on since the
+    // plan was taken, so the plan may no longer say what would change.
+    let dir = scratch("plan-partial", INFRA);
+    let planned = meridian_with(&dir, ON, &["plan", "site.yaml", "--out", "saved.mplan"]);
+    assert!(planned.status.success(), "{}", text(&planned));
+
+    let narrowed = meridian_with(&dir, ON, &["apply", "site.yaml", "--resource", "vm"]);
+    assert!(narrowed.status.success(), "{}", text(&narrowed));
+
+    let applied = meridian_with(&dir, ON, &["apply", "site.yaml", "--plan", "saved.mplan"]);
+    let said = text(&applied);
+    assert_eq!(applied.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("was applied since the plan was taken"),
+        "{said}"
+    );
+}
+
+#[test]
 fn a_narrowed_apply_is_recorded_as_part_of_the_step() {
     let dir = scratch("partial-record", INFRA);
     let full = meridian_with(&dir, ON, &["apply", "site.yaml"]);
