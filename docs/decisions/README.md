@@ -88,4 +88,6 @@ page it affects. The pull request template asks for it.
 | [A configuration management target destroys by applying the document's inverse](0061-a-configuration-management-target-destroys-by-applying-the-inverse.md) | Targets | proposed |
 | [A configuration management document stores its teardown beside it, and `destroy` runs it](0062-a-configuration-management-document-stores-its-teardown-beside-it-and-destroy-runs-it.md) | Targets | proposed |
 | [A fault is a document the lab proves per environment](0063-a-fault-is-a-document-the-lab-proves.md) | Testing | accepted |
+| [A step's tool, endpoint and credential are checked through an optional plugin call](0064-a-step-is-checked-through-an-optional-plugin-call.md) | Runs | proposed |
 | [cloud-init delivers a secret file over SSH and the user-data waits for it](0065-cloud-init-delivers-a-secret-file-over-ssh-and-the-user-data-waits.md) | Targets | proposed |
+| [A destroy removes an adopted resource like one Meridian made](0067-a-destroy-removes-an-adopted-resource-like-one-meridian-made.md) | Targets | proposed |
