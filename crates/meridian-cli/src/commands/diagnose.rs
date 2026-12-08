@@ -4,6 +4,7 @@
 
 use crate::*;
 
+use meridian_orchestrator::compare::{self, Comparison};
 use meridian_orchestrator::diagnose::{self, Diagnosis, Entry, Filter, ResourceFailure};
 use meridian_orchestrator::logs;
 use serde_json::{json, Value as Json};
@@ -14,6 +15,8 @@ const SHOWN: usize = 5;
 /// What `meridian diagnose` was asked for.
 pub(crate) struct DiagnoseQuery<'a> {
     pub(crate) run: Option<&'a str>,
+    /// `last-good`, or the id of the run to compare with.
+    pub(crate) against: Option<&'a str>,
     pub(crate) filter: Filter<'a>,
 }
 
@@ -56,12 +59,212 @@ pub(crate) fn diagnose(state: &State, query: &DiagnoseQuery<'_>) -> Result<(), F
     let events = record::load_events(backend, &run.id).map_err(Failure::Message)?;
     let kept = logs::read_failures(&state.state_dir, &run.id);
     let found = diagnose::diagnose(&run, &events, &kept, query.filter);
+    // The comparison is an addition to the diagnosis, never a second shape:
+    // without `--against` the object is exactly what it was.
+    let comparison = match query.against {
+        None => None,
+        Some(against) => Some(compared(backend, state, &run, &found, against)?),
+    };
     if json_output() {
-        emit(true, diagnosis_json(&found));
+        let mut body = diagnosis_json(&found);
+        if let Some(comparison) = &comparison {
+            body.insert("comparison".to_owned(), comparison_json(comparison));
+        }
+        emit(true, body);
     } else {
         print_diagnosis(&found);
+        if let Some(comparison) = &comparison {
+            print_comparison(comparison, query.against == Some("last-good"));
+        }
     }
     Ok(())
+}
+
+/// The run the failed one is compared with, and what differs.
+///
+/// `last-good` is the newest earlier run of the same documents in which every
+/// compared step succeeded; a run named outright must be one of the same
+/// documents and must have reached every step, or it is refused rather than
+/// compared (decision 0070).
+fn compared(
+    backend: &dyn meridian_orchestrator::backend::Backend,
+    state: &State,
+    run: &record::RunRecord,
+    found: &Diagnosis,
+    against: &str,
+) -> Result<Comparison, Failure> {
+    let steps: Vec<&record::StepRecord> = found.failed.iter().map(|step| &step.step).collect();
+    if steps.is_empty() {
+        return Err(Failure::Message(
+            "there is no failed step to compare; `diagnose` without --against shows the run"
+                .to_owned(),
+        ));
+    }
+    let good = if against == "last-good" {
+        let wanted: Vec<meridian_orchestrator::StageId> =
+            steps.iter().map(|step| step.id.clone()).collect();
+        compare::last_good(backend, run, &|step: &record::StepRecord| {
+            wanted.contains(&step.id)
+        })
+        .map_err(Failure::Message)?
+        .ok_or_else(|| {
+            Failure::Message(format!(
+                "no earlier run of these documents in which {} succeeded is recorded in {}",
+                steps
+                    .iter()
+                    .map(|step| step.id.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                backend.describe()
+            ))
+        })?
+    } else {
+        let good = record::load_run(backend, against)
+            .map_err(Failure::Message)?
+            .ok_or_else(|| {
+                Failure::Message(format!(
+                    "there is no run {against} in {}",
+                    backend.describe()
+                ))
+            })?;
+        if !compare::same_documents(&good, run) {
+            return Err(Failure::Message(format!(
+                "run {against} is a run of another document (`{}`), so the two are not compared",
+                good.command
+            )));
+        }
+        if let Some(step) = steps.iter().find(|step| {
+            !good.steps.iter().any(|s| {
+                s.id == step.id
+                    && s.target == step.target
+                    && s.status == record::StepStatus::Succeeded
+            })
+        }) {
+            return Err(Failure::Message(format!(
+                "run {against} did not succeed at step {} on {}, so there is nothing to compare",
+                step.id.name, step.target
+            )));
+        }
+        good
+    };
+    Ok(compare::compare(&state.state_dir, run, &good, &steps))
+}
+
+/// What differs, after the diagnosis itself.
+fn print_comparison(c: &Comparison, last_good: bool) {
+    outln!("");
+    let which = if last_good {
+        ", the last run in which these steps succeeded"
+    } else {
+        ""
+    };
+    outln!("against {}{which}:", c.against.id);
+    // A different tool is said first: on its own it can explain a failure
+    // that no change to the document accounts for.
+    for tool in &c.tools {
+        if tool.tool_changed() {
+            outln!(
+                "  {} tool version {} -> {} (a different tool can explain this on its own)",
+                tool.target,
+                tool.tool.0,
+                tool.tool.1
+            );
+        }
+        if tool.plugin_changed() {
+            outln!(
+                "  {} plugin built for SDK {} -> {}",
+                tool.target,
+                tool.plugin.0,
+                tool.plugin.1
+            );
+        }
+    }
+    for step in &c.steps {
+        outln!("  {}  {}", step.step.name, step.target);
+        if step.endpoint != step.good_endpoint {
+            outln!(
+                "    endpoint {} -> {}",
+                none_if_empty(&step.good_endpoint),
+                none_if_empty(&step.endpoint)
+            );
+        }
+        if step.artifact.0 != step.artifact.1 {
+            outln!("    artifact {} -> {}", step.artifact.0, step.artifact.1);
+            if step.snapshot_missing {
+                outln!("      the snapshot is gone, so only the hashes are compared");
+            }
+            for file in &step.files {
+                outln!("      {}: {}", file.path, file.change.as_str());
+            }
+        }
+        if step.inputs.0 != step.inputs.1 {
+            outln!(
+                "    inputs {} -> {}",
+                none_if_empty(&step.inputs.0),
+                none_if_empty(&step.inputs.1)
+            );
+        }
+    }
+    if c.outside_the_document() {
+        outln!("  the same artifact, values and versions: the cause is outside the document");
+    }
+}
+
+fn none_if_empty(text: &str) -> &str {
+    if text.is_empty() {
+        "none"
+    } else {
+        text
+    }
+}
+
+fn comparison_json(c: &Comparison) -> Json {
+    let tools: Vec<Json> = c
+        .tools
+        .iter()
+        .map(|tool| {
+            json!({
+                "target": tool.target.as_str(),
+                "plugin": {"lastGood": tool.plugin.0.as_str(), "failed": tool.plugin.1.as_str()},
+                "tool": {"lastGood": text_or_null(&tool.tool.0), "failed": text_or_null(&tool.tool.1)},
+            })
+        })
+        .collect();
+    let steps: Vec<Json> = c
+        .steps
+        .iter()
+        .map(|step| {
+            json!({
+                "name": step.step.name.as_str(),
+                "kind": step.step.kind.as_str(),
+                "target": step.target.as_str(),
+                "endpoint": {
+                    "lastGood": text_or_null(&step.good_endpoint),
+                    "failed": text_or_null(&step.endpoint),
+                },
+                "artifact": {
+                    "lastGood": text_or_null(&step.artifact.0),
+                    "failed": text_or_null(&step.artifact.1),
+                },
+                "inputs": {
+                    "lastGood": text_or_null(&step.inputs.0),
+                    "failed": text_or_null(&step.inputs.1),
+                },
+                "files": step
+                    .files
+                    .iter()
+                    .map(|file| json!({"path": file.path.as_str(), "change": file.change.as_str()}))
+                    .collect::<Vec<_>>(),
+                "snapshotMissing": step.snapshot_missing,
+            })
+        })
+        .collect();
+    json!({
+        "against": c.against.id.as_str(),
+        "outsideTheDocument": c.outside_the_document(),
+        "tools": tools,
+        "steps": steps,
+    })
 }
 
 fn print_diagnosis(d: &Diagnosis) {

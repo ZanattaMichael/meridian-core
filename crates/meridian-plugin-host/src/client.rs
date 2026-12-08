@@ -238,6 +238,7 @@ impl Client {
             // now speak.
             protocol_version: handshake.protocol_version,
             sdk_version: reply.sdk_version,
+            tool_version: reply.tool_version,
             name: reply.name,
             resource_types: reply.resource_types,
             capabilities: wire::capabilities_from_wire(reply.capabilities),

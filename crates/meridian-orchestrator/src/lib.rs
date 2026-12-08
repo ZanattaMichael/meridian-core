@@ -38,6 +38,7 @@
 mod act;
 pub mod analyze;
 pub mod backend;
+pub mod compare;
 pub mod diagnose;
 pub mod event;
 pub mod history;
@@ -90,10 +91,10 @@ pub use options::{mask, Observer, OnFailure, Options, Quiet, Resume, DEFAULT_KEE
 pub use plan::{file_hash, Asked, PlanFile, PlannedStage, PlannedStatus, PLAN_FILE_VERSION};
 pub use policy::{Decisions, Policy};
 pub use reason::{Reason, UnknownReason};
-pub use record::{RunRecord, RunStatus, StepRecord, StepStatus};
+pub use record::{RunRecord, RunStatus, StepRecord, StepStatus, ToolRecord};
 pub use report::{
-    Drift, Kept, Mode, Outcome, Refusal, ResourceFailure, RunReport, StageId, StageKind,
-    StageReport,
+    Drift, Kept, Mode, Outcome, PluginFacts, Refusal, ResourceFailure, RunReport, StageId,
+    StageKind, StageReport,
 };
 pub use rollback::{RollbackOutcome, RollbackReport};
 pub use run::work_dir;
@@ -103,7 +104,7 @@ pub use stages::{
     adopting, kind_fits, replacing_resources, replacing_resources_of, selected, stages_replacing,
     version_fits,
 };
-pub use state::{artifact_hash, stage_key, RunState, StageRecord, STATE_KEY};
+pub use state::{artifact_hash, inputs_hash, stage_key, RunState, StageRecord, STATE_KEY};
 
 use journal::*;
 use run::*;
@@ -269,6 +270,7 @@ pub fn run_selected(
             finished: String::new(),
             status: RunStatus::Running,
             resumes: resume.as_ref().map(|r| r.run.clone()).unwrap_or_default(),
+            tools: BTreeMap::new(),
             steps: Vec::new(),
         },
         events: Vec::new(),
@@ -412,9 +414,11 @@ pub fn run_selected(
             let skipped = StageReport {
                 id,
                 target,
+                plugin: PluginFacts::default(),
                 host: String::new(),
                 credential: String::new(),
                 artifact: None,
+                inputs: String::new(),
                 warnings: Vec::new(),
                 removed: Vec::new(),
                 outcome: Outcome::NotRun {

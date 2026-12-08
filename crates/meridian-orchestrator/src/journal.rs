@@ -158,6 +158,7 @@ impl Journal {
             endpoint: String::new(),
             status: StepStatus::Running,
             artifact: String::new(),
+            inputs: String::new(),
             changes: 0,
             reason: String::new(),
             previous: String::new(),
@@ -178,6 +179,7 @@ impl Journal {
             endpoint: report.host.clone(),
             status: StepStatus::Succeeded,
             artifact: artifact.clone(),
+            inputs: report.inputs.clone(),
             changes: 0,
             reason: String::new(),
             previous: report.previous_good.clone(),
@@ -306,6 +308,7 @@ impl Journal {
                 changes,
                 outputs,
                 partial,
+                ..
             } => {
                 for change in changes {
                     self.emit(observer, event::RESOURCE_CHANGED, at, resource(change));
@@ -478,6 +481,25 @@ impl Journal {
             }
         }
         self.record.set_step(step);
+        // Which plugin and tool version ran is kept once for the plugin, not
+        // on every step: a run pins one binary per plugin, and a stage of
+        // twenty steps would otherwise repeat the same string twenty times.
+        // A stage that never compiled reached no plugin: nothing to record.
+        if !report.target.is_empty() && !report.plugin.sdk.is_empty() {
+            let tool = self.record.tools.entry(report.target.clone()).or_default();
+            if !report.plugin.binary.is_empty() {
+                tool.binary.clone_from(&report.plugin.binary);
+            }
+            if !report.plugin.sdk.is_empty() {
+                tool.sdk.clone_from(&report.plugin.sdk);
+            }
+            if !report.plugin.tool.is_empty() {
+                tool.version.clone_from(&report.plugin.tool);
+            }
+            if !artifact.is_empty() {
+                tool.artifact.clone_from(&artifact);
+            }
+        }
         self.flush();
     }
 }

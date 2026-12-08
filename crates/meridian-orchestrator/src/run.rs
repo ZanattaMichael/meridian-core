@@ -215,9 +215,11 @@ impl Run<'_> {
         let mut report = StageReport {
             id: id.clone(),
             target: stage.target().to_owned(),
+            plugin: PluginFacts::default(),
             host: String::new(),
             credential: String::new(),
             artifact: None,
+            inputs: String::new(),
             warnings: Vec::new(),
             removed: Vec::new(),
             outcome: Outcome::Compiled,
@@ -332,6 +334,11 @@ impl Run<'_> {
             .target(stage.target())
             .expect("the stage was compiled by its target");
         let info = target.info();
+        report.plugin = PluginFacts {
+            binary: info.path.clone(),
+            sdk: info.sdk_version.clone(),
+            tool: info.tool_version.clone(),
+        };
         report.host = host;
         report.credential = credential
             .as_ref()
@@ -562,6 +569,9 @@ impl Run<'_> {
         // own way; these are the ones Meridian knows, so a tool that does
         // not (Chef `-o`, Salt `state.sls_id`, a single DSC instance) is
         // handed them too.
+        // The values the tool is handed, hashed: the record keeps no value,
+        // and `diagnose --against` only needs to know whether they changed.
+        report.inputs = inputs_hash(&inputs);
         let mut context =
             match self.context(&id, stage.target(), &report.host, inputs, handed, held) {
                 Ok(context) => context,
@@ -932,6 +942,12 @@ impl Run<'_> {
                     }
                     Err(e) => {
                         self.record(&id, stage.target(), &hash, false, false);
+                        // The artifact the failed tool was handed is kept, so
+                        // that `diagnose --against` can compare it with the
+                        // last good run file by file rather than by hash. It
+                        // is kept beside the one a rollback goes back to, not
+                        // in place of it.
+                        self.snapshot(&id, &emitted.artifact, &report.previous_good);
                         match &e {
                             RunFailure::Tool(tool) => {
                                 report.done_before_failing = tool.changes.clone();

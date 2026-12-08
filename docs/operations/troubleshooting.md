@@ -59,6 +59,44 @@ not run: app, dns (earlier-step-failed: web)
 `--output json` prints [one object](../reference/cli-json.md#diagnose). The
 [MCP server](../tooling/mcp-server.md) offers the same as its `diagnose` tool.
 
+## "It worked yesterday"
+
+`meridian diagnose --against last-good` compares the failed steps with the last run in
+which they succeeded: the artifact, the files that differ, the hash of the values the tool
+was handed, the machine, the plugin build and the tool's own version.
+
+```
+$ meridian diagnose --against last-good
+run 2026-11-18T09-14-03Z-0cc7: apply, failed (1 of 1 steps failed)
+
+web  ansible  203.0.113.10  resource-failed
+  nginx_conf  template: 'nginx_port' is undefined  site.yaml:42
+  next: meridian logs 2026-11-18T09-14-03Z-0cc7 --step web
+
+against 2026-11-17T08-02-41Z-4f10, the last run in which these steps succeeded:
+  ansible tool version 2.16.1 -> 2.17.0 (a different tool can explain this on its own)
+  web  ansible
+    artifact sha256:41d0... -> sha256:9b87...
+      templates/nginx.conf: changed
+    inputs sha256:5c11... -> sha256:0f02...
+```
+
+Read it in this order:
+
+| What it says | What it means |
+|---|---|
+| a tool or plugin version changed | the same document and the same values ran under a different tool: suspect the upgrade before the document |
+| `files/...: changed` | the artifact that failed differs from the one that worked; the named files are where to look |
+| `inputs ... -> ...` | the values the step hands its tool changed: a data file, `--set`, or an output another document produces |
+| `endpoint ... -> ...` | the step now runs on another machine |
+| the same artifact, values and versions | nothing in the document changed: the cause is outside it — the machine, the credential, or the tool's own environment |
+
+- A snapshot that is no longer in `history/` is compared by hash, and it says so.
+- `--against RUN` compares with a run you name, as long as it is a run of the same
+  documents and reached the step.
+- It reads the record and the snapshots only: no tool, no plugin, no lock. The decision is
+  [0070](../decisions/0070-diagnose-against-compares-with-the-last-good-run.md).
+
 ## `meridian inspect`
 
 Reads one resource as its tool sees it now: desired, actual, and the properties that

@@ -433,6 +433,13 @@ message DescribeResponse {
   // endpoint. A plugin built before this field gathers none, and `when` over
   // facts.* is refused for its target.
   bool gathers_facts = 33;
+  // tool_version is the version of the tool this plugin drives, such as
+  // "1.9.5", when the plugin can read it from what it runs; empty when it
+  // cannot. It is kept in the run record, so a run that failed can be
+  // compared with the last one that succeeded and a tool upgraded between
+  // them is named. A plugin built before this field existed reports none, so
+  // the protocol version did not change.
+  string tool_version = 34;
 }
 
 // ActSchema is the notify actions a Runner performs on one resource type.

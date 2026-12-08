@@ -91,6 +91,28 @@ impl StepStatus {
     }
 }
 
+/// One plugin's tool as a run saw it: what was loaded, and the version of the
+/// tool it ran.
+///
+/// It is keyed by the plugin's short name (`ansible`, `terraform`) in
+/// [`RunRecord::tools`], because a run pins one binary per plugin: a step
+/// answers "which tool version ran" through the map, and a twenty-step stage
+/// does not repeat the same string twenty times.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ToolRecord {
+    /// The plugin binary that was loaded; empty for a target compiled into
+    /// the binary.
+    pub binary: String,
+    /// The SDK release the plugin reports it was built against, which is the
+    /// only build identity the protocol carries.
+    pub sdk: String,
+    /// The tool's own version, as the plugin read it during the run; empty
+    /// when the plugin does not read one, or when nothing ran.
+    pub version: String,
+    /// The hash of the last artifact this plugin was handed in the run.
+    pub artifact: String,
+}
+
 /// One step of a run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StepRecord {
@@ -101,6 +123,10 @@ pub struct StepRecord {
     pub status: StepStatus,
     /// The hash of what the step compiled to, when it got that far.
     pub artifact: String,
+    /// The hash of the values the step handed its tool: the document's
+    /// `spec.imports` and the data the run was given. A hash and never a
+    /// value, because a value can be a secret. Empty when it handed none.
+    pub inputs: String,
     /// How many changes the tool reported.
     pub changes: u64,
     /// For a failed step, the fixed word that says what kind of failure.
@@ -131,6 +157,9 @@ pub struct RunRecord {
     pub status: RunStatus,
     /// The run this one continues, when it was started with `--resume`.
     pub resumes: String,
+    /// Each plugin the run used, by its short name, with the tool version it
+    /// ran. Empty when the run compiled and never reached a tool.
+    pub tools: BTreeMap<String, ToolRecord>,
     pub steps: Vec<StepRecord>,
 }
 
@@ -174,6 +203,7 @@ impl RunRecord {
                         ("endpoint", text(&step.endpoint)),
                         ("status", text(step.status.as_str())),
                         ("artifact", text(&step.artifact)),
+                        ("inputs", text(&step.inputs)),
                         ("changes", Value::Uint(step.changes)),
                         ("reason", text(&step.reason)),
                         ("previous", text(&step.previous)),
@@ -182,6 +212,22 @@ impl RunRecord {
                     .map(|(key, value)| (key.to_owned(), value))
                     .collect(),
                 )
+            })
+            .collect();
+        let tools: BTreeMap<String, Value> = self
+            .tools
+            .iter()
+            .map(|(name, tool)| {
+                let map: BTreeMap<String, Value> = [
+                    ("binary", text(&tool.binary)),
+                    ("sdk", text(&tool.sdk)),
+                    ("version", text(&tool.version)),
+                    ("artifact", text(&tool.artifact)),
+                ]
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value))
+                .collect();
+                (name.clone(), Value::Map(map))
             })
             .collect();
         let map: BTreeMap<String, Value> = [
@@ -195,6 +241,7 @@ impl RunRecord {
             ("finished", text(&self.finished)),
             ("status", text(self.status.as_str())),
             ("resumes", text(&self.resumes)),
+            ("tools", Value::Map(tools)),
             ("steps", Value::List(steps)),
         ]
         .into_iter()
@@ -223,6 +270,7 @@ impl RunRecord {
                     endpoint: text_of(step, "endpoint"),
                     status: StepStatus::parse(&text_of(step, "status")),
                     artifact: text_of(step, "artifact"),
+                    inputs: text_of(step, "inputs"),
                     changes: match step.get("changes") {
                         Some(Value::Uint(n)) => *n,
                         Some(Value::Int(n)) => u64::try_from(*n).unwrap_or(0),
@@ -237,6 +285,21 @@ impl RunRecord {
         if id.is_empty() {
             return Err("the run record has no id".to_owned());
         }
+        let mut tools = BTreeMap::new();
+        if let Some(Value::Map(found)) = map.get("tools") {
+            for (name, entry) in found {
+                let Value::Map(tool) = entry else { continue };
+                tools.insert(
+                    name.clone(),
+                    ToolRecord {
+                        binary: text_of(tool, "binary"),
+                        sdk: text_of(tool, "sdk"),
+                        version: text_of(tool, "version"),
+                        artifact: text_of(tool, "artifact"),
+                    },
+                );
+            }
+        }
         Ok(RunRecord {
             id,
             mode: text("mode"),
@@ -248,6 +311,7 @@ impl RunRecord {
             finished: text("finished"),
             status: RunStatus::parse(&text("status")),
             resumes: text("resumes"),
+            tools,
             steps,
         })
     }
@@ -345,6 +409,17 @@ mod tests {
             finished: String::new(),
             status: RunStatus::Running,
             resumes: String::new(),
+            tools: [(
+                "ansible".to_owned(),
+                ToolRecord {
+                    binary: "/usr/lib/meridian/meridian-target-ansible".to_owned(),
+                    sdk: meridian_sdk::VERSION.to_owned(),
+                    version: "2.16.1".to_owned(),
+                    artifact: "sha256:abc".to_owned(),
+                },
+            )]
+            .into_iter()
+            .collect(),
             steps: vec![StepRecord {
                 id: StageId {
                     kind: StageKind::ResourceSet,
@@ -354,6 +429,7 @@ mod tests {
                 endpoint: "10.0.0.5".to_owned(),
                 status: StepStatus::Failed,
                 artifact: "sha256:abc".to_owned(),
+                inputs: "sha256:inputs".to_owned(),
                 changes: 2,
                 reason: "tool-failed".to_owned(),
                 previous: "sha256:old".to_owned(),

@@ -228,6 +228,10 @@ pub(crate) enum Command {
         /// such as unreachable or tool-failed
         #[arg(long, value_name = "WORD")]
         cause: Option<String>,
+        /// Compare the failed steps with the last run in which they
+        /// succeeded (`last-good`), or with the run named
+        #[arg(long, value_name = "last-good|RUN")]
+        against: Option<String>,
         #[command(flatten)]
         state: State,
     },

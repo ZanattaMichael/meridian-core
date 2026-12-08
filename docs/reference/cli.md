@@ -12,7 +12,7 @@ meridian status
 meridian runs
 meridian events   [RUN] [--type TYPE]
 meridian logs     [RUN] [--step NAME] [--endpoint ENDPOINT] [--stream STREAM] [--grep RE] [--tail N] [--all]
-meridian diagnose [RUN] [--step NAME] [--endpoint ENDPOINT] [--cause WORD]
+meridian diagnose [RUN] [--step NAME] [--endpoint ENDPOINT] [--cause WORD] [--against last-good|RUN]
 meridian inspect  <resource> <files>... [--step NAME] [--endpoint ENDPOINT] [--data FILE] [--set KEY=VALUE]
 meridian bug-report [RUN] [--out FILE]
 meridian report   [RUN] [--format FORMAT] [--out FILE] [--from FILE]
@@ -258,6 +258,46 @@ Says which step, machine and resource failed in a run (default: the last that fa
 the cause, the steps not run because of it, and what to run next. Reads the record only:
 no tool, no plugin, no lock. Filters: `--step`, `--endpoint`, `--cause`. See
 [Troubleshooting a failed run](../operations/troubleshooting.md).
+
+`--against` adds what the failed steps differ in from an earlier run: a tool or plugin
+version that changed (said first, because it can explain a failure on its own), each
+step's artifact and the files that differ, and the hash of the values the tool was
+handed — never a value. `--against last-good` is the newest earlier run of the same
+documents in which every compared step succeeded; `--against RUN` names the run. When
+the artifact, the values and the versions are all the same, it says so: the cause is
+outside the document.
+
+```
+$ meridian diagnose --against last-good
+run 2026-11-18T09-14-03Z-0cc7: apply, failed (1 of 1 steps failed)
+
+network  fake  -  resource-failed
+  banner  could not write files/banner: disk on fire  site.yaml:12
+  next: meridian logs 2026-11-18T09-14-03Z-0cc7 --step network
+
+against 2026-11-17T08-02-41Z-4f10, the last run in which these steps succeeded:
+  fake tool version 1.0.0 -> 2.0.0 (a different tool can explain this on its own)
+  network  fake
+    artifact sha256:71af... -> sha256:86a4...
+      files/banner: added
+```
+
+| Flag | Meaning |
+|---|---|
+| `--against last-good\|RUN` | compare with the last run in which these steps succeeded, or with the run named |
+| `--step NAME` | only the failures of this step |
+| `--endpoint ENDPOINT` | only the failures on this machine |
+| `--cause WORD` | only failures with this cause word, or steps with this reason |
+
+- An artifact whose snapshot is no longer in `history/` is compared by hash, and the
+  report says so rather than saying nothing differs.
+- A plugin that does not report its tool's version leaves it unknown; an unknown
+  version is never reported as a change.
+- Exit 1 when there is no failed step to compare, no earlier successful run of these
+  documents is recorded, the run named is a run of another document, or it did not
+  succeed at a compared step. Those are all refusals, not an empty comparison.
+- The comparison is decided by [decision 0070](../decisions/0070-diagnose-against-compares-with-the-last-good-run.md):
+  the behaviour is a flag on `diagnose`, and the `comparison` member is absent without it.
 
 ### `inspect`
 
