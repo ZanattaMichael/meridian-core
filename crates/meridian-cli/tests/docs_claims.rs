@@ -17,6 +17,8 @@ const TYPES_PAGE: &str = "docs/reference/dsl/common-infrastructure-types.md";
 const IAC_PAGE: &str = "docs/reference/dsl/infrastructure-as-code.md";
 const CLI_JSON_PAGE: &str = "docs/reference/cli-json.md";
 const REPORTING_PAGE: &str = "docs/reference/reporting.md";
+const TROUBLESHOOTING_PAGE: &str = "docs/operations/troubleshooting.md";
+const DIAGNOSE_COMMAND: &str = "crates/meridian-cli/src/commands/diagnose.rs";
 const DECISIONS: &str = "docs/decisions";
 
 fn read(path: &str) -> String {
@@ -156,4 +158,31 @@ fn the_reporting_page_does_not_call_sarif_missing() {
             "{REPORTING_PAGE} calls SARIF missing while its own `### sarif` section documents it"
         );
     }
+}
+
+/// The `--against` example shows the header the command prints. Its words are
+/// taken from `diagnose.rs` rather than written again here, so changing one
+/// without the other fails.
+#[test]
+fn the_against_example_quotes_the_header_diagnose_prints() {
+    let source = read(DIAGNOSE_COMMAND);
+    let printed = source
+        .split('"')
+        .find(|piece| piece.contains("the last run in which"))
+        .unwrap_or_else(|| {
+            panic!(
+                "{DIAGNOSE_COMMAND} no longer says which run it compared with; \
+                 {TROUBLESHOOTING_PAGE} shows that line"
+            )
+        });
+    let page = read(TROUBLESHOOTING_PAGE);
+    let example = page
+        .lines()
+        .find(|line| line.starts_with("against "))
+        .unwrap_or_else(|| panic!("{TROUBLESHOOTING_PAGE} no longer shows a `--against` example"));
+    assert!(
+        example.ends_with(&format!("{printed}:")),
+        "{TROUBLESHOOTING_PAGE} shows `{example}`, but the command prints \
+         `against <run>{printed}:`"
+    );
 }
