@@ -38,6 +38,11 @@ pub(crate) enum Command {
             default_value = ".meridian"
         )]
         state_dir: PathBuf,
+        /// Refuse a document that would compile for some targets only: today,
+        /// one carrying a `runtimeWhen`, which four targets read and the rest
+        /// refuse. For a document that moves between tools
+        #[arg(long)]
+        portable: bool,
     },
     /// Compile each document into its target's own files, and change nothing
     Compile {

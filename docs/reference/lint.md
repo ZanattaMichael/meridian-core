@@ -15,6 +15,7 @@ Rules of [`meridian lint`](../tooling/linter.md), also shown by the
 | [`unreferenceable-id`](#unreferenceable-id) | warning | | a resource id that cannot be used in a `${...}` reference |
 | [`unsafe-document-name`](#unsafe-document-name) | warning | | a `metadata.name` with characters that do not belong in a file name |
 | [`native-type`](#native-type) | info | | a resource using the tool's own type on a target that shares the six types |
+| [`non-portable-runtime-condition`](#non-portable-runtime-condition) | warning | | a `runtimeWhen`, which only some targets read |
 | [`unused-resource-set-host`](#unused-resource-set-host) | info | | `targetHost` fields its `from` does not read |
 
 Silence one with `# meridian-lint: disable=RULE`
@@ -177,6 +178,33 @@ six configuration management types.
 A type such as `ansible.builtin.lineinfile` or `native/file`
 ([native types](dsl/configuration-management.md#native-types-beside-the-six)) ties the
 document to one target. Marks where it stops being portable.
+
+## `non-portable-runtime-condition`
+
+**Warning.** A resource carries a `runtimeWhen`.
+
+```yaml
+- id: svc
+  type: service
+  params:
+    name: app
+  runtimeWhen: ansible_os_family == 'Debian'
+```
+
+`runtimeWhen` is text in the tool's own language, checked by the tool on the
+node: `ansible`, `chef`, `dsc` and `salt` read one, each its own way, and every
+other target refuses the document (`unsupported-runtime-condition`). A document
+with one therefore compiles for those four and no other.
+
+A `when` is decided by Meridian before anything is compiled, so it compiles for
+any target:
+
+```yaml
+  when: vars.family == 'Debian'
+```
+
+`meridian validate --portable` refuses a `runtimeWhen` outright, for a project
+that moves a document between tools; `meridian lint` only warns.
 
 ## `unused-resource-set-host`
 
