@@ -290,11 +290,13 @@ fn run() -> ExitCode {
             step,
             endpoint,
             cause,
+            against,
             state,
         } => diagnose(
             &state,
             &DiagnoseQuery {
                 run: run.as_deref(),
+                against: against.as_deref(),
                 filter: meridian_orchestrator::diagnose::Filter {
                     step: step.as_deref(),
                     endpoint: endpoint.as_deref(),

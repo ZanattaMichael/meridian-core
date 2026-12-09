@@ -202,6 +202,25 @@ impl RunState {
     }
 }
 
+/// The hash of the values a step hands its tool: the document's `spec.imports`
+/// and the data the run was given. A hash and never the values, and `diagnose
+/// --against` only needs to know whether they changed. The caller leaves out
+/// every sensitive value first: this digest is unkeyed, so one of a secret
+/// would let anyone holding the record confirm a guess. Empty when the step
+/// handed nothing.
+pub fn inputs_hash(inputs: &meridian_sdk::Data) -> String {
+    if inputs.is_empty() {
+        return String::new();
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(canonical_map(inputs).as_bytes());
+    let mut out = String::from("sha256:");
+    for byte in hasher.finalize() {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
 /// A stable fingerprint of an artifact: the same files with the same content
 /// always hash the same, whatever order they were produced in.
 pub fn artifact_hash(artifact: &Artifact) -> String {

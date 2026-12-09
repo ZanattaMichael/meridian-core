@@ -41,7 +41,10 @@ machine only: [`runs/<id>/logs/`](#runsidlogs) and
 
 For [rollback](../concepts/run-safety.md#putting-a-run-back), each stage keeps two
 artifacts at `history/<kind>/<document>/<hash>.json` (files by path): the one just applied
-and the last good one.
+and the last good one. An apply that failed keeps the artifact its tool was handed too, so
+[`diagnose --against`](cli.md#diagnose) can compare the failure with the last good run file
+by file rather than by hash; it is kept beside the one a rollback goes back to, never in
+place of it.
 
 Snapshots hold content, so they stay **only on the machine that applied**, mode `0600`,
 never in a backend. Another machine cannot roll that stage back. A snapshot whose hash does
@@ -179,18 +182,25 @@ An artifact's hash covers every file's path and content, so it is reproducible.
   "user": "mike",
   "host": "build-07",
   "selector": "",
+  "documents": ["network", "web"],
   "started": "2026-11-17T09:14:03.204Z",
   "finished": "2026-11-17T09:15:11.910Z",
   "status": "failed",
   "resumes": "",
   "steps": [
     {"kind": "Infrastructure", "name": "network", "target": "terraform", "endpoint": "",
-     "status": "succeeded", "artifact": "sha256:9f2c...", "changes": 4, "reason": "",
-     "previous": "sha256:1b7e..."},
+     "status": "succeeded", "artifact": "sha256:9f2c...", "inputs": "", "changes": 4,
+     "reason": "", "previous": "sha256:1b7e..."},
     {"kind": "ResourceSet", "name": "web", "target": "ansible", "endpoint": "203.0.113.10",
-     "status": "failed", "artifact": "sha256:41d0...", "changes": 2, "reason": "tool-failed",
-     "previous": "sha256:77aa..."}
-  ]
+     "status": "failed", "artifact": "sha256:41d0...", "inputs": "sha256:5c11...", "changes": 2,
+     "reason": "tool-failed", "previous": "sha256:77aa..."}
+  ],
+  "tools": {
+    "ansible": {"artifact": "sha256:41d0...", "binary": "/usr/lib/meridian/meridian-target-ansible",
+                "sdk": "0.1.0", "version": "2.16.1"},
+    "terraform": {"artifact": "sha256:9f2c...", "binary": "/usr/lib/meridian/meridian-target-terraform",
+                  "sdk": "0.1.0", "version": "1.9.5"}
+  }
 }
 ```
 
@@ -201,6 +211,9 @@ An artifact's hash covers every file's path and content, so it is reproducible.
 | `status` | `running`, `succeeded` or `failed`. A run that was stopped with Ctrl-C or by a time limit is `failed`, with a step whose `reason` says which; a run that was killed stays `running` |
 | `resumes` | the run this one continued, when it was started with `--resume` |
 | `selector` | the `-l` selection, when there was one |
+| `documents` | the sorted `metadata.name` of every document the run loaded. [`diagnose --against`](cli.md#diagnose) compares runs by these, never by the paths in `command` |
+| `tools` | each plugin the run reached, by the name documents select: `binary` (empty for a target compiled into `meridian`), `sdk` (the SDK release the plugin reports it was built against, the only build identity the protocol carries), `version` (the tool's own version, as the plugin reports it; empty when it does not read one, and then unknown rather than assumed) and `artifact` (the hash of the last artifact that plugin was handed). One entry per plugin, not per step: a run pins one binary per plugin |
+| a step's `inputs` | the hash of the values the step handed its tool — its `spec.imports` and the run's data — leaving out every sensitive one (an import marked `sensitive`, or a sensitive output), since an unkeyed digest of a secret lets a guess be confirmed offline. Never a value; empty when it handed none |
 
 A step's `previous` is the hash of its last successful apply before this run (empty if
 none).

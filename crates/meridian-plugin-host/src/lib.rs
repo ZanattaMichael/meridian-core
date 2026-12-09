@@ -53,6 +53,9 @@ pub struct Info {
     pub protocol_version: u32,
     /// The SDK release it was compiled against, reported and not inferred.
     pub sdk_version: String,
+    /// The version of the tool it drives, when the plugin can read one; empty
+    /// when it cannot, which is what a plugin built before the field says.
+    pub tool_version: String,
     /// The target name documents select with `spec.target`.
     pub name: String,
     /// Every IR resource type the target maps.

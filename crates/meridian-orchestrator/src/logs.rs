@@ -557,7 +557,9 @@ mod tests {
         keeper.stage_finished(&StageReport {
             id: id("web"),
             target: "fake".to_owned(),
+            plugin: crate::PluginFacts::default(),
             host: "[2001:db8::1]:22".to_owned(),
+            inputs: String::new(),
             outcome: Outcome::Failed("could not write motd".to_owned()),
             reason: Some(crate::Reason::ToolFailed),
             credential: String::new(),

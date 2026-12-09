@@ -310,6 +310,7 @@ pub(crate) fn execute(
                 endpoint: report.host.clone(),
                 status: StepStatus::RolledBack,
                 artifact: to.clone(),
+                inputs: String::new(),
                 changes: changes.len() as u64,
                 reason: String::new(),
                 previous: String::new(),

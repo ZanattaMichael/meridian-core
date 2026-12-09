@@ -221,6 +221,145 @@
     "keptHere": {
       "type": "boolean",
       "description": "Whether the tools' words come from this machine's failures.jsonl"
+    },
+    "comparison": {
+      "type": "object",
+      "description": "What the failed steps differ in from the run compared with; present only when --against is given",
+      "properties": {
+        "against": {
+          "type": "string",
+          "description": "The run compared against"
+        },
+        "outsideTheDocument": {
+          "type": "boolean",
+          "description": "True when the artifact, the values and the versions are all the same: the cause is outside the document"
+        },
+        "tools": {
+          "type": "array",
+          "description": "The plugins whose build identity or tool version differs",
+          "items": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "string"
+              },
+              "plugin": {
+                "$ref": "#/definitions/pair"
+              },
+              "tool": {
+                "$ref": "#/definitions/pair"
+              }
+            },
+            "required": [
+              "target",
+              "plugin",
+              "tool"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "Infrastructure",
+                  "ResourceSet"
+                ]
+              },
+              "target": {
+                "type": "string"
+              },
+              "endpoint": {
+                "$ref": "#/definitions/pair"
+              },
+              "artifact": {
+                "$ref": "#/definitions/pair"
+              },
+              "inputs": {
+                "$ref": "#/definitions/pair"
+              },
+              "files": {
+                "type": "array",
+                "description": "The files that differ, by path; empty when a snapshot is missing",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "change": {
+                      "type": "string",
+                      "enum": [
+                        "added",
+                        "removed",
+                        "changed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "change"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "snapshotMissing": {
+                "type": "boolean",
+                "description": "True when an artifact could not be read from history/: the comparison is by hash"
+              }
+            },
+            "required": [
+              "name",
+              "kind",
+              "target",
+              "endpoint",
+              "artifact",
+              "inputs",
+              "files",
+              "snapshotMissing"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "against",
+        "outsideTheDocument",
+        "tools",
+        "steps"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "definitions": {
+    "pair": {
+      "type": "object",
+      "properties": {
+        "lastGood": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "failed": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "lastGood",
+        "failed"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

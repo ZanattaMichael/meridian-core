@@ -28,6 +28,9 @@
 //! secret reference resolved as its tool would show it. `FAKE_INSPECT=off`
 //! makes it a target that cannot.
 //!
+//! It reports the version of its tool, `1.0.0` unless `FAKE_TOOL_VERSION`
+//! says otherwise, which lands in the run record as the tool version.
+//!
 //! It gathers facts: a fixed set (`facts.os.family`, `facts.kernel`,
 //! `facts.hostname`, ...) for the endpoint. `FAKE_FACTS=off` makes it a target
 //! that cannot; `extra` adds a `vars.*` and a `secret.*` key, and `hang`
@@ -90,6 +93,14 @@ fn name() -> &'static str {
 impl Emitter for Fake {
     fn name(&self) -> &str {
         name()
+    }
+
+    /// `FAKE_TOOL_VERSION` is the version the stand-in tool says it is; the
+    /// run record keeps it and `diagnose --against` compares two runs' values,
+    /// so setting it differently between two runs stands in for a tool that
+    /// was upgraded in between. It defaults to `1.0.0`.
+    fn tool_version(&self) -> String {
+        std::env::var("FAKE_TOOL_VERSION").unwrap_or_else(|_| "1.0.0".to_owned())
     }
 
     fn supported_resource_types(&self) -> Vec<String> {

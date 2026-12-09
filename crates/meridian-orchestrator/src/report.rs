@@ -185,12 +185,29 @@ pub struct ResourceFailure {
     pub at: String,
 }
 
+/// The plugin a stage ran through, as far as the record needs it: which
+/// binary was loaded, and the SDK release it was built against. It is part of
+/// what a failed run is compared against ([`crate::compare`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PluginFacts {
+    /// The plugin binary; empty for a target compiled into the binary.
+    pub binary: String,
+    /// The SDK release the plugin reports it was compiled against; the only
+    /// build identity the protocol carries.
+    pub sdk: String,
+    /// The version of the tool the plugin drives, as it reports it; empty
+    /// when the plugin does not read one.
+    pub tool: String,
+}
+
 /// What one stage did.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StageReport {
     pub id: StageId,
     /// The target the document selected.
     pub target: String,
+    /// The plugin the stage ran through, once it compiled; empty until then.
+    pub plugin: PluginFacts,
     /// The host the document configures; empty for an Infrastructure
     /// document, or when the host is not known yet.
     pub host: String,
@@ -201,6 +218,10 @@ pub struct StageReport {
     pub credential: String,
     /// What the document compiled to, when it got that far.
     pub artifact: Option<Artifact>,
+    /// The hash of the values the step handed its tool (its `spec.imports`
+    /// and the run's data); empty when it handed none. A hash and never a
+    /// value: `diagnose --against` only needs to know what changed.
+    pub inputs: String,
     pub warnings: Vec<Warning>,
     /// What the document's conditions removed before it was compiled.
     pub removed: Vec<Removed>,

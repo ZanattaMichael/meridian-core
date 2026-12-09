@@ -622,6 +622,15 @@ pub trait Emitter {
     fn settings_keys(&self) -> Vec<String> {
         Vec::new()
     }
+    /// The version of the tool this target drives, when it can say: the
+    /// installed binary's own version, such as `1.9.5`. It is kept in the run
+    /// record and compared by `diagnose --against`, so a tool that was
+    /// upgraded between two runs is named as the difference. The default, an
+    /// empty string, means the target does not read a version, and the record
+    /// then says the version is unknown rather than guessing.
+    fn tool_version(&self) -> String {
+        String::new()
+    }
     /// The refusal rules only this target has, beside the general ones in
     /// [`rules`]: a mistake that exists on one tool, such as a command that
     /// needs a shell. Each is listed on the refusal rules reference page

@@ -295,6 +295,7 @@ impl Registry {
         let info = Info {
             protocol_version: PROTOCOL_VERSION,
             sdk_version: VERSION.to_owned(),
+            tool_version: emitter.tool_version(),
             name: name.clone(),
             resource_types: emitter.supported_resource_types(),
             capabilities: emitter.capabilities(),
