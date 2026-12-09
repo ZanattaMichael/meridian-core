@@ -38,6 +38,11 @@ pub(crate) enum Command {
             default_value = ".meridian"
         )]
         state_dir: PathBuf,
+        /// Refuse a document that would compile for some targets only: today,
+        /// one carrying a `runtimeWhen`, which four targets read and the rest
+        /// refuse. For a document that moves between tools
+        #[arg(long)]
+        portable: bool,
     },
     /// Compile each document into its target's own files, and change nothing
     Compile {
@@ -74,7 +79,10 @@ pub(crate) enum Command {
         /// Run only the resources named, by id; may be given more than once.
         /// The step's target must be able to narrow its tool to them, or the
         /// run is refused. Their `dependsOn` ancestors run too unless
-        /// --exact. A narrowed plan is not written with --out
+        /// --exact, also across documents. A document that has none of the
+        /// named ids is left out of the run; one a kept document takes its
+        /// host or an import from runs whole, even with --exact. A narrowed
+        /// plan is not written with --out
         #[arg(long, value_name = "ID")]
         resource: Vec<String>,
         /// With --resource: run exactly the named resources and no others,
@@ -125,7 +133,10 @@ pub(crate) enum Command {
         /// Run only the resources named, by id; may be given more than once.
         /// The step's target must be able to narrow its tool to them, or the
         /// run is refused. Their `dependsOn` ancestors run too unless
-        /// --exact. A narrowed apply is part of the step: it is not recorded
+        /// --exact, also across documents. A document that has none of the
+        /// named ids is left out of the run; one a kept document takes its
+        /// host or an import from runs whole, even with --exact. A narrowed
+        /// apply is part of the step: it is not recorded
         /// as applied, and its outputs are not taken for the step's
         #[arg(long, value_name = "ID", conflicts_with = "plan")]
         resource: Vec<String>,
@@ -228,6 +239,10 @@ pub(crate) enum Command {
         /// such as unreachable or tool-failed
         #[arg(long, value_name = "WORD")]
         cause: Option<String>,
+        /// Compare the failed steps with the last run in which they
+        /// succeeded (`last-good`), or with the run named
+        #[arg(long, value_name = "last-good|RUN")]
+        against: Option<String>,
         #[command(flatten)]
         state: State,
     },

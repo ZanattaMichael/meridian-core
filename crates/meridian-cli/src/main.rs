@@ -152,19 +152,11 @@ fn run() -> ExitCode {
     settle_output(cli.output, &cli.command.name());
     settle_pipeline(cli.annotations);
     let outcome = settle(cli.trust).and_then(|()| match cli.command {
-        Command::Validate { files, state_dir } => load(&files, &state_dir, false).map(|bundle| {
-            if json_output() {
-                emit(
-                    true,
-                    body([
-                        ("documents", bundle.documents.len().into()),
-                        ("diagnostics", serde_json::json!([])),
-                    ]),
-                );
-            } else {
-                outln!("{} valid", count(bundle.documents.len(), "document"));
-            }
-        }),
+        Command::Validate {
+            files,
+            state_dir,
+            portable,
+        } => load(&files, &state_dir, false).and_then(|bundle| validate(&bundle, portable)),
         Command::Module { command, state_dir } => module(command, &state_dir),
         Command::Secret {
             command: SecretCommand::Check { files, state_dir },
@@ -298,11 +290,13 @@ fn run() -> ExitCode {
             step,
             endpoint,
             cause,
+            against,
             state,
         } => diagnose(
             &state,
             &DiagnoseQuery {
                 run: run.as_deref(),
+                against: against.as_deref(),
                 filter: meridian_orchestrator::diagnose::Filter {
                     step: step.as_deref(),
                     endpoint: endpoint.as_deref(),

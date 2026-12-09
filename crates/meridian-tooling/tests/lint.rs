@@ -60,6 +60,34 @@ fn unquoted_mode_is_found_and_fixed() {
 }
 
 #[test]
+fn non_portable_runtime_condition() {
+    // Four targets read a `runtimeWhen`; every other refuses the document, so
+    // the rule marks where a document stops moving between tools.
+    let text = doc(
+        "    - id: svc\n      type: service\n      params:\n        name: app\n      \
+         runtimeWhen: ansible_os_family == 'Debian'\n",
+    );
+    assert_eq!(
+        found(&text),
+        [pair(
+            "non-portable-runtime-condition",
+            "ansible_os_family == 'Debian'"
+        )]
+    );
+}
+
+#[test]
+fn a_compile_time_when_is_not_reported() {
+    // A `when` is decided here and compiles for every target, so it is not a
+    // portability finding.
+    let text = doc(
+        "    - id: svc\n      type: service\n      params:\n        name: app\n      \
+         when: vars.family == 'Debian'\n",
+    );
+    assert_eq!(found(&text), []);
+}
+
+#[test]
 fn lossy_number_is_found_and_fixed_where_the_spelling_is_lost() {
     // Each of these reaches the tool as a different spelling.
     let noisy = doc("    - id: app
@@ -321,6 +349,45 @@ fn a_kyaml_document_lints_without_a_panic() {
         "{}",
         diagnostics[0].message
     );
+}
+
+#[test]
+fn non_portable_runtime_condition_names_every_target_that_reads_one() {
+    let mut reading: Vec<String> = meridian_all_targets::emitters()
+        .iter()
+        .filter(|e| e.capabilities().runtime_condition)
+        .map(|e| e.name().to_owned())
+        .collect();
+    reading.sort();
+    assert_eq!(
+        reading,
+        meridian_tooling::lint::RUNTIME_CONDITION_TARGETS,
+        "a target gained or lost `runtime_condition`; update RUNTIME_CONDITION_TARGETS \
+         and the rule's explanation"
+    );
+}
+
+#[test]
+fn native_type_targets_are_the_ones_that_take_every_shared_type() {
+    let shared = meridian_sdk::schema::shared_type_names();
+    let mut taking: Vec<String> = meridian_all_targets::emitters()
+        .iter()
+        .filter(|e| {
+            let types = e.supported_resource_types();
+            shared.iter().all(|s| types.iter().any(|t| t == s))
+        })
+        .map(|e| e.name().to_owned())
+        .collect();
+    taking.sort();
+    assert_eq!(taking, meridian_tooling::lint::SHARED_TYPE_TARGETS);
+}
+
+#[test]
+fn native_type_suggests_the_shared_type_that_does_the_same() {
+    let message = meridian_tooling::lint::native_type_message("pkg.installed", "salt");
+    assert!(message.contains("the shared type \"package\""), "{message}");
+    let message = meridian_tooling::lint::native_type_message("file.replace", "salt");
+    assert!(!message.contains("shared type"), "{message}");
 }
 
 #[test]

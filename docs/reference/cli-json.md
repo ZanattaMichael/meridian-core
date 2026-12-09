@@ -273,6 +273,34 @@ Schema: `schemas/output/diagnose.schema.json`.
 `run` is `null`, and `failed` empty, when no failed run is recorded. `summary` and `at` are
 `null` when this machine did not keep the run's failures (`keptHere: false`).
 
+With `--against`, one more member: what the failed steps differ in from the run compared
+with. Without the flag the member is absent, so a reader of `diagnose` today is unaffected.
+
+```json
+  "comparison": {
+    "against": "2026-11-17T08-02-41Z-4f10",
+    "outsideTheDocument": false,
+    "tools": [ { "target": "ansible",
+                 "plugin": { "lastGood": "0.1.0", "failed": "0.1.0" },
+                 "tool": { "lastGood": "2.16.1", "failed": "2.17.0" } } ],
+    "steps": [ { "name": "web", "kind": "ResourceSet", "target": "ansible",
+                 "endpoint": { "lastGood": "203.0.113.10", "failed": "203.0.113.10" },
+                 "artifact": { "lastGood": "sha256:41d0...", "failed": "sha256:9b87..." },
+                 "inputs": { "lastGood": "sha256:5c11...", "failed": "sha256:0f02..." },
+                 "files": [ { "path": "templates/nginx.conf", "change": "changed" } ],
+                 "snapshotMissing": false } ]
+  }
+```
+
+`outsideTheDocument` is true when every compared step has the same artifact, values and
+machine and no version differs: the cause is outside the document. `plugin` is the SDK
+release each plugin reported, which is the only build identity the protocol carries;
+`tool` is the version of the tool the plugin drives, and either side is `null` when that
+plugin does not report one — unknown, never a change. An `inputs` side is `null` when the
+step handed its tool no values. `files` is empty when an artifact is not in `history/`,
+and `snapshotMissing` says why: the two were compared by hash only. `change` is `added`,
+`removed` or `changed`.
+
 ### `inspect`
 
 One resource as its tool reads it now, beside what the document declares.

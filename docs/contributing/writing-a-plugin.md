@@ -231,12 +231,22 @@ In `lib.rs` (published in the [capability matrix](../reference/capability-matrix
   the runner maps `--endpoint` and `--resource` onto the tool's own narrowing (Ansible's
   `--limit` and tags, Terraform's `-target`), reading the names from `RunContext.narrow` in
   `plan` and `apply`. Say false when the tool cannot narrow: the run is then refused with
-  `unsupported-narrow-endpoint` / `unsupported-narrow-resource` rather than run whole.
+  `unsupported-narrow-endpoint` / `unsupported-narrow-resource` rather than run whole. A
+  document that has none of the named resources is left out of the run rather than handed
+  names it does not declare; the names in `RunContext.narrow.resources` are the
+  document's own, and its `dependsOn` ancestors, and any resource another document's
+  kept resource names across documents.
 - `category()`: decides the document kind.
 - `target_versions()`: only if output differs by tool version (DSC); otherwise versions are
   refused.
 - `settings_keys()`: accepted [`spec.settings`](../reference/dsl/index.md#settings) keys
   (DSC: `engine`, `target`, `credential`); others are refused. Document each.
+- `tool_version()`: the version of the tool you drive, read from what you run (Terraform's
+  `terraform version -json`, Ansible's `ansible --version`). It is kept once per run in
+  `run.json` and compared by [`diagnose --against`](../reference/cli.md#diagnose), so a
+  tool upgraded between two runs is named as the difference. Read it without changing
+  anything, and return an empty string rather than a guess: an unknown version is never
+  reported as a change.
 - `rules()`: tool-specific [refusal rules](#refusals).
 - `placed_text()`: the tool's expression openers besides `${` and their literal escapes,
   applied to data-placed text (Ansible `{{`, `{%`, `{#`; ARM a leading `[`). Required for any

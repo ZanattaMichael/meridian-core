@@ -79,6 +79,10 @@ pub(crate) struct Run<'a> {
     pub(crate) incoming: BTreeMap<StageId, Vec<(meridian_sdk::MeridianRun, ActionStatus)>>,
     /// The stages this run runs.
     pub(crate) in_run: Vec<StageId>,
+    /// By document name, the resources a narrowed run acts on in that
+    /// document because a kept resource of another one names them across
+    /// documents (decision 0068).
+    pub(crate) pulled: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// A stage, compiled.
@@ -215,9 +219,11 @@ impl Run<'_> {
         let mut report = StageReport {
             id: id.clone(),
             target: stage.target().to_owned(),
+            plugin: PluginFacts::default(),
             host: String::new(),
             credential: String::new(),
             artifact: None,
+            inputs: String::new(),
             warnings: Vec::new(),
             removed: Vec::new(),
             outcome: Outcome::Compiled,
@@ -332,6 +338,11 @@ impl Run<'_> {
             .target(stage.target())
             .expect("the stage was compiled by its target");
         let info = target.info();
+        report.plugin = PluginFacts {
+            binary: info.path.clone(),
+            sdk: info.sdk_version.clone(),
+            tool: info.tool_version.clone(),
+        };
         report.host = host;
         report.credential = credential
             .as_ref()
@@ -562,12 +573,25 @@ impl Run<'_> {
         // own way; these are the ones Meridian knows, so a tool that does
         // not (Chef `-o`, Salt `state.sls_id`, a single DSC instance) is
         // handed them too.
+        // The values the tool is handed, hashed: the record keeps no value,
+        // and `diagnose --against` only needs to know whether they changed.
+        // A sensitive value is left out: an unkeyed digest of one in a record
+        // that is shared would let anyone confirm a guess of it offline.
+        let sensitive = self.sensitive_inputs(stage, compile_stage);
+        report.inputs = inputs_hash(
+            &inputs
+                .iter()
+                .filter(|(name, _)| !sensitive.contains(name.as_str()))
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect(),
+        );
         let mut context =
             match self.context(&id, stage.target(), &report.host, inputs, handed, held) {
                 Ok(context) => context,
                 Err(why) => return fail(report, Reason::StateFailed, why),
             };
-        context.narrow = narrowing_for(&graph, self.options.narrow.as_ref());
+        let narrow = stage_narrowing(self.options.narrow.as_ref(), &self.pulled, &stage);
+        context.narrow = narrowing_for(&graph, narrow.as_ref());
         context.saved_plan = saved_plan;
         // More of the tool's own output, when asked for this stage. Its lines
         // are masked as every tool line is.
@@ -932,6 +956,12 @@ impl Run<'_> {
                     }
                     Err(e) => {
                         self.record(&id, stage.target(), &hash, false, false);
+                        // The artifact the failed tool was handed is kept, so
+                        // that `diagnose --against` can compare it with the
+                        // last good run file by file rather than by hash. It
+                        // is kept beside the one a rollback goes back to, not
+                        // in place of it.
+                        self.snapshot(&id, &emitted.artifact, &report.previous_good);
                         match &e {
                             RunFailure::Tool(tool) => {
                                 report.done_before_failing = tool.changes.clone();
@@ -1167,8 +1197,11 @@ impl Run<'_> {
         // artifact, or it would run against everything the document says. A
         // target says so in its capabilities; every plugin built before the
         // field reports false, so a narrowed run of it is refused here rather
-        // than silently running against every endpoint or resource.
-        if let Some(narrow) = self.options.narrow.as_ref() {
+        // than silently running against every endpoint or resource. Only a
+        // name this document has can narrow it: one it does not have is left
+        // out of the run, or kept only for the host it makes, and runs whole.
+        let narrow = stage_narrowing(self.options.narrow.as_ref(), &self.pulled, &stage);
+        if let Some(narrow) = narrow.as_ref() {
             let caps = self
                 .registry
                 .target(document.target())
@@ -1184,13 +1217,14 @@ impl Run<'_> {
                     document.target()
                 ));
             }
-            if !narrow.resources.is_empty() && !caps.narrow_resource {
+            let named = named_resources(&stage, narrow);
+            if !named.is_empty() && !caps.narrow_resource {
                 return Read::Failed(format!(
                     "the run is narrowed to the resource(s) {} and target {:?} cannot narrow \
                      its tool to them (unsupported-narrow-resource), so the tool would run \
                      against every resource. Run the whole step, or use a target that maps \
                      --resource onto its tool",
-                    narrow.resources.join(", "),
+                    named.join(", "),
                     document.target()
                 ));
             }
@@ -1532,6 +1566,49 @@ impl Run<'_> {
             values.insert(import.name.clone(), value);
         }
         Ok(values)
+    }
+
+    /// The names of the inputs a stage is handed whose value is sensitive: an
+    /// import marked `sensitive`, or one of an output its tool marked so, and
+    /// a sensitive output of the Infrastructure document a ResourceSet's
+    /// `targetHost` names. Only what has been read already is known, which
+    /// is everything [`Self::imports_of`] and [`Self::host_of`] handed on.
+    fn sensitive_inputs(&self, stage: Stage<'_>, compiled: Stage<'_>) -> BTreeSet<String> {
+        let output_is_sensitive = |document: &str, output: &str| {
+            self.outputs
+                .get(document)
+                .and_then(|outputs| outputs.iter().find(|o| o.name == output))
+                .is_some_and(|o| o.sensitive)
+        };
+        let mut names = BTreeSet::new();
+        if let Some(document) = stage.in_bundle(self.bundle) {
+            for import in document.imports() {
+                if import.sensitive
+                    || (import.from != meridian_ir::IMPORT_FROM_ARTIFACT
+                        && output_is_sensitive(&import.r#ref, &import.output))
+                {
+                    names.insert(import.name.clone());
+                }
+            }
+        }
+        if let Stage::ResourceSet(doc) = compiled {
+            if let Some(target_host) = doc
+                .spec
+                .target_host
+                .as_ref()
+                .filter(|t| t.from == TARGET_HOST_FROM_INFRASTRUCTURE)
+            {
+                if let Some(outputs) = self.outputs.get(&target_host.r#ref) {
+                    names.extend(
+                        outputs
+                            .iter()
+                            .filter(|o| o.sensitive)
+                            .map(|o| o.name.clone()),
+                    );
+                }
+            }
+        }
+        names
     }
 
     /// Puts a stage that has compiled through every analyzer of the run.
@@ -2032,8 +2109,9 @@ fn order(graph: &meridian_sdk::ResourceGraph) -> Vec<String> {
 /// unless `--exact`, every resource of this document they depend on,
 /// directly or through others. They are sent in the document's declaration
 /// order, the same order the tool is given. A name this document does not
-/// have is passed on as it was given: the narrowing is not this document's
-/// to drop.
+/// have is not passed on: the run has already refused a name no document
+/// has, and a document that has none of them runs whole, which is what a
+/// stage kept for the host it makes does.
 fn narrowing_for(
     graph: &meridian_sdk::ResourceGraph,
     narrow: Option<&meridian_sdk::Narrowing>,
@@ -2055,19 +2133,15 @@ fn narrowing_for(
             }
         }
     }
-    let mut resources: Vec<String> = graph
+    let resources: Vec<String> = graph
         .resources
         .iter()
         .filter(|r| wanted.contains(r.id.as_str()))
         .map(|r| r.id.clone())
         .collect();
-    resources.extend(
-        narrow
-            .resources
-            .iter()
-            .filter(|id| !graph.resources.iter().any(|r| &r.id == *id))
-            .cloned(),
-    );
+    if resources.is_empty() && narrow.endpoints.is_empty() {
+        return None;
+    }
     Some(meridian_sdk::Narrowing {
         resources,
         ..narrow.clone()

@@ -377,6 +377,7 @@ impl Printer<'_> {
                 changes,
                 outputs,
                 partial,
+                ..
             } => {
                 for change in changes {
                     writeln!(out, "  {}", change_line(change))?;

@@ -85,12 +85,12 @@ fn parse(source: &str) -> Vec<Block> {
             }
             let property = property.trim_end();
             let key = property.trim_start();
-            // The metaproperties that act or guard have no meaning in an
-            // inverse; a property that reads a secret from the node is
-            // dropped, because a destroy is not handed the secrets.
+            // The metaproperties that act have no meaning in an inverse; a
+            // property that reads a secret from the node is dropped, because a
+            // destroy is not handed the secrets. A guard stays: it is the
+            // `only_if` Meridian compiled from `runtimeWhen`, so a resource the
+            // forward converge skipped on this node is not removed from it now.
             if key.starts_with("notifies")
-                || key.starts_with("only_if")
-                || key.starts_with("not_if")
                 || key.starts_with("action")
                 || key.starts_with("sensitive")
                 || key.contains("meridian_secret_")
@@ -193,11 +193,34 @@ end
         assert!(recipe.contains("action [:stop, :disable]"), "{recipe}");
         assert_eq!(recipe.matches("action :remove").count(), 1, "{recipe}");
         assert_eq!(recipe.matches("action :delete").count(), 1, "{recipe}");
-        // The properties stay; the metaproperties do not.
+        // The properties stay; the metaproperties that act do not. The one
+        // guard in the recipe sits on the `execute`, which has no inverse, so
+        // nothing guarded is inverted here.
         assert!(recipe.contains("service_name 'nginx'"), "{recipe}");
         assert!(!recipe.contains("notifies"), "{recipe}");
         assert!(!recipe.contains("only_if"), "{recipe}");
         assert!(!recipe.contains("open_firewall"), "{recipe}");
+    }
+
+    #[test]
+    fn a_guard_is_carried_into_the_inverse() {
+        // `runtimeWhen` is compiled into an `only_if` guard on the forward
+        // recipe, so a resource the converge skipped on this node is not
+        // removed from it by a destroy.
+        let recipe = "\
+package 'nginx_pkg' do
+  package_name 'nginx'
+  only_if { node['platform_family'] == 'debian' }
+  action :install
+end
+";
+        let (destroy, kept) = invert(recipe);
+        assert!(kept.is_empty(), "{kept:?}");
+        assert!(
+            destroy.contains("only_if { node['platform_family'] == 'debian' }"),
+            "{destroy}"
+        );
+        assert!(destroy.contains("action :remove"), "{destroy}");
     }
 
     #[test]

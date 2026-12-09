@@ -244,7 +244,9 @@ What it cannot do is reported per stage:
 
 **Snapshots.** After each successful apply, the artifact is kept under
 `history/` in the state directory, beside the stage's working directory: the
-one just applied and the previous good one. A snapshot that no longer matches
+one just applied and the previous good one. A failed apply keeps the artifact
+its tool was handed too, for [`diagnose --against`](../reference/cli.md#diagnose),
+never in place of the one a rollback goes back to. A snapshot that no longer matches
 its hash is refused.
 
 **Limits.** A rollback restores what the tool manages, not destroyed data: a replaced

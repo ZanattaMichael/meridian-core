@@ -287,6 +287,7 @@ pub(crate) fn stage(stage: &StageReport, mode: Mode, out: Option<&Path>) -> Json
             changes: made,
             outputs,
             partial,
+            ..
         } => {
             object.insert("changes".to_owned(), changes(made));
             // A narrowed run's outputs are what part of the step produced,

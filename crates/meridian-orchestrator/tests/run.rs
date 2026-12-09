@@ -210,6 +210,7 @@ fn apply_hands_an_output_to_the_next_stage_and_masks_the_secret_one() {
         changes,
         outputs,
         partial,
+        ..
     } = &network.outcome
     else {
         panic!("{:?}", network.outcome);

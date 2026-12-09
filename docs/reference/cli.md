@@ -1,7 +1,7 @@
 # The `meridian` command
 
 ```
-meridian validate <files>...
+meridian validate <files>... [--portable]
 meridian compile  <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--out DIR]
 meridian plan     <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--strict-secrets] [--detailed-exitcode] [--destroy]
 meridian apply    <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--strict-secrets] [--resume | --resume=RUN] [--on-failure stop|rollback] [--stage-timeout DURATION] [--yes]
@@ -12,7 +12,7 @@ meridian status
 meridian runs
 meridian events   [RUN] [--type TYPE]
 meridian logs     [RUN] [--step NAME] [--endpoint ENDPOINT] [--stream STREAM] [--grep RE] [--tail N] [--all]
-meridian diagnose [RUN] [--step NAME] [--endpoint ENDPOINT] [--cause WORD]
+meridian diagnose [RUN] [--step NAME] [--endpoint ENDPOINT] [--cause WORD] [--against last-good|RUN]
 meridian inspect  <resource> <files>... [--step NAME] [--endpoint ENDPOINT] [--data FILE] [--set KEY=VALUE]
 meridian bug-report [RUN] [--out FILE]
 meridian report   [RUN] [--format FORMAT] [--out FILE] [--from FILE]
@@ -61,6 +61,24 @@ site.yaml:12:7: spec.resources[1].dependsOn: dependency cycle among 2 resources:
 ```
 
 Target checks happen in `compile` ([which check happens when](dsl/index.md#which-check-happens-when)).
+
+`--portable` refuses a document that would compile for some targets only: one
+carrying a `runtimeWhen`
+([lint rule](lint.md#non-portable-runtime-condition)), which `ansible`, `chef`,
+`dsc` and `salt` read and every other target refuses, and one using a tool's own
+type on a target that takes the shared types (`ansible`, `chef`, `cloud-init`,
+`openvox`, `puppet`, `salt`; [lint rule](lint.md#native-type)), which names the
+shared type to write instead when there is one. `meridian lint` reports both,
+and the flag is how a project that moves a document between tools asks for
+them to be refused:
+
+```
+site.yaml:12:7: resource "svc" [non-portable-runtime-condition]: runtimeWhen ansible_os_family == 'Debian' is checked by the tool on the node ...
+site.yaml:16:7: resource "pkg" [native-type]: type "ansible.builtin.apt" is ansible's own, ...; the shared type "package" does the same on every target
+```
+
+A document with no `runtimeWhen` is unaffected, and every other check `validate`
+makes runs as it did.
 
 ### `compile`
 
@@ -258,6 +276,48 @@ Says which step, machine and resource failed in a run (default: the last that fa
 the cause, the steps not run because of it, and what to run next. Reads the record only:
 no tool, no plugin, no lock. Filters: `--step`, `--endpoint`, `--cause`. See
 [Troubleshooting a failed run](../operations/troubleshooting.md).
+
+`--against` adds what the failed steps differ in from an earlier run: a tool or plugin
+version that changed (said first, because it can explain a failure on its own), each
+step's artifact and the files that differ, and the hash of the values the tool was
+handed — never a value, and never a sensitive one. `--against last-good` is the newest
+apply of the same documents, earlier than the failed run, that succeeded as a whole;
+`--against RUN` names the run. When
+the artifact, the values and the versions are all the same, it says so: the cause is
+outside the document.
+
+```
+$ meridian diagnose --against last-good
+run 2026-11-18T09-14-03Z-0cc7: apply, failed (1 of 1 steps failed)
+
+network  fake  -  resource-failed
+  banner  could not write files/banner: disk on fire  site.yaml:12
+  next: meridian logs 2026-11-18T09-14-03Z-0cc7 --step network
+
+against 2026-11-17T08-02-41Z-4f10, the last run in which these steps succeeded:
+  fake tool version 1.0.0 -> 2.0.0 (a different tool can explain this on its own)
+  network  fake
+    artifact sha256:71af... -> sha256:86a4...
+      files/banner: added
+```
+
+| Flag | Meaning |
+|---|---|
+| `--against last-good\|RUN` | compare with the last run in which these steps succeeded, or with the run named |
+| `--step NAME` | only the failures of this step |
+| `--endpoint ENDPOINT` | only the failures on this machine |
+| `--cause WORD` | only failures with this cause word, or steps with this reason |
+
+- An artifact whose snapshot is no longer in `history/` is compared by hash, and the
+  report says so rather than saying nothing differs.
+- A plugin that does not report its tool's version leaves it unknown; an unknown
+  version is never reported as a change.
+- Exit 1 when there is no failed step to compare, no earlier successful run of these
+  documents is recorded, the run named is a run of other documents (runs are matched by
+  `metadata.name`, never by the path typed), or it did not
+  succeed at a compared step. Those are all refusals, not an empty comparison.
+- The comparison is decided by [decision 0070](../decisions/0070-diagnose-against-compares-with-the-last-good-run.md):
+  the behaviour is a flag on `diagnose`, and the `comparison` member is absent without it.
 
 ### `inspect`
 
@@ -707,7 +767,7 @@ meridian signing verify --trusted-key acme.pub meridian-target-acme
 | `--tool-debug`, `--tool-debug=LEVEL` | `MERIDIAN_TOOL_DEBUG` | `0` | `plan`, `apply`, `drift`, `rollback`: ask each step's tool for its own debug output, level `1` to `3`; the bare flag is `1`. [Asking a tool for more output](#asking-a-tool-for-more-output) |
 | `--tool-debug-step NAME` | | every step | with `--tool-debug`: only the document named; may be repeated |
 | `--endpoint HOST` | | every endpoint | `plan`, `apply`: run only the endpoints named, as `targetHost.host`; may be repeated. The step's target must declare that its runner can narrow its tool (`narrow_endpoint`), or the run is refused with `unsupported-narrow-endpoint`, so a tool is never run against every endpoint when one was asked for. A host no document in the run configures is refused with `unknown-narrow-name` before any stage runs. `apply --plan` takes none |
-| `--resource ID` | | every resource | `plan`, `apply`: run only the resources named, by id; may be repeated. The step's target must declare that its runner can narrow its tool (`narrow_resource`), or the run is refused with `unsupported-narrow-resource`. The resources they `dependsOn`, directly or through others, run too unless `--exact`, so a tool that does not pull a dependency in itself is still handed it. An id no document in the run has is refused with `unknown-narrow-name` before any stage runs. A narrowed apply is recorded as partial: the step keeps what it was applied from, its outputs are not taken for the step's, and a full apply still has work. `apply --plan` takes none |
+| `--resource ID` | | every resource | `plan`, `apply`: run only the resources named, by id; may be repeated. The step's target must declare that its runner can narrow its tool (`narrow_resource`), or the run is refused with `unsupported-narrow-resource`. The resources they `dependsOn`, directly or through others, run too unless `--exact`, so a tool that does not pull a dependency in itself is still handed it. An id no document in the run has is refused with `unknown-narrow-name` before any stage runs. A document that has none of the named ids is left out of the run, and the run's warnings name it; one that a kept stage takes its host or an import from runs whole, even with `--exact`. A cross-document `dependsOn` of a kept resource keeps that document, narrowed to the resource named and its ancestors (not with `--exact`); a cross-document `notifies` keeps the notified document, narrowed to the notified resource. A narrowed apply is recorded as partial: the step keeps what it was applied from, its outputs are not taken for the step's, and a full apply still has work. `apply --plan` takes none |
 | `--exact` | | | with `--resource`: run exactly the named resources, without adding their `dependsOn` ancestors. The tool still includes whatever it must for them to exist; Meridian warns when `--exact` is set |
 | `--out DIR` | | | `compile` only: where to write the compiled files |
 | `-l SELECTOR`, `--selector SELECTOR` | | every document | `compile`, `plan`, `apply`, `destroy`: run only the documents whose `metadata.labels` match, as in `tier=web,env!=prod`. May be repeated; every requirement must hold. [Labels and selectors](dsl/index.md#labels-and-selectors) |

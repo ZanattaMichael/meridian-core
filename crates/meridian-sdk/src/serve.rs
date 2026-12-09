@@ -264,6 +264,7 @@ impl EmitterService for EmitterHandler {
         Ok(Response::new(pb::DescribeResponse {
             protocol_version: self.protocol,
             sdk_version: VERSION.to_owned(),
+            tool_version: self.emitter.tool_version(),
             name: self.emitter.name().to_owned(),
             resource_types,
             capabilities: Some(wire::capabilities_to_wire(self.emitter.capabilities())),

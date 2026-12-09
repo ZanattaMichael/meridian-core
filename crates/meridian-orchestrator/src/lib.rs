@@ -38,6 +38,7 @@
 mod act;
 pub mod analyze;
 pub mod backend;
+pub mod compare;
 pub mod diagnose;
 pub mod event;
 pub mod history;
@@ -60,7 +61,7 @@ mod stages;
 mod state;
 pub mod time;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -90,10 +91,10 @@ pub use options::{mask, Observer, OnFailure, Options, Quiet, Resume, DEFAULT_KEE
 pub use plan::{file_hash, Asked, PlanFile, PlannedStage, PlannedStatus, PLAN_FILE_VERSION};
 pub use policy::{Decisions, Policy};
 pub use reason::{Reason, UnknownReason};
-pub use record::{RunRecord, RunStatus, StepRecord, StepStatus};
+pub use record::{RunRecord, RunStatus, StepRecord, StepStatus, ToolRecord};
 pub use report::{
-    Drift, Kept, Mode, Outcome, Refusal, ResourceFailure, RunReport, StageId, StageKind,
-    StageReport,
+    Drift, Kept, Mode, Outcome, PluginFacts, Refusal, ResourceFailure, RunReport, StageId,
+    StageKind, StageReport,
 };
 pub use rollback::{RollbackOutcome, RollbackReport};
 pub use run::work_dir;
@@ -103,7 +104,7 @@ pub use stages::{
     adopting, kind_fits, replacing_resources, replacing_resources_of, selected, stages_replacing,
     version_fits,
 };
-pub use state::{artifact_hash, stage_key, RunState, StageRecord, STATE_KEY};
+pub use state::{artifact_hash, inputs_hash, stage_key, RunState, StageRecord, STATE_KEY};
 
 use journal::*;
 use run::*;
@@ -265,10 +266,21 @@ pub fn run_selected(
             user: holder.user.clone(),
             host: holder.host.clone(),
             selector: selector.to_string(),
+            documents: {
+                let mut names: Vec<String> = bundle
+                    .documents
+                    .iter()
+                    .map(|document| document.name().to_owned())
+                    .collect();
+                names.sort();
+                names.dedup();
+                names
+            },
             started: time::now(),
             finished: String::new(),
             status: RunStatus::Running,
             resumes: resume.as_ref().map(|r| r.run.clone()).unwrap_or_default(),
+            tools: BTreeMap::new(),
             steps: Vec::new(),
         },
         events: Vec::new(),
@@ -331,6 +343,7 @@ pub fn run_selected(
         warned_unlocked: false,
         incoming: BTreeMap::new(),
         in_run: Vec::new(),
+        pulled: BTreeMap::new(),
     };
     let mut failed: Option<StageId> = None;
 
@@ -353,6 +366,45 @@ pub fn run_selected(
     } else {
         to_run
     };
+    // A narrowed run leaves out a document that has none of the resources it
+    // names: asking that document's tool to act on another one's id would
+    // narrow it to nothing, or refuse the run where the target cannot narrow.
+    // The run says which documents it left out.
+    let (to_run, left_out) = match mode {
+        Mode::Plan | Mode::Apply => {
+            let scope = narrowed_scope(to_run, options.narrow.as_ref());
+            run.pulled = scope.pulled;
+            (scope.kept, scope.left_out)
+        }
+        _ => (to_run, Vec::new()),
+    };
+    if let Some(narrow) = options.narrow.as_ref().filter(|_| !left_out.is_empty()) {
+        let named: Vec<String> = narrow
+            .resources
+            .iter()
+            .map(|id| format!("{id:?}"))
+            .collect();
+        let named = if named.len() == 1 {
+            format!("the resource {}", named[0])
+        } else {
+            format!("the resources {}", named.join(", "))
+        };
+        let documents = left_out
+            .iter()
+            .map(|name| format!("{name:?}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let (what, has) = if left_out.len() == 1 {
+            ("the document", "it has")
+        } else {
+            ("the documents", "they have")
+        };
+        run.warnings.push(format!(
+            "the run is narrowed to {named}, so {what} {documents} {} left out: {has} none of \
+             them",
+            if left_out.len() == 1 { "is" } else { "are" }
+        ));
+    }
 
     // With a policy, an apply asks about every stage it can before it
     // applies the first: a change that is not allowed stops the run while
@@ -412,9 +464,11 @@ pub fn run_selected(
             let skipped = StageReport {
                 id,
                 target,
+                plugin: PluginFacts::default(),
                 host: String::new(),
                 credential: String::new(),
                 artifact: None,
+                inputs: String::new(),
                 warnings: Vec::new(),
                 removed: Vec::new(),
                 outcome: Outcome::NotRun {

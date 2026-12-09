@@ -382,6 +382,7 @@ mod tests {
             endpoint: endpoint.to_owned(),
             status,
             artifact: String::new(),
+            inputs: String::new(),
             changes: 0,
             reason: reason.to_owned(),
             previous: String::new(),
@@ -396,10 +397,12 @@ mod tests {
             user: String::new(),
             host: String::new(),
             selector: String::new(),
+            documents: Vec::new(),
             started: String::new(),
             finished: String::new(),
             status: RunStatus::Failed,
             resumes: String::new(),
+            tools: BTreeMap::new(),
             steps,
         }
     }
