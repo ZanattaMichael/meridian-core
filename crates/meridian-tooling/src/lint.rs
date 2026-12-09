@@ -33,6 +33,30 @@ use crate::syntax::{line_kind, LineKind, Span};
 /// with a `runtimeWhen` is valid, and compiles for the target that reads it.
 pub const NON_PORTABLE_RUNTIME_CONDITION: &str = "non-portable-runtime-condition";
 
+/// The rule a native type on a target that takes the shared types carries: the
+/// document compiles for that target only. A finding of the linter and of
+/// `validate --portable`.
+pub const NATIVE_TYPE: &str = "native-type";
+
+/// The built-in targets that take every shared configuration management type,
+/// sorted: on these a native type ties the document to one tool. A test in
+/// `tests/lint.rs` holds this list to the plugins' own type lists.
+pub const SHARED_TYPE_TARGETS: &[&str] =
+    &["ansible", "chef", "cloud-init", "openvox", "puppet", "salt"];
+
+/// The message of [`NATIVE_TYPE`] for a resource of `type` on `target`, with
+/// the shared type to write instead when there is one.
+pub fn native_type_message(r#type: &str, target: &str) -> String {
+    let instead = match meridian_sdk::schema::shared_equivalent(r#type) {
+        Some(shared) => format!("; the shared type {shared:?} does the same on every target"),
+        None => String::new(),
+    };
+    format!(
+        "type {type:?} is {target}'s own, so the document compiles for {target} only and no \
+         longer moves to another configuration management target{instead}"
+    )
+}
+
 /// The targets whose `Capabilities::runtime_condition` is true, sorted. A test
 /// in `tests/lint.rs` holds this list to the plugins' own capability.
 pub const RUNTIME_CONDITION_TARGETS: &[&str] = &["ansible", "chef", "dsc", "salt"];
@@ -140,7 +164,7 @@ pub const RULES: &[Rule] = &[
                       directory. Keep it to letters, digits, `.`, `_` and `-`.",
     },
     Rule {
-        code: "native-type",
+        code: NATIVE_TYPE,
         severity: Severity::Info,
         summary: "A resource uses the tool's own type on a target that shares types.",
         explanation: "The six shared configuration management types compile for every \
@@ -634,19 +658,13 @@ impl Ctx<'_> {
                 {
                     reports.push((
                         self.at(r, "type"),
-                        format!(
-                            "type {:?} is {}'s own, so the document compiles for {} only and \
-                             no longer moves to another configuration management target",
-                            r.r#type,
-                            doc.target(),
-                            doc.target()
-                        ),
+                        native_type_message(&r.r#type, doc.target()),
                     ));
                 }
             }
         }
         for (span, message) in reports {
-            self.report("native-type", span, message);
+            self.report(NATIVE_TYPE, span, message);
         }
 
         // The same thing managed twice. What identifies a thing is the

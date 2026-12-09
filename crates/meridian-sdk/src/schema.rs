@@ -789,6 +789,72 @@ pub fn shared_type_names() -> Vec<&'static str> {
     SHARED_TYPES.iter().map(|(name, _)| *name).collect()
 }
 
+/// Native types that do what one shared type does, by the name each tool
+/// gives them, with that shared type. A document that uses one can move
+/// between configuration management targets by writing the shared type.
+/// Not every native type has one: `ansible.builtin.lineinfile` does not.
+const SHARED_EQUIVALENTS: &[(&str, &str)] = &[
+    // Ansible.
+    ("ansible.builtin.apt", "package"),
+    ("ansible.builtin.apt_repository", "packageRepository"),
+    ("ansible.builtin.command", "exec"),
+    ("ansible.builtin.copy", "file"),
+    ("ansible.builtin.cron", "cron"),
+    ("ansible.builtin.deb822_repository", "packageRepository"),
+    ("ansible.builtin.dnf", "package"),
+    ("ansible.builtin.file", "file"),
+    ("ansible.builtin.group", "group"),
+    ("ansible.builtin.package", "package"),
+    ("ansible.builtin.service", "service"),
+    ("ansible.builtin.shell", "exec"),
+    ("ansible.builtin.systemd", "service"),
+    ("ansible.builtin.systemd_service", "service"),
+    ("ansible.builtin.template", "file"),
+    ("ansible.builtin.user", "user"),
+    ("ansible.builtin.yum", "package"),
+    ("ansible.builtin.yum_repository", "packageRepository"),
+    ("ansible.posix.mount", "mount"),
+    // Chef.
+    ("apt_package", "package"),
+    ("apt_repository", "packageRepository"),
+    ("bash", "exec"),
+    ("cookbook_file", "file"),
+    ("dnf_package", "package"),
+    ("remote_file", "file"),
+    ("systemd_unit", "service"),
+    ("template", "file"),
+    ("yum_package", "package"),
+    ("yum_repository", "packageRepository"),
+    // Salt.
+    ("cmd.run", "exec"),
+    ("cron.present", "cron"),
+    ("file.managed", "file"),
+    ("group.present", "group"),
+    ("mount.mounted", "mount"),
+    ("pkg.installed", "package"),
+    ("pkgrepo.managed", "packageRepository"),
+    ("service.running", "service"),
+    ("user.present", "user"),
+    // Puppet and OpenVox.
+    ("yumrepo", "packageRepository"),
+];
+
+/// The shared type that does what the native type `name` does, when there is
+/// one: for `native/<name>` that is `<name>` itself, otherwise the entry for
+/// the tool's own name.
+pub fn shared_equivalent(name: &str) -> Option<&'static str> {
+    match TypeName::read(name) {
+        TypeName::Shared(_) => None,
+        TypeName::NativeNamedLikeShared(bare) => {
+            SHARED_TYPES.iter().map(|(t, _)| *t).find(|t| *t == bare)
+        }
+        TypeName::Native(native) => SHARED_EQUIVALENTS
+            .iter()
+            .find(|(n, _)| *n == native)
+            .map(|(_, shared)| *shared),
+    }
+}
+
 /// Whether `name` is one of the shared configuration management types.
 pub fn is_shared_type(name: &str) -> bool {
     SHARED_TYPES.iter().any(|(t, _)| *t == name)
@@ -1555,6 +1621,18 @@ pub fn shared(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_shared_equivalent_is_a_shared_type_of_a_native_name() {
+        for (native, shared) in SHARED_EQUIVALENTS {
+            assert!(is_shared_type(shared), "{native} -> {shared}");
+            assert!(!is_shared_type(native), "{native} is itself shared");
+        }
+        assert_eq!(shared_equivalent("native/file"), Some("file"));
+        assert_eq!(shared_equivalent("pkg.installed"), Some("package"));
+        assert_eq!(shared_equivalent("ansible.builtin.lineinfile"), None);
+        assert_eq!(shared_equivalent("package"), None);
+    }
 
     fn resource(r#type: &str, params: &[(&str, Value)]) -> Resource {
         Resource {

@@ -5,19 +5,29 @@
 | Area | Language |
 | Status | **proposed**: the behaviour was settled by the owner on issue 265 (2026-11-25); this is the first part of it, made during the work |
 | Made in | the pull request for issue 265, part 2 |
-| Where it shows | [Lint rules](../reference/lint.md#non-portable-runtime-condition), [the `validate` command](../reference/cli.md#validate), [Conditions](../reference/dsl/conditions.md#runtimewhen) |
+| Where it shows | [Lint rules](../reference/lint.md#non-portable-runtime-condition), [`native-type`](../reference/lint.md#native-type), [the `validate` command](../reference/cli.md#validate), [Conditions](../reference/dsl/conditions.md#runtimewhen) |
 
 ## The choice
 
 - **`meridian validate --portable`** refuses a document that would compile for
   some targets only. Without the flag `validate` behaves exactly as it did: a
   document carrying a `runtimeWhen` is valid, because four targets read one.
-- **The only check it makes today is `runtimeWhen`.** `runtimeWhen` is text in
+- **`runtimeWhen` is refused.** `runtimeWhen` is text in
   the tool's own language: `ansible`, `chef`, `dsc` and `salt` read it, each its
   own way, and every other target refuses the document
   (`unsupported-runtime-condition`). A document carrying one therefore cannot be
   retargeted, which is what the flag is for. The set grows only as a rule is
   agreed, so the flag is never a guess at what portability might mean.
+- **A native type is refused too** (owner, 2026-12-09). On a target that takes
+  the shared types (`ansible`, `chef`, `cloud-init`, `openvox`, `puppet`,
+  `salt`), a resource of the tool's own type (`ansible.builtin.lineinfile`,
+  `pkg.installed`, `native/file`) compiles for that target only. It is the
+  `native-type` lint rule, enforced as an error, at `spec.resources[N].type`.
+  The message names the shared type that does the same where there is one;
+  `meridian_sdk::schema::shared_equivalent` holds that table. A target that
+  takes none of the shared types (`dsc`, the infrastructure targets) is not
+  checked: every type there is the tool's own, and the document was never
+  portable across configuration management tools.
 - **The rule is a lint finding, not a refusal, and the name is stable.**
   `non-portable-runtime-condition` is reported by `meridian lint` as a warning
   and by the language server, and enforced as an error by `validate --portable`;

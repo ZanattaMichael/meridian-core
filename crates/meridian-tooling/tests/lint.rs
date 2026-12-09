@@ -368,6 +368,29 @@ fn non_portable_runtime_condition_names_every_target_that_reads_one() {
 }
 
 #[test]
+fn native_type_targets_are_the_ones_that_take_every_shared_type() {
+    let shared = meridian_sdk::schema::shared_type_names();
+    let mut taking: Vec<String> = meridian_all_targets::emitters()
+        .iter()
+        .filter(|e| {
+            let types = e.supported_resource_types();
+            shared.iter().all(|s| types.iter().any(|t| t == s))
+        })
+        .map(|e| e.name().to_owned())
+        .collect();
+    taking.sort();
+    assert_eq!(taking, meridian_tooling::lint::SHARED_TYPE_TARGETS);
+}
+
+#[test]
+fn native_type_suggests_the_shared_type_that_does_the_same() {
+    let message = meridian_tooling::lint::native_type_message("pkg.installed", "salt");
+    assert!(message.contains("the shared type \"package\""), "{message}");
+    let message = meridian_tooling::lint::native_type_message("file.replace", "salt");
+    assert!(!message.contains("shared type"), "{message}");
+}
+
+#[test]
 fn every_rule_is_documented_and_tested() {
     let reference = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/reference/lint.md"),
