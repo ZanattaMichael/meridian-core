@@ -45,12 +45,16 @@ disabled, in the reverse of the document's order. Commit it with the source. `pl
 nothing. `destroy` runs the stored document, so a hand-adjustment persists.
 
 An entry names what the tool matches what it made by — a `cron` by `name` and `user`, a
-`packageRepository` by `name` and `format` — and, beside that, every param the type refuses to
-compile without in any state: a `cron`'s `command`, a repository's `url`, and an apt repository's
-`distribution`. Those do not change what is found; they are what makes the stored document one
-its target accepts. A document whose every resource is left in place — only an `exec`, or only
-native types — stores no teardown at all, because an empty `resources:` list is not a document;
-`destroy` then runs the target's own inverse and names what it cannot remove.
+`packageRepository` by `name` and `format` — and carries, beside that, every param the stored
+document needs to compile and every param the tool builds its match from: a `cron`'s `command`, a
+repository's `url`, and an apt repository's `distribution` and `components`. The last two are part
+of the match, not only of the document: Salt names an apt repository by its source line
+(`deb <url> <distribution> <components>`), so an inverse that left a non-default `components` out
+would name a line the node does not have and remove nothing. A value built from `${...}` is not
+carried, because the reference is out of scope in the stored document: the resource is left in
+place and named. A document whose every resource is left in place — only an `exec`, or only native
+types — stores no teardown at all, because an empty `resources:` list is not a document; `destroy`
+then runs the target's own inverse and names what it cannot remove.
 
 The file's first line records two hashes: the source file it was computed from (`source=`) and
 what Meridian wrote below the line (`body=`). Line endings are ignored, so a CRLF checkout matches.

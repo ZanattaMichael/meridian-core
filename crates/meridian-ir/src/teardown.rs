@@ -136,10 +136,17 @@ fn inverse(resource: &Resource) -> Result<Yaml, String> {
             ),
             "packageRepository" => {
                 // `url` is required in every state; an apt repository is also
-                // removed by a source line built from `distribution`.
+                // removed by a source line built from `distribution` and
+                // `components`. The line is compared whole, and `components`
+                // has a default (`main`), so a teardown that left a non-default
+                // list out would name a line the node does not have: the tool
+                // reports success and the repository stays.
                 let mut names = vec!["url"];
                 if repository_format(resource) == Some("apt") {
                     names.push("distribution");
+                    if resource.params.contains_key("components") {
+                        names.push("components");
+                    }
                 }
                 (
                     "absent",
@@ -244,15 +251,25 @@ fn repository_format(resource: &Resource) -> Option<&str> {
 
 /// A param value as YAML, refused when it is not a literal.
 fn literal(name: &str, value: &Value) -> Result<Yaml, String> {
-    if let Value::String(text) = value {
-        if text.contains("${") {
-            return Err(format!(
-                "the {name} is not a literal, so Meridian will not guess it into the teardown \
-                 document"
-            ));
-        }
+    if !is_literal(value) {
+        return Err(format!(
+            "the {name} is not a literal, so Meridian will not guess it into the teardown \
+             document"
+        ));
     }
     Ok(value_node(value))
+}
+
+/// Whether a value, or anything inside a list or a map, is a literal: a
+/// `${...}` reference is not, because the value it read may no longer be in
+/// scope in the teardown document.
+fn is_literal(value: &Value) -> bool {
+    match value {
+        Value::String(text) => !text.contains("${"),
+        Value::List(items) => items.iter().all(is_literal),
+        Value::Map(map) => map.values().all(is_literal),
+        _ => true,
+    }
 }
 
 /// A host the document is applied to, carried into the teardown document
@@ -460,6 +477,66 @@ mod tests {
         let (text, kept) = document(&doc).unwrap();
         assert!(kept.is_empty(), "{kept:?}");
         assert!(text.contains("distribution: bookworm"), "{text}");
+    }
+
+    #[test]
+    fn an_apt_repository_carries_a_non_default_components_list() {
+        // Salt names an apt repository by its whole source line, and
+        // `components` defaults to `main`: a teardown that left a non-default
+        // list out would name `deb <url> <distribution> main`, a line the node
+        // does not have, so `pkgrepo.absent` would report success and remove
+        // nothing.
+        let mut repo = resource(
+            "repo",
+            "packageRepository",
+            &[
+                ("name", "nginx"),
+                ("format", "apt"),
+                ("url", "https://packages.example.com/debian"),
+                ("distribution", "bookworm"),
+            ],
+        );
+        repo.params.insert(
+            "components".to_owned(),
+            Value::List(vec![
+                Value::String("main".to_owned()),
+                Value::String("contrib".to_owned()),
+            ]),
+        );
+        let (text, kept) = document(&set("salt", vec![repo])).unwrap();
+        assert!(kept.is_empty(), "{kept:?}");
+        assert!(text.contains("components:"), "{text}");
+        assert!(text.contains("- main"), "{text}");
+        assert!(text.contains("- contrib"), "{text}");
+    }
+
+    #[test]
+    fn a_non_literal_components_list_is_kept() {
+        // The teardown document is compiled on its own, where a `${...}` the
+        // source read is no longer in scope.
+        let mut repo = resource(
+            "repo",
+            "packageRepository",
+            &[
+                ("name", "nginx"),
+                ("format", "apt"),
+                ("url", "https://packages.example.com/debian"),
+                ("distribution", "bookworm"),
+            ],
+        );
+        repo.params.insert(
+            "components".to_owned(),
+            Value::List(vec![Value::String("${var.component}".to_owned())]),
+        );
+        let doc = set(
+            "salt",
+            vec![repo, resource("pkg", "package", &[("name", "nginx")])],
+        );
+        let (text, kept) = document(&doc).unwrap();
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert!(kept[0].reason.contains("components"), "{kept:?}");
+        assert!(kept[0].reason.contains("not a literal"), "{kept:?}");
+        assert!(!text.contains("var.component"), "{text}");
     }
 
     #[test]

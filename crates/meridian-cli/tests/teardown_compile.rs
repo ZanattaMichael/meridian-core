@@ -29,6 +29,13 @@ const APT: &str = "        format: apt
         url: https://packages.example.com/debian
         distribution: bookworm";
 
+/// An apt repository with a non-default component list. Salt names the
+/// repository by its whole source line, so the list is part of the identity.
+const APT_COMPONENTS: &str = "        format: apt
+        url: https://packages.example.com/debian
+        distribution: bookworm
+        components: [main, contrib]";
+
 /// A document in the shared dialect: a `cron` and a `packageRepository` beside
 /// a package, a file and a service. `{repository}` is the repository's params,
 /// four spaces deeper than `params:`.
@@ -111,7 +118,63 @@ fn the_stored_teardown_compiles_on_every_target_that_takes_the_shared_types() {
 fn the_stored_apt_repository_teardown_compiles_where_apt_is_taken() {
     for target in ["ansible", "chef", "salt"] {
         compiles(&source(APT), target);
+        // The components list is carried too, so each target must accept it
+        // in the absent state.
+        compiles(&source(APT_COMPONENTS), target);
     }
+}
+
+/// The `name` a Salt `pkgrepo` state carries: the source line the repository
+/// is known by, forward and absent alike.
+fn pkgrepo_name(artifact: &meridian_sdk::Artifact, function: &str) -> String {
+    let state = format!("pkgrepo.{function}:");
+    for content in artifact.files.values() {
+        let mut lines = content.lines();
+        while let Some(line) = lines.next() {
+            if !line.trim_start().starts_with(&state) {
+                continue;
+            }
+            for arg in lines.by_ref() {
+                let trimmed = arg.trim_start();
+                if let Some(name) = trimmed.strip_prefix("- name:") {
+                    return name.trim().to_owned();
+                }
+                // Past the state's own arguments.
+                if !trimmed.is_empty() && !trimmed.starts_with('-') {
+                    break;
+                }
+            }
+        }
+    }
+    panic!("no `{state}` state in the artifact: {artifact:?}");
+}
+
+/// The artifact `text` compiles to on `target`.
+fn artifact_of(text: &str, target: &str) -> meridian_sdk::Artifact {
+    let graph = graph_from_text("site.yaml", text, target);
+    support::emitter(target)
+        .emit(&graph, &support::no_data())
+        .unwrap_or_else(|refusal| panic!("`{target}` refuses the source: {refusal:?}\n{text}"))
+        .artifact
+}
+
+/// Salt names an apt repository by its whole source line, components
+/// included, so the absent state must name the line the forward state wrote:
+/// a teardown that named a different line would remove nothing and report
+/// success.
+#[test]
+fn the_stored_apt_teardown_names_the_line_the_forward_state_wrote() {
+    let text = source(APT_COMPONENTS);
+    let forward = artifact_of(&text, "salt");
+    let inverse = stored_for(&text, "salt");
+    let teardown = artifact_of(&inverse, "salt");
+    let wrote = pkgrepo_name(&forward, "managed");
+    assert_eq!(
+        pkgrepo_name(&teardown, "absent"),
+        wrote,
+        "the teardown names another line than the forward state wrote"
+    );
+    assert!(wrote.ends_with(" main contrib"), "{wrote}");
 }
 
 #[test]
