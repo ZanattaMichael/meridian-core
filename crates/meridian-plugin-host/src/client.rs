@@ -261,6 +261,7 @@ impl Client {
             inspects: reply.inspects,
             checks: reply.checks,
             gathers_facts: reply.gathers_facts,
+            probes: wire::probes_from_wire(reply.probes),
             acts: wire::acts_from_wire(reply.acts),
             import_formats: wire::import_formats_from_wire(reply.import_formats),
             exports_schemas: reply.exports_schemas,
@@ -918,6 +919,75 @@ impl Client {
         Ok(checked)
     }
 
+    /// Runs the named read-only probes the plugin offers, changing nothing:
+    /// no apply, no write to the tool's state. `names` empty runs the
+    /// plugin's default set. It is `Check`'s call in every other respect —
+    /// the same deadline, the same masker, the same evidence cap — so what a
+    /// probe found is read by the code that reads a check. Asked only of a
+    /// plugin that declared probes.
+    pub fn probe(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        endpoint: &str,
+        names: &[String],
+        collect: bool,
+    ) -> Result<meridian_sdk::Checked, RunFailure> {
+        self.probe_with_timeout(context, artifact, endpoint, names, collect, CHECK_TIMEOUT)
+    }
+
+    /// [`Client::probe`], with how long the whole call is given. A plugin that
+    /// hangs must not hang `meridian`, and the probes it had already answered
+    /// are not kept: the answer is one failed probe naming what was asked for,
+    /// because which of them stopped answering is the plugin's to say.
+    pub fn probe_with_timeout(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        endpoint: &str,
+        names: &[String],
+        collect: bool,
+        timeout: Duration,
+    ) -> Result<meridian_sdk::Checked, RunFailure> {
+        let mut runner = self.runner("probe", !self.info.probes.is_empty())?;
+        // As a check: the credential is what a probe may read with, and the
+        // document's secrets are none of its business.
+        let request = pb::ProbeRequest {
+            context: Some(wire::context_to_wire_with_credential(context)),
+            artifact: Some(wire::artifact_to_wire(artifact)),
+            endpoint: endpoint.to_owned(),
+            names: names.to_vec(),
+            collect,
+        };
+        let mut request = tonic::Request::new(request);
+        request.set_timeout(timeout);
+        let started = Instant::now();
+        let end = self
+            .runtime
+            .block_on(async { tokio::time::timeout(timeout, runner.probe(request)).await });
+        let end = match end {
+            Ok(Ok(response)) => Ok(Some(response.into_inner())),
+            Ok(Err(status)) => {
+                // As for `Check`: the deadline reaches the plugin too, so it
+                // can end on its side a moment either way.
+                let out_of_time = status.code() == tonic::Code::DeadlineExceeded
+                    || (status.code() == tonic::Code::Cancelled
+                        && started.elapsed() + Duration::from_millis(100) >= timeout);
+                if out_of_time {
+                    return Ok(probe_timed_out(names, timeout));
+                }
+                Err(status)
+            }
+            Err(_) => return Ok(probe_timed_out(names, timeout)),
+        };
+        let result = self.finished("probing", end)?;
+        let mut checked = wire::probe_response_from_wire(result)
+            .map_err(|e| self.unreadable("probing", e))?
+            .map_err(RunFailure::Tool)?;
+        self.mask_check(context, &mut checked);
+        Ok(checked)
+    }
+
     /// Masks a check's words and evidence with every secret the run holds,
     /// then caps the evidence. A plugin is not trusted to have left a secret
     /// out: one that echoes the tool's own state can carry a value into a
@@ -1223,6 +1293,30 @@ fn timed_out(endpoint: &str, timeout: Duration) -> meridian_sdk::Checked {
             "endpoint",
             format!("timed out after {}", how_long(timeout)),
             format!("check that {endpoint} is reachable and answers"),
+        )],
+        evidence: Vec::new(),
+    }
+}
+
+/// The answer to a probe that ran out of time: one probe that failed, naming
+/// what was asked for. A host cannot tell which of several probes stopped
+/// answering, so it does not invent one: the name it reports is the single
+/// probe that was asked for, or `probe` for a set.
+fn probe_timed_out(names: &[String], timeout: Duration) -> meridian_sdk::Checked {
+    let asked = if names.is_empty() {
+        "the default set".to_owned()
+    } else {
+        names.join(", ")
+    };
+    let name = match names {
+        [only] => only.clone(),
+        _ => "probe".to_owned(),
+    };
+    meridian_sdk::Checked {
+        checks: vec![meridian_sdk::Check::fail(
+            name,
+            format!("{asked} did not answer within {}", how_long(timeout)),
+            "run one probe at a time with `meridian probe <step> <name>`, and read the plugin's own log",
         )],
         evidence: Vec::new(),
     }

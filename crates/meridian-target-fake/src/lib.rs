@@ -1103,6 +1103,138 @@ impl Runner for FakeRunner {
         Ok(meridian_sdk::Checked { checks, evidence })
     }
 
+    /// The probes the fake offers, so a host's probe path can be tested end to
+    /// end. `FAKE_PROBE=off` stands it in for a plugin that offers none.
+    fn probes(&self) -> Vec<meridian_sdk::ProbeDecl> {
+        if std::env::var("FAKE_PROBE").as_deref() == Ok("off") {
+            return Vec::new();
+        }
+        vec![
+            meridian_sdk::ProbeDecl::new("status", "whether fake-tool is present and answers"),
+            meridian_sdk::ProbeDecl::on_request("evidence", "fake-tool's own status, collected"),
+        ]
+    }
+
+    /// Runs the probes named, or the default set when none is named, changing
+    /// nothing. A document whose applied content holds `UNREACHABLE` fails the
+    /// `status` probe. `collect` gathers the engine's own evidence.
+    ///
+    /// `FAKE_PROBE` also selects what a host that does not trust its plugin is
+    /// tested against: `hang` stops until a deadline passes, `report-secrets`
+    /// says what it was handed, `leak` echoes [`CHECK_LEAK`] in every field,
+    /// `flood` returns more evidence than a host keeps, and `unstated` sends a
+    /// status it never gave.
+    fn probe(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        endpoint: &str,
+        names: &[String],
+        collect: bool,
+    ) -> Result<meridian_sdk::Checked, RunError> {
+        match std::env::var("FAKE_PROBE").as_deref() {
+            Ok("hang") => {
+                for _ in 0..30 {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+            }
+            Ok("report-secrets") => {
+                let names = context.secrets.names();
+                let detail = if names.is_empty() {
+                    "none".to_owned()
+                } else {
+                    names.join(", ")
+                };
+                let credential = match &context.credential {
+                    None => "none".to_owned(),
+                    Some(held) => {
+                        let mut fields: Vec<&str> =
+                            held.secrets().map(|(field, _)| field).collect();
+                        fields.sort_unstable();
+                        if fields.is_empty() {
+                            held.name().to_owned()
+                        } else {
+                            format!("{} {}", held.name(), fields.join(", "))
+                        }
+                    }
+                };
+                return Ok(meridian_sdk::Checked {
+                    checks: vec![
+                        meridian_sdk::Check::ok("secrets", detail),
+                        meridian_sdk::Check::ok("credential", credential),
+                    ],
+                    evidence: Vec::new(),
+                });
+            }
+            Ok("leak") => {
+                return Ok(meridian_sdk::Checked {
+                    checks: vec![
+                        meridian_sdk::Check::ok("status", format!("fake-tool read {CHECK_LEAK}")),
+                        meridian_sdk::Check::warn(
+                            "evidence",
+                            format!("{CHECK_LEAK} was refused"),
+                            format!("rotate {CHECK_LEAK}"),
+                        ),
+                    ],
+                    evidence: format!("last_run_report.yaml: password={CHECK_LEAK}\n").into_bytes(),
+                });
+            }
+            Ok("flood") => {
+                return Ok(meridian_sdk::Checked {
+                    checks: vec![meridian_sdk::Check::ok("status", "fake-tool is present")],
+                    evidence: vec![b'x'; 2 << 20],
+                });
+            }
+            Ok("unstated") => {
+                return Ok(meridian_sdk::Checked {
+                    checks: vec![meridian_sdk::Check {
+                        name: "status".to_owned(),
+                        status: meridian_sdk::CheckStatus::Unspecified,
+                        detail: String::new(),
+                        fix: String::new(),
+                    }],
+                    evidence: Vec::new(),
+                });
+            }
+            _ => {}
+        }
+        // No name is the default set, not every probe: a probe marked
+        // `on_request` runs only when it is asked for.
+        let wanted = |probe: &str, in_default_set: bool| {
+            if names.is_empty() {
+                in_default_set
+            } else {
+                names.iter().any(|n| n == probe)
+            }
+        };
+        let mut checks = Vec::new();
+        if wanted("status", true) {
+            checks.push(
+                if artifact.files.values().any(|c| c.contains("UNREACHABLE")) {
+                    meridian_sdk::Check::fail(
+                        "status",
+                        format!("{endpoint} did not answer"),
+                        "check the host and the connection",
+                    )
+                } else {
+                    meridian_sdk::Check::ok("status", "fake-tool is present")
+                },
+            );
+        }
+        if wanted("evidence", false) {
+            checks.push(meridian_sdk::Check::ok(
+                "evidence",
+                format!("fake-tool status read on {endpoint}"),
+            ));
+        }
+        let evidence = if collect {
+            format!("fake-tool status on {endpoint}\n").into_bytes()
+        } else {
+            Vec::new()
+        };
+        Ok(meridian_sdk::Checked { checks, evidence })
+    }
+
     /// `FAKE_ACTS=off` stands it in for a plugin that acts on nothing.
     fn acts(&self) -> Vec<meridian_sdk::ActSchema> {
         if std::env::var("FAKE_ACTS").as_deref() == Ok("off") {

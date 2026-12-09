@@ -424,6 +424,40 @@ pub struct Checked {
     pub evidence: Vec<u8>,
 }
 
+/// One named read-only probe a plugin offers: the check someone who knows the
+/// engine would make by hand, such as "is the Puppet agent lock held".
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProbeDecl {
+    /// The word a caller names it by, such as `agent-lock` or `rollout`.
+    pub name: String,
+    /// One line saying what the probe answers, for the listing.
+    pub purpose: String,
+    /// True when the probe runs for a caller that names none.
+    pub default_set: bool,
+}
+
+impl ProbeDecl {
+    /// A probe that runs in the default set, which is what a caller that names
+    /// no probe runs.
+    pub fn new(name: impl Into<String>, purpose: impl Into<String>) -> Self {
+        ProbeDecl {
+            name: name.into(),
+            purpose: purpose.into(),
+            default_set: true,
+        }
+    }
+
+    /// A probe that runs only when it is named: one that is expensive, or that
+    /// only makes sense for a particular kind of failure.
+    pub fn on_request(name: impl Into<String>, purpose: impl Into<String>) -> Self {
+        ProbeDecl {
+            name: name.into(),
+            purpose: purpose.into(),
+            default_set: false,
+        }
+    }
+}
+
 /// What [`Runner::act`] did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Acted {
@@ -760,6 +794,29 @@ pub trait Runner: Send + Sync {
     fn facts(&self, context: &RunContext, endpoint: &str) -> Result<Facts, RunError> {
         let _ = (context, endpoint);
         Err(RunError::new("this plugin does not gather facts"))
+    }
+
+    /// The named read-only probes this runner offers, as `Describe` lists them.
+    /// The list is the capability: a plugin that declares none is never asked
+    /// for one. The default is none.
+    fn probes(&self) -> Vec<ProbeDecl> {
+        Vec::new()
+    }
+
+    /// Runs the probes `names` asks for, or the default set when it is empty,
+    /// and returns what each found. `collect` additionally gathers the
+    /// engine's own evidence from the endpoint. It must change nothing: no
+    /// apply, no write to the tool's state.
+    fn probe(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        endpoint: &str,
+        names: &[String],
+        collect: bool,
+    ) -> Result<Checked, RunError> {
+        let _ = (context, artifact, endpoint, names, collect);
+        Err(RunError::new("this plugin does not probe"))
     }
 }
 

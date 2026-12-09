@@ -323,6 +323,7 @@ secret.
 | `plan_destroy`, `destroy` | optional, with `destroys() -> true`: preview, then remove, everything the tool made for the artifact, as the tool's own destroy does, for [`meridian destroy`](../operations/destroying.md). A failed `destroy` puts what it removed in `RunError::changes`. Say false when the tool keeps no record of what it made |
 | `inspect` | optional, with `inspects() -> true`: read one resource of the artifact as it is now on the endpoint, for [`meridian inspect`](../reference/cli.md#inspect). Return `Inspection { found, actual, in_desired_state, command }`: `actual` keyed by the document's param names where you can map them, `in_desired_state` only when the tool says, `command` as a person would type it, without secrets. Read only: no apply, no write to the tool's state. A type the tool cannot read alone is a `RunError` naming the rule `unsupported-inspect` |
 | `check` | optional, with `checks() -> true`: report read-only checks about a step's tool, endpoint and credential, each `{ name, status, detail, fix }` with a status of `ok`, `warn`, `fail` or `skipped`, and the engine's own evidence when `collect` was asked, for `meridian doctor` (issue 218). Read only: no apply, no write to the tool's state. The call is handed the step's credential and none of the document's secrets, has a 30 s deadline, and what it returns is masked and capped by the host. A plugin that cannot check says so, and its checks are reported `skipped`. See [decision 0064](../decisions/0064-a-step-is-checked-through-an-optional-plugin-call.md) |
+| `probe` | optional, with `probes()` returning `ProbeDecl { name, purpose, default_set }`: the named read-only checks someone who knows the engine makes by hand, such as an agent lock or a rollout status, for `meridian probe` (issue 223). `probe()` is handed the names asked for, or an empty list for your default set, and returns the same `Checked` a `check` returns. Read only: no apply, no write to the tool's state; the step's credential is handed to it and none of the document's secrets. The whole call has `Check`'s 30 s deadline, so a probe that can take longer ends itself. See [Declaring probes](#declaring-probes) and [decision 0071](../decisions/0071-a-probe-is-its-own-call-and-shares-checks-result.md) |
 | `act` | optional, with `acts()` listing `ActSchema { type, actions }` (a type may be a glob with `*`): perform one notify action on one resource after the stage applied, for a notify the tool cannot express natively or synthetically ([Meridian-run notifies](../concepts/dependencies.md#meridian-run-notifies)). Return `Acted { command }`. The host takes a covered notify out of the tree before `emit`, so the emitter never sees it; list only what the emitter cannot compile |
 | `facts` | optional, with `gathers_facts() -> true`: read a fixed set of facts about one endpoint over the endpoint's own connection, changing nothing, so Meridian can evaluate `when` over `facts.*` per endpoint ([conditions](../reference/dsl/conditions.md)). Return `Facts::new(values)` keyed by the language's fixed names (`facts.os.family`, `facts.os.name`, `facts.os.version`, `facts.os.arch`, `facts.kernel`, `facts.hostname`, `facts.fqdn`, `facts.memory.totalMb`, `facts.cpu.count`, `facts.network.addresses`, `facts.packages`, `facts.services`, `facts.files`). Use the tool's own gatherer where it has one (Ansible `setup`, `facter`/`ohai`, Salt grains, CIM on Windows) and map the names. Read only: no apply, no write to the tool's state. The host keeps only the names listed here and drops any other key, so a plugin cannot shadow `vars.*` or `secret.*`. A gather is handed the endpoint's credential, so it can connect, and none of the document's secrets |
 
@@ -452,6 +453,67 @@ for step in steps {
 ```
 
 Never ignore a cancel error and continue.
+
+### Declaring probes
+
+A probe is a read-only check that only someone who knows the engine would think
+of: whether the Puppet agent lock is held, whether a pod is in
+`CrashLoopBackOff`, whether a DSC node is waiting for a reboot. `Check` covers
+what every target can answer; a probe is yours.
+
+```rust
+fn probes(&self) -> Vec<ProbeDecl> {
+    vec![
+        // In the default set: `meridian probe web` runs it.
+        ProbeDecl::new("agent-lock", "whether the agent lock is held"),
+        // Only when named: `meridian probe web catalog`.
+        ProbeDecl::on_request("catalog", "whether the server compiles a catalog"),
+    ]
+}
+
+fn probe(
+    &self,
+    context: &RunContext,
+    artifact: &Artifact,
+    endpoint: &str,
+    names: &[String],
+    collect: bool,
+) -> Result<Checked, RunError> {
+    let default_set = names.is_empty();
+    let wanted = |name: &str, in_default: bool| {
+        if default_set { in_default } else { names.iter().any(|n| n == name) }
+    };
+    let mut checks = Vec::new();
+    if wanted("agent-lock", true) {
+        checks.push(if lock_held() {
+            Check::fail("agent-lock", "held since 10:02", "wait, or run puppet with --no-lock")
+        } else {
+            Check::ok("agent-lock", "not held")
+        });
+    }
+    // An evidence probe is where `collect` earns its name: it is what a bug
+    // report carries, and the host masks and caps it for you.
+    let evidence = if collect { last_report_bytes() } else { Vec::new() };
+    Ok(Checked { checks, evidence })
+}
+```
+
+The rules are `Check`'s, because a probe is one:
+
+- **The declaration is the capability.** `Describe` carries `probes()`, and a
+  plugin that declares none is never asked; there is no separate flag that
+  could disagree with the list.
+- **Read only.** No apply, no write to the tool's state, no run record. The
+  step's credential reaches the call — a probe may need to authenticate to
+  read — and none of the document's secrets.
+- **One deadline for the whole call**, `CHECK_TIMEOUT` (30 s). If a probe can
+  take longer, bound it inside your runner rather than letting the host end the
+  call: a host that times out cannot say which of several probes stopped
+  answering, so it reports one failed `probe` naming what was asked for.
+- **Write no secret.** The host masks `name`, `detail`, `fix` and the evidence
+  with the run's secrets and cuts the evidence at 1 MiB, but a value you never
+  emit cannot leak.
+- **A status you do not give is a warning, not a pass**, as for a check.
 
 ### Secrets
 
