@@ -7,6 +7,12 @@
 | Made in | issue 236, `meridian lab` (parts 1 and 2) |
 | Where it shows | [Running a lab of environments](../operations/lab.md), [`meridian lab`](../reference/cli.md#lab), [Machine-readable output](../reference/cli-json.md#lab-run-lab-list-lab-sweep) |
 
+## Context
+
+One lifecycle case proves one environment. Issue 236 asks for many at once — the same
+cases over a matrix of axis values, in parallel, with an expiry so an abandoned lab can
+be swept — without a second kind of test document.
+
 ## The choice
 
 - **Environments are Test files' lifecycle cases.** A `Lab` document adds only the matrix,

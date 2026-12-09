@@ -7,7 +7,15 @@
 | Made in | the pull request for issue 271, part 1 (cloud-init) |
 | Where it shows | [cloud-init: Secrets](../targets/cloud-init.md#secrets), [A secret in a document](../reference/dsl/secrets.md#handing-a-secret-to-a-tool), [capability matrix](../reference/capability-matrix.md) |
 
-## The decision
+## Context
+
+cloud-init compiles user-data, which anything that can reach an instance's metadata
+service can read, so a secret cannot go into it; and a machine that does not exist yet
+has nowhere else to read one from. Issue 271 asks for the one channel that works:
+deliver the value over the ssh connection that already waits for the boot, and make the
+user-data wait for it.
+
+## The choice
 
 - `cloud-init` declares `secrets: true`. It takes a secret the only way a
   machine that does not exist yet can: Meridian writes it to the host after the
@@ -53,7 +61,7 @@
   whether the document states one or not (`0600` when it does not), because the
   issue asks for a root-only file.
 
-## What was not decided here
+### What was not decided here
 
 - **DSC**, the other target with no secret channel: decided separately, as part
   2 of issue 271. The owner's direction is PowerShell SecretManagement as the
@@ -61,3 +69,9 @@
 - Whether the 300 s the compiled user-data waits becomes a plugin setting. It is
   a constant in the user-data, and Meridian's own wait for the boot allows a
   minute more before it fails the stage as timed out.
+
+## Alternatives
+
+- **Compile the value into user-data**, as cloud-init would a plain file. Rejected: any
+  process that reaches the instance metadata service can read user-data, and a
+  root-only file has no other source before the first boot.

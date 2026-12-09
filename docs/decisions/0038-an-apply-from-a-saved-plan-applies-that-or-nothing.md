@@ -59,6 +59,12 @@ did not exist yet, is applied unchecked, with a warning: refusing it would
 make a saved plan useless for exactly the two-stage workflows Meridian is
 for, and the file and the report both say which stages were not checked.
 
+### Settled by the owner
+
+The owner agreed on 2026-11-18 that a plan with a `deferred` stage is applied with a
+warning rather than refused, and that the file carries each data file's hash to name
+it as the cause, never to refuse on it.
+
 ## Alternatives
 
 - **Handing the tool its saved plan and skipping Meridian's own
@@ -75,10 +81,3 @@ for, and the file and the report both say which stages were not checked.
   file's meaning.
 - **Positional `meridian apply plan.mplan`.** Rejected: a file after
   `apply` is a document, and an option says what the file is.
-
-## Status
-
-Proposed. The owner agreed on 2026-11-18 that a plan with a `deferred`
-stage is applied with a warning rather than refused, and that the file
-carries each data file's hash to name it as the cause, never to refuse on
-it.

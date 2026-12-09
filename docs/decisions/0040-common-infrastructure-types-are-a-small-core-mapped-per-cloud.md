@@ -19,9 +19,9 @@ once as a middle layer and translated into each target's native resource
 
 ## The choice
 
-**Five types, and no more for now:** `network`, `subnet`, `firewall`,
-`address`, `vm`. Each has a one-to-one resource on every cloud mapped. Disks,
-object stores and DNS records come next; load balancers, databases and managed
+**Eight types, and no more for now:** `address`, `disk`, `dnsRecord`,
+`firewall`, `network`, `objectStore`, `subnet`, `vm`. Each has a one-to-one
+resource on every cloud mapped. Load balancers, databases and managed
 Kubernetes wait until these have shown what works.
 
 **The vocabulary lives in the SDK**, beside the six configuration management
@@ -73,6 +73,14 @@ the providers, which in Terraform's JSON syntax must list every attribute;
 the separate rule, route and association resources avoid that and are the
 providers' current advice.
 
+### Not yet decided
+
+- Which targets come next: CloudFormation, ARM and Pulumi need mappings of
+  their own.
+- Whether GCP is mapped on Terraform, and with which sizes.
+- Whether a plan should also print the size and image chosen as a note, beyond
+  the compiled file.
+
 ## Alternatives
 
 **A larger vocabulary from the start** (load balancers, databases, Kubernetes
@@ -90,11 +98,3 @@ the promise of the same outputs everywhere would rest on each plugin.
 **Silently rounding a size, or picking an image by name only.** A machine
 smaller than asked, or an AMI from an account that is not the publisher's, is
 exactly the silent loss the language refuses elsewhere.
-
-## Not yet decided
-
-- Which targets come next: CloudFormation, ARM and Pulumi need mappings of
-  their own.
-- Whether GCP is mapped on Terraform, and with which sizes.
-- Whether a plan should also print the size and image chosen as a note, beyond
-  the compiled file.

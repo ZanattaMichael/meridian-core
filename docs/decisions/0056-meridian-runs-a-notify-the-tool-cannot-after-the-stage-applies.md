@@ -7,6 +7,13 @@
 | Made in | the pull requests for issue 261: part 1 (core), part 2 (Azure actions), part 3 (AWS actions) |
 | Where it shows | [Dependencies and notifications](../concepts/dependencies.md#meridian-run-notifies), [`--output json`](../reference/cli-json.md), [Writing a plugin](../contributing/writing-a-plugin.md), [the capability matrix](../reference/capability-matrix.md) |
 
+## Context
+
+A notify asks a tool to restart, reload or redeploy something when a resource changes.
+Some targets cannot: the tool has no such call, or the resource is reached by an API
+rather than by the tool's own apply. Issue 261 asks Meridian to run that notify itself,
+after the stage applies.
+
 ## The choice
 
 - **An optional `Runner.Act` call** (protocol 2, streamed and cancellable as `Apply`),
@@ -38,7 +45,7 @@
 - **Credentials**: the action runs with the stage's context, so with the credential from
   its provider (decision 0047). Nothing new is stored.
 
-## Azure (part 2)
+### Azure (part 2)
 
 | Target | Action | Types |
 |---|---|---|
@@ -51,7 +58,7 @@
 - Pulumi on azure-native waits for #272: its credential reaches Pulumi's environment, and
   `az` would need a login, which Meridian does not do.
 
-## AWS (part 3)
+### AWS (part 3)
 
 | Target | Action | Types |
 |---|---|---|
@@ -63,8 +70,17 @@
 - `aws` runs with the same credential as the deployment. A Lambda that raises fails the
   action.
 
-## The fake target
+### The fake target
 
 `touch` on a `file` is Meridian-run; acting appends to `acts.log`; `NOACT` in the applied
 file fails it; `FAKE_ACTS=off` turns it off. `FAKE_CHANGES=ids` traces its changes to
 resource ids, which a notify needs.
+
+## Alternatives
+
+- **Run the action as soon as the change is seen.** Rejected: the tool applies a stage
+  as one unit, so the changes it made are known only when the apply returns. There is
+  no immediate mode, and a notify is not run for an `adopt` or a `delete`.
+- **Let the tool report the failure of an action.** Rejected: the tool never runs it,
+  so a failed action fails the stage with its own reason and the later actions still
+  run.

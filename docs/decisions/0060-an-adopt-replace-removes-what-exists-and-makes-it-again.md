@@ -35,26 +35,15 @@ pretend it manages one the tool then leaves alone.
   containers `<project>-<id>-1`, so a service with no `container_name` would be
   taken over by a guess at a name. A service carrying `adopt: replace` whose
   `container_name` is missing, empty or not a string is refused (`invalid-adopt`)
-  — an empty one would match the empty string — as is one whose name a Compose
-  project already owns.
+  — an empty one would match the empty string. A name a Compose project already
+  owns is not refused: that project's own file decides the container, so it is
+  left alone and the service is reported in sync.
 - **A separate value from `converge`.** `converge` accepts an identifier and
   changes nothing, because the tool makes the thing what the document says
   anyway. `replace` destroys and recreates, which is a stronger promise a user
   must ask for with the word `replace`.
 
-## Alternatives
-
-- Reuse `converge`. Rejected: a converging target accepts an identifier and
-  warns that it changes nothing; Docker cannot accept an existing container at
-  all, so a plain `adopt` must be refused, and accepting it would claim a
-  management Compose does not honour (the one rule in CONTRIBUTING).
-- Reuse `import`. Rejected: neither Docker nor Podman can import a container by
-  an identifier.
-- Write a Compose label and let `up` recreate. Rejected: `up` recreates only
-  when the configuration hash changes, so an unchanged file would leave the
-  existing container alone and silently adopt nothing.
-
-## The confirmation
+### The confirmation
 
 The owner settled (2026-11-25) that an apply which takes over by replacing must
 confirm first, as `destroy` does. It is a run-level feature, so it is the same
@@ -72,3 +61,15 @@ asks. The preview and the apply are separate runs and the state lock is released
 between them, so a container created in that window was not seen by the preview
 and is removed without being asked about. It is in this first part, so the
 Podman, CloudFormation and Helm parts of issue 269 reuse it.
+
+## Alternatives
+
+- Reuse `converge`. Rejected: a converging target accepts an identifier and
+  warns that it changes nothing; Docker cannot accept an existing container at
+  all, so a plain `adopt` must be refused, and accepting it would claim a
+  management Compose does not honour (the one rule in CONTRIBUTING).
+- Reuse `import`. Rejected: neither Docker nor Podman can import a container by
+  an identifier.
+- Write a Compose label and let `up` recreate. Rejected: `up` recreates only
+  when the configuration hash changes, so an unchanged file would leave the
+  existing container alone and silently adopt nothing.

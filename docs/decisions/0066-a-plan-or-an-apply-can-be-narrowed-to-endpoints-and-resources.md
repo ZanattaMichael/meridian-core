@@ -7,6 +7,13 @@
 | Made in | the pull request for issue 216, part 1 (the contract: capability, protocol, CLI, the fake target); the per-tool mappings come in part 2 |
 | Where it shows | [the `meridian` command](../reference/cli.md), [Troubleshooting a failed run](../operations/troubleshooting.md), [the refusal rules](../reference/refusal-rules.md), [Writing a plugin](../contributing/writing-a-plugin.md) |
 
+## Context
+
+A large run is often repeated for one host or one resource, usually because one machine
+failed. Repeating the whole stage applies everything and changes things nobody asked
+about. Issue 216 asks to narrow a plan or an apply to the endpoints and resources
+named, and to refuse a name the run does not have.
+
 ## The choice
 
 - **A run may be narrowed to the endpoints and the resources it names.**
@@ -72,7 +79,3 @@
 - **Accept a narrowed apply of a saved plan.** Rejected: a saved plan was taken
   for the whole step, and a narrowed apply of it would carry out less than was
   reviewed. `--endpoint` and `--resource` conflict with `apply --plan`.
-
-## Status
-
-Proposed.

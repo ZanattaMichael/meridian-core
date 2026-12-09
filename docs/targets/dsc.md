@@ -293,6 +293,13 @@ removal runs only where the resource was applied, not on a branch the condition 
 compiled artifact is unchanged: the inverse replaces the node file of the project only when a
 destroy runs.
 
+`apply` also stores the inverse beside the source as a teardown document — `site.yaml` gets
+`site.teardown.yaml`, in Meridian's own DSL — and `destroy` compiles that file instead of
+deriving the inverse again, so a hand adjustment persists. A changed source rewrites an unedited
+teardown; an edited one is never overwritten, and `destroy` refuses it unless `--yes`. With no
+stored teardown, the inverse above runs
+([destroying what was applied](../operations/destroying.md#which-targets-destroy), [decision 0062](../decisions/0062-a-configuration-management-document-stores-its-teardown-beside-it-and-destroy-runs-it.md)).
+
 ## Inspecting one resource
 
 [`meridian inspect`](../reference/cli.md#inspect) runs `Invoke-DscRunner -Mode Test`, which

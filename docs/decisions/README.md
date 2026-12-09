@@ -21,6 +21,12 @@ A design choice made in a pull request gets a record in the same pull request:
 copy the shape of any file here, number it after the last, and link it from the
 page it affects. The pull request template asks for it.
 
+The three sections are not a convention:
+`crates/meridian-cli/tests/docs_claims.rs` reads this table and fails when a
+record it lists carries any `##` section other than **Context**, **The choice**
+and **Alternatives**. Anything else it has to say — what is still open, what
+the parts are, what it costs — goes under one of the three as a `###`.
+
 ## Records
 
 | Record | Area | Status |

@@ -281,6 +281,13 @@ Meridian made: a package, user or file the document set `present` is removed eve
 existed on the host before Meridian ran. Review the play before destroying a host that runs
 other things.
 
+`apply` also stores the inverse beside the source as a teardown document — `site.yaml` gets
+`site.teardown.yaml`, in Meridian's own DSL — and `destroy` compiles that file instead of
+deriving the play again, so a hand adjustment persists. A changed source rewrites an unedited
+teardown; an edited one is never overwritten, and `destroy` refuses it unless `--yes`. With no
+stored teardown, the inverse above runs
+([destroying what was applied](../operations/destroying.md#which-targets-destroy), [decision 0062](../decisions/0062-a-configuration-management-document-stores-its-teardown-beside-it-and-destroy-runs-it.md)).
+
 ## Importing
 
 `meridian import site.yml` writes one ResourceSet per play
