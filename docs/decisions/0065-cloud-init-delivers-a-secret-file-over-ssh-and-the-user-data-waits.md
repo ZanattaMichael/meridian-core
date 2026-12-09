@@ -42,8 +42,8 @@
   differs from the last apply's. It holds no value, so a plan cannot see a
   rotated value for a file already delivered; an apply reports every file it
   writes, so the apply is what tells an operator the new value arrived. A
-  delivery that fails part-way, or whose shell is killed by `HUP`, `INT` or
-  `TERM` as a dropped connection does, removes its temporary file, and an empty
+  delivery that fails part-way, or whose shell is killed by `HUP`, `INT`,
+  `PIPE` or `TERM`, removes its temporary file, and an empty
   value is refused rather than seeded into a wait that can never be satisfied.
   No secret reaches the plan, the logs, the state or the compiled files
   (decision 0044).

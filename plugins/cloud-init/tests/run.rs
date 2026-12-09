@@ -495,9 +495,9 @@ fn a_secret_is_delivered_over_ssh_and_never_put_on_the_command_line() {
          leaving the value beside the target: {script}"
     );
     assert!(
-        script.contains("trap 'rm -f \"$t\"; exit 1' HUP INT TERM"),
-        "a connection that drops kills the shell with a signal, which runs no \
-         EXIT trap: the value must still not be left beside the target: {script}"
+        script.contains("trap 'rm -f \"$t\"; exit 1' HUP INT PIPE TERM"),
+        "a shell killed by a signal (a write to a closed stderr gets PIPE) runs \
+         no EXIT trap: the value must still not be left beside the target: {script}"
     );
     assert!(
         script.contains("printf '%s' 'hunter2 x'\\''y' > \"$t\""),
