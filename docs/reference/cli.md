@@ -262,8 +262,9 @@ no tool, no plugin, no lock. Filters: `--step`, `--endpoint`, `--cause`. See
 `--against` adds what the failed steps differ in from an earlier run: a tool or plugin
 version that changed (said first, because it can explain a failure on its own), each
 step's artifact and the files that differ, and the hash of the values the tool was
-handed — never a value. `--against last-good` is the newest earlier run of the same
-documents in which every compared step succeeded; `--against RUN` names the run. When
+handed — never a value, and never a sensitive one. `--against last-good` is the newest
+apply of the same documents, earlier than the failed run, that succeeded as a whole;
+`--against RUN` names the run. When
 the artifact, the values and the versions are all the same, it says so: the cause is
 outside the document.
 

@@ -571,7 +571,16 @@ impl Run<'_> {
         // handed them too.
         // The values the tool is handed, hashed: the record keeps no value,
         // and `diagnose --against` only needs to know whether they changed.
-        report.inputs = inputs_hash(&inputs);
+        // A sensitive value is left out: an unkeyed digest of one in a record
+        // that is shared would let anyone confirm a guess of it offline.
+        let sensitive = self.sensitive_inputs(stage, compile_stage);
+        report.inputs = inputs_hash(
+            &inputs
+                .iter()
+                .filter(|(name, _)| !sensitive.contains(name.as_str()))
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect(),
+        );
         let mut context =
             match self.context(&id, stage.target(), &report.host, inputs, handed, held) {
                 Ok(context) => context,
@@ -1548,6 +1557,49 @@ impl Run<'_> {
             values.insert(import.name.clone(), value);
         }
         Ok(values)
+    }
+
+    /// The names of the inputs a stage is handed whose value is sensitive: an
+    /// import marked `sensitive`, or one of an output its tool marked so, and
+    /// a sensitive output of the Infrastructure document a ResourceSet's
+    /// `targetHost` names. Only what has been read already is known, which
+    /// is everything [`Self::imports_of`] and [`Self::host_of`] handed on.
+    fn sensitive_inputs(&self, stage: Stage<'_>, compiled: Stage<'_>) -> BTreeSet<String> {
+        let output_is_sensitive = |document: &str, output: &str| {
+            self.outputs
+                .get(document)
+                .and_then(|outputs| outputs.iter().find(|o| o.name == output))
+                .is_some_and(|o| o.sensitive)
+        };
+        let mut names = BTreeSet::new();
+        if let Some(document) = stage.in_bundle(self.bundle) {
+            for import in document.imports() {
+                if import.sensitive
+                    || (import.from != meridian_ir::IMPORT_FROM_ARTIFACT
+                        && output_is_sensitive(&import.r#ref, &import.output))
+                {
+                    names.insert(import.name.clone());
+                }
+            }
+        }
+        if let Stage::ResourceSet(doc) = compiled {
+            if let Some(target_host) = doc
+                .spec
+                .target_host
+                .as_ref()
+                .filter(|t| t.from == TARGET_HOST_FROM_INFRASTRUCTURE)
+            {
+                if let Some(outputs) = self.outputs.get(&target_host.r#ref) {
+                    names.extend(
+                        outputs
+                            .iter()
+                            .filter(|o| o.sensitive)
+                            .map(|o| o.name.clone()),
+                    );
+                }
+            }
+        }
+        names
     }
 
     /// Puts a stage that has compiled through every analyzer of the run.

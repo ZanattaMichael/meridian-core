@@ -144,11 +144,13 @@ pub fn same_documents(left: &RunRecord, right: &RunRecord) -> bool {
     !a.is_empty() && a == b
 }
 
-/// The newest run in which every step the failed run failed, that `wanted`
-/// selects, succeeded against the same target on the same machine.
+/// The newest successful apply, earlier than the failed run, in which every
+/// step of the failed run that `wanted` selects succeeded against the same
+/// target.
 ///
-/// It is never the failed run itself, and never a run of another document:
-/// comparing across documents would name every line as a difference.
+/// It is never the failed run itself, never a later one (run ids sort in time
+/// order, decision 0053), and never a run of another document: comparing
+/// across documents would name every line as a difference.
 pub fn last_good(
     backend: &dyn Backend,
     failed: &RunRecord,
@@ -159,7 +161,7 @@ pub fn last_good(
         return Ok(None);
     }
     for id in crate::record::list_runs(backend)?.iter().rev() {
-        if id == &failed.id {
+        if id.as_str() >= failed.id.as_str() {
             continue;
         }
         let Some(record) = crate::record::load_run(backend, id)? else {
@@ -381,6 +383,39 @@ mod tests {
         let found = last_good(&backend, &failed, &|s| s.status == StepStatus::Failed)
             .unwrap()
             .expect("a good run is recorded");
+        assert_eq!(found.id, "2026-11-17T09-00-00Z-0001");
+    }
+
+    #[test]
+    fn a_run_newer_than_the_failed_one_is_never_the_one_compared() {
+        let backend = MemoryBackend::new();
+        let failed = run(
+            "2026-11-18T10-00-00Z-0003",
+            RunStatus::Failed,
+            vec![step("web", StepStatus::Failed, "sha256:now", "")],
+            "1.0.0",
+        );
+        for (id, artifact) in [
+            ("2026-11-17T09-00-00Z-0001", "sha256:old"),
+            ("2026-11-19T09-00-00Z-0004", "sha256:fixed"),
+        ] {
+            let record = run(
+                id,
+                RunStatus::Succeeded,
+                vec![step("web", StepStatus::Succeeded, artifact, "")],
+                "1.0.0",
+            );
+            backend
+                .put(&crate::record::run_key(id), record.to_json().as_bytes())
+                .unwrap();
+        }
+        backend
+            .put(
+                &crate::record::run_key(&failed.id),
+                failed.to_json().as_bytes(),
+            )
+            .unwrap();
+        let found = last_good(&backend, &failed, &|_| true).unwrap().unwrap();
         assert_eq!(found.id, "2026-11-17T09-00-00Z-0001");
     }
 

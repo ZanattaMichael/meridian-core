@@ -211,7 +211,7 @@ An artifact's hash covers every file's path and content, so it is reproducible.
 | `resumes` | the run this one continued, when it was started with `--resume` |
 | `selector` | the `-l` selection, when there was one |
 | `tools` | each plugin the run reached, by the name documents select: `binary` (empty for a target compiled into `meridian`), `sdk` (the SDK release the plugin reports it was built against, the only build identity the protocol carries), `version` (the tool's own version, as the plugin reports it; empty when it does not read one, and then unknown rather than assumed) and `artifact` (the hash of the last artifact that plugin was handed). One entry per plugin, not per step: a run pins one binary per plugin |
-| a step's `inputs` | the hash of the values the step handed its tool — its `spec.imports` and the run's data. A hash and never a value, because a value can be a secret; empty when it handed none |
+| a step's `inputs` | the hash of the values the step handed its tool — its `spec.imports` and the run's data — leaving out every sensitive one (an import marked `sensitive`, or a sensitive output), since an unkeyed digest of a secret lets a guess be confirmed offline. Never a value; empty when it handed none |
 
 A step's `previous` is the hash of its last successful apply before this run (empty if
 none).

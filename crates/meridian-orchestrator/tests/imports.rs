@@ -501,3 +501,29 @@ spec:
     );
     assert_eq!(names(&report), ["zeta", "alpha", "web"]);
 }
+
+#[test]
+fn a_sensitive_import_is_left_out_of_the_recorded_inputs_hash() {
+    let registry = registry();
+    // The hash of what the machine's tool was handed, for one seed.
+    let inputs = |test: &str, seed: &str, sensitive: bool| {
+        let options = options(test);
+        let workflow = machine_and_bootstrap(seed, sensitive);
+        let report = run(&workflow, &registry, Mode::Apply, &options, &mut Quiet);
+        assert!(report.succeeded(), "{report:?}");
+        stage(&report, "machine").inputs.clone()
+    };
+    let plain = (
+        inputs("inputs-plain-a", "one", false),
+        inputs("inputs-plain-b", "two", false),
+    );
+    assert!(plain.0.starts_with("sha256:"), "{plain:?}");
+    assert_ne!(plain.0, plain.1, "a plain import is compared");
+    // An unkeyed digest of a secret would let anyone holding the run record
+    // confirm a guess of it offline, so a sensitive one is not hashed.
+    let sensitive = (
+        inputs("inputs-sensitive-a", "one", true),
+        inputs("inputs-sensitive-b", "two", true),
+    );
+    assert_eq!(sensitive, (String::new(), String::new()));
+}

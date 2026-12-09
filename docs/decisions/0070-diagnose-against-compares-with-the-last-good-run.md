@@ -16,7 +16,8 @@
   command to learn for a question `diagnose` already answers, and the two
   readers would drift apart.
 - **`--against` takes `last-good` or a run id.** `last-good` resolves to the
-  most recent successful run of the same target and the same document; the run
+  most recent successful run, earlier than the failed one, of the same target
+  and the same document; the run
   record carries both, so a name that resolves to a run of another target is
   refused rather than compared. Only an apply is a baseline: a plan's artifact
   is not kept in `history/`, so comparing with one could only ever be by hash.

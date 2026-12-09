@@ -61,9 +61,11 @@ not run: app, dns (earlier-step-failed: web)
 
 ## "It worked yesterday"
 
-`meridian diagnose --against last-good` compares the failed steps with the last run in
-which they succeeded: the artifact, the files that differ, the hash of the values the tool
-was handed, the machine, the plugin build and the tool's own version.
+`meridian diagnose --against last-good` compares the failed steps with the newest earlier
+apply of the same documents that succeeded: the artifact, the files that differ, the hash
+of the values the tool was handed, the machine, the plugin build and the tool's own
+version. A sensitive value (an import marked `sensitive`, or a sensitive output) is left
+out of that hash, so changing only a secret does not show as `inputs`.
 
 ```
 $ meridian diagnose --against last-good
@@ -73,7 +75,7 @@ web  ansible  203.0.113.10  resource-failed
   nginx_conf  template: 'nginx_port' is undefined  site.yaml:42
   next: meridian logs 2026-11-18T09-14-03Z-0cc7 --step web
 
-against 2026-11-17T08-02-41Z-4f10, the last run in which these steps succeeded:
+against 2026-11-17T08-02-41Z-4f10, the last good run:
   ansible tool version 2.16.1 -> 2.17.0 (a different tool can explain this on its own)
   web  ansible
     artifact sha256:41d0... -> sha256:9b87...
