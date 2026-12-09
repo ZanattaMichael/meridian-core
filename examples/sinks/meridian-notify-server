@@ -40,6 +40,7 @@ failed=0
 umask 077
 headers=$(mktemp)
 trap 'rm -f "$headers"' EXIT
+trap 'rm -f "$headers"; exit 1' HUP INT PIPE TERM
 printf 'Authorization: Bearer %s\nContent-Type: application/x-ndjson\n' \
     "$MERIDIAN_NOTIFY_TOKEN" > "$headers"
 
