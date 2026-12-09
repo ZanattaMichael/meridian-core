@@ -14,6 +14,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::failure::{Cause, Failure};
 use crate::{Artifact, Log, RunError, SecretValue};
 
 /// How much of a tool's output a failure carries.
@@ -122,6 +123,9 @@ pub struct Tool {
     /// For a tool that prints one JSON object a line: what of each line a
     /// person is shown, or `None` to show nothing for it.
     show_stdout: Option<fn(&str) -> Option<String>>,
+    /// How long the tool may run before it is stopped and reported as a
+    /// timeout. `None` lets it run until it ends on its own.
+    timeout: Option<Duration>,
 }
 
 /// What a tool is given on its standard input.
@@ -146,7 +150,16 @@ impl Tool {
             stdin: None,
             relay_stdout: true,
             show_stdout: None,
+            timeout: None,
         }
+    }
+
+    /// Stops the tool after `limit`, and reports it as a timeout rather than
+    /// as a tool that failed. For a call that can hang on a machine that does
+    /// not answer, where waiting forever would hang the run with it.
+    pub fn timeout(mut self, limit: Duration) -> Self {
+        self.timeout = Some(limit);
+        self
     }
 
     /// A tool whose program an operator may replace through an environment
@@ -367,6 +380,7 @@ impl Tool {
         let tail = Mutex::new(Tail::default());
         let relay_stdout = self.relay_stdout;
         let show_stdout = self.show_stdout;
+        let deadline = self.timeout.map(|limit| Instant::now() + limit);
 
         // Read until the pipes close, and meanwhile watch for the process
         // to end or for the host to ask for the run to stop. A stopped tool
@@ -399,7 +413,7 @@ impl Tool {
                     tail.lock().expect("no panic holds the tail").push(line);
                 })
             });
-            let waited = wait_or_stop(&mut child, log);
+            let waited = wait_or_stop(&mut child, log, deadline);
             (
                 out.join().unwrap_or_default(),
                 err.join().unwrap_or_default(),
@@ -421,6 +435,24 @@ impl Tool {
                     output: tail,
                     changes: Vec::new(),
                     failures: Vec::new(),
+                });
+            }
+            Waited::TimedOut(status) => {
+                let limit = self.timeout.unwrap_or_default();
+                let said = format!(
+                    "{} did not finish within {limit:?}, so it was stopped",
+                    self.program
+                );
+                // The stage failed because the tool did not answer in time,
+                // not because the tool said something was wrong: the cause is
+                // the timeout, so the operator knows what to raise or fix.
+                return Err(RunError {
+                    msg: said.clone(),
+                    command: self.command_line(),
+                    exit_code: status.and_then(|s| s.code()),
+                    output: tail,
+                    changes: Vec::new(),
+                    failures: vec![Failure::new(Cause::TimedOut, "", said)],
                 });
             }
             Waited::Failed(err) => {
@@ -470,12 +502,15 @@ enum Waited {
     /// The run was cancelled and the tool was stopped. The status is how it
     /// died, when that could be read.
     Stopped(Option<std::process::ExitStatus>),
+    /// The tool ran past its deadline and was stopped. The status is how it
+    /// died, when that could be read.
+    TimedOut(Option<std::process::ExitStatus>),
     Failed(std::io::Error),
 }
 
-/// Waits for the tool to end, or stops it once the host asks for the run to
-/// stop.
-fn wait_or_stop(child: &mut Child, log: &dyn Log) -> Waited {
+/// Waits for the tool to end, stops it once the host asks for the run to
+/// stop, or stops it at its deadline.
+fn wait_or_stop(child: &mut Child, log: &dyn Log, deadline: Option<Instant>) -> Waited {
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return Waited::Ended(status),
@@ -484,6 +519,9 @@ fn wait_or_stop(child: &mut Child, log: &dyn Log) -> Waited {
         }
         if log.cancelled() {
             return Waited::Stopped(stop(child));
+        }
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            return Waited::TimedOut(stop(child));
         }
         std::thread::sleep(POLL);
     }
@@ -771,6 +809,27 @@ mod tests {
             .secret_arg("hunter2")
             .arg("");
         assert_eq!(tool.command_line(), "tool apply '-var=name=a b' '***' ''");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_tool_that_runs_past_its_deadline_is_stopped_and_reported_as_a_timeout() {
+        let begun = Instant::now();
+        let err = Tool::new("sh")
+            .args(["-c", "sleep 30"])
+            .timeout(Duration::from_millis(200))
+            .run(&NoLog)
+            .expect_err("a tool past its deadline is stopped");
+        assert!(
+            begun.elapsed() < Duration::from_secs(10),
+            "stopped at the deadline, not when the tool ended: {:?}",
+            begun.elapsed()
+        );
+        assert!(
+            err.msg.contains("did not finish within"),
+            "the message says the tool ran too long: {err}"
+        );
+        assert_eq!(err.failures[0].cause, Cause::TimedOut);
     }
 
     #[cfg(unix)]

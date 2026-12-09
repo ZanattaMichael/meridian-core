@@ -161,10 +161,11 @@ One entry per stage, keyed by the document's kind and name:
 | Field | Value |
 |---|---|
 | `target` | the target the document selected |
-| `artifactHash` | the hash of the artifact that was applied, or that the apply was attempted with |
-| `status` | `applied` or `failed` |
+| `artifactHash` | the hash of the artifact that was applied, or that the apply was attempted with; a narrowed apply records the artifact it was narrowed to |
+| `status` | `applied` or `failed`. A narrowed apply of a step that has never been applied whole reads `failed`, since no full apply has succeeded; `partial` says so, and the run's own step is `partial` |
 | `run` | the run that did it |
 | `lastGood` | the artifact hash of the last apply that succeeded; equal to `artifactHash` after a success, unchanged by a failure, empty when no apply ever succeeded |
+| `partial` | present and `true` when the last apply was narrowed to part of the document: part of the step has run since the whole of it did, and the next full apply clears it. `status` and `lastGood` are then what they were after the last full apply, and `drift` reports the part the narrowed run left out as pending rather than as drift |
 
 An artifact's hash covers every file's path and content, so it is reproducible.
 
@@ -210,6 +211,7 @@ A step's `status`:
 |---|---|
 | `running` | the step had started when the record was last written |
 | `succeeded` | it did what was asked: planned, applied, or checked for drift |
+| `partial` | its apply was narrowed to part of the document: part of the step ran, and the step does not count as applied |
 | `failed` | it failed; `reason` says what kind of failure |
 | `skipped` | a resumed run found it already applied from the same artifact |
 | `deferred` | it waits on an output that does not exist yet |
@@ -273,7 +275,7 @@ one; a crash can leave a partial last line, which readers skip.
 | `finding.reported` | an [analyzer](analyzers.md) reported one finding | `kind`, `analyzer`, `rule`, `severity`, `message`, `file`, `line`, `resource`, `document`, `documentLine`, `url`, `accepted`. The message is the analyzer's description of its rule, masked |
 | `analysis.passed` | an analyzer looked and nothing it found reaches `--fail-on` | `kind`, `analyzer`, `asked`, `findings`, `critical`, `high`, `medium`, `low`, `info`, `accepted`, `failing`, `measures` |
 | `analysis.failed` | a finding reaches `--fail-on`, or the analyzer could not look | the same; `asked` is `false` when it could not look |
-| `step.succeeded` | the step did what was asked | `kind`, `artifact`, `changes`; a plan also has `unknown` |
+| `step.succeeded` | the step did what was asked | `kind`, `artifact`, `changes`; a plan also has `unknown`, and a narrowed apply `partial` |
 | `resource.failed` | the tool named a resource it failed on; one per resource, before `step.failed` | `kind`, `resource`, `cause` (a [cause word](failure-causes.md)). Never the tool's message |
 | `step.failed` | the step failed | `kind`, `reason`, `artifact`, `changes` |
 | `step.skipped` | the step was not run | `kind`, `reason`: `already-applied` (with `artifact`, `appliedIn`) `earlier-step-failed` (with `becauseOf`), `when-false`: the document's own `spec.when` left it out (the condition is not recorded), or for a destroy `cannot-destroy` or `never-applied` |

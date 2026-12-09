@@ -299,9 +299,11 @@ fn the_target_declares_what_it_is_and_can_express() {
             native_notify: false,
             synthetic_notify: true,
             runtime_condition: false,
-            secrets: false,
+            secrets: true,
             credentials: false,
             cloud_credentials: false,
+            narrow_endpoint: false,
+            narrow_resource: false,
             adopt: meridian_sdk::Adoption::None,
         }
     );

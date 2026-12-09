@@ -78,6 +78,7 @@ for each target by name.
 | `wait` | `MERIDIAN_CLOUD_INIT_WAIT` | `off` | `ssh` or `off`: whether an apply waits, over SSH, for the host's first boot to finish. |
 | `ssh` | `MERIDIAN_CLOUD_INIT_SSH` | `ssh` | The `ssh` program to wait with, when it is not on `PATH`. |
 | `ssh-args` | `MERIDIAN_CLOUD_INIT_SSH_ARGS` | none | Extra arguments for `ssh`, split like a shell command line: which user, which key. For example `-l ubuntu -i ~/.ssh/deploy`. |
+| `sudo` | `MERIDIAN_CLOUD_INIT_SUDO` | `auto` | `auto`, `on` or `off`: whether a delivery runs through `sudo -n sh`. `auto` uses it when the ssh user is not root. |
 
 ## [cloudformation](../targets/cloudformation.md)
 

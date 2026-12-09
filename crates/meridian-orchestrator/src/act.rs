@@ -126,7 +126,135 @@ pub(crate) fn planned(
         .collect()
 }
 
+/// One notify a resource of a document makes on a resource of another
+/// document (issue 262).
+pub(crate) struct Crossing {
+    /// The notifying resource, in its own document.
+    pub(crate) notifier: String,
+    /// The notified document's `metadata.name`.
+    pub(crate) document: String,
+    /// The action, with the notifier written as `<document>/<resource>`.
+    pub(crate) run: MeridianRun,
+}
+
+/// How a notifier from another document is written: `<document>/<resource>`.
+fn across(document: &str, resource: &str) -> String {
+    format!("{document}/{resource}")
+}
+
+/// The notifies `document`'s resources make on resources of other
+/// documents, in the order declared.
+pub(crate) fn crossings(document: &Document) -> Vec<Crossing> {
+    let mut out = Vec::new();
+    for r in document.resources() {
+        for n in r.notifies.iter().filter(|n| n.crosses()) {
+            out.push(Crossing {
+                notifier: r.id.clone(),
+                document: n.document.clone(),
+                run: MeridianRun {
+                    notifier: across(document.name(), &r.id),
+                    resource: n.resource.clone(),
+                    action: n.action.clone(),
+                },
+            });
+        }
+    }
+    out
+}
+
+/// The notifies other documents of `bundle` make on resources of the
+/// document named `name`, each once.
+pub(crate) fn incoming(bundle: &Bundle, name: &str) -> Vec<MeridianRun> {
+    let mut out: Vec<MeridianRun> = Vec::new();
+    for document in &bundle.documents {
+        if document.name() == name {
+            continue;
+        }
+        for crossing in crossings(document) {
+            if crossing.document == name && !out.contains(&crossing.run) {
+                out.push(crossing.run);
+            }
+        }
+    }
+    out
+}
+
 impl Run<'_> {
+    /// Hands the notifies `document`'s changes trigger on other documents to
+    /// the stages of those documents. A plan says what their plan will show;
+    /// an apply also records each action as pending on the notified stage, so
+    /// a run that stops before that stage leaves it for the next apply.
+    /// `unknown` is a plan whose tool cannot preview: every such notify
+    /// may run.
+    pub(crate) fn hand_on(
+        &mut self,
+        document: &Document,
+        changes: &[Change],
+        unknown: bool,
+        report: &mut StageReport,
+    ) {
+        for crossing in crossings(document) {
+            let changed = unknown
+                || changes
+                    .iter()
+                    .any(|c| c.resource == crossing.notifier && triggers(c.action));
+            if !changed {
+                continue;
+            }
+            let Some(notified) = self.bundle.edge_document(&crossing.document) else {
+                continue;
+            };
+            let to = Stage::of(notified).id();
+            let status = match (self.mode, unknown) {
+                (Mode::Plan, true) => ActionStatus::May,
+                (Mode::Plan, false) => ActionStatus::Would,
+                _ => ActionStatus::Pending,
+            };
+            let handed = self.incoming.entry(to.clone()).or_default();
+            if !handed.iter().any(|(run, _)| *run == crossing.run) {
+                handed.push((crossing.run.clone(), status));
+            }
+            let mut kept = false;
+            if self.mode == Mode::Apply {
+                if let Some(record) = self.state.get(&to).cloned() {
+                    kept = true;
+                    if !record.pending.contains(&crossing.run) {
+                        let mut pending = record.pending.clone();
+                        pending.push(crossing.run.clone());
+                        self.state.set(&to, StageRecord { pending, ..record });
+                        self.write_state();
+                    }
+                }
+            }
+            if !self.in_run.contains(&to) {
+                let then = match self.mode {
+                    Mode::Apply if kept => "it stays pending until that document is applied",
+                    Mode::Apply => {
+                        "that document has never been applied, so the action is not kept"
+                    }
+                    _ => "an apply runs it when that document is applied",
+                };
+                report.warnings.push(Warning {
+                    target: "notify".to_owned(),
+                    resource: crossing.notifier.clone(),
+                    msg: format!(
+                        "{} notifies {} {} in {:?}, which is not in this run; {then}",
+                        crossing.notifier,
+                        crossing.run.resource,
+                        crossing.run.action,
+                        crossing.document
+                    ),
+                });
+            }
+        }
+    }
+
+    /// The notifies other stages of this run handed to `id`: each action,
+    /// and whether a plan says it would or may run.
+    pub(crate) fn handed(&self, id: &StageId) -> &[(MeridianRun, ActionStatus)] {
+        self.incoming.get(id).map(Vec::as_slice).unwrap_or_default()
+    }
+
     /// Runs each triggered action, in order, after the stage applied. Each
     /// one done is taken off the stage's pending list; a failed one stays.
     /// Later actions still run after a failure. A saved plan's stage runs
@@ -266,6 +394,9 @@ impl Run<'_> {
     }
 
     fn done_pending(&mut self, id: &StageId, run: &MeridianRun) {
+        if let Some(handed) = self.incoming.get_mut(id) {
+            handed.retain(|(r, _)| !(r.resource == run.resource && r.action == run.action));
+        }
         if let Some(record) = self.state.get(id).cloned() {
             let pending = record
                 .pending

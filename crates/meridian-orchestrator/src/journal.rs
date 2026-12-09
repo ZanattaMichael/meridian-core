@@ -302,11 +302,21 @@ impl Journal {
                     ],
                 );
             }
-            Outcome::Applied { changes, outputs } => {
+            Outcome::Applied {
+                changes,
+                outputs,
+                partial,
+            } => {
                 for change in changes {
                     self.emit(observer, event::RESOURCE_CHANGED, at, resource(change));
                 }
                 for output in outputs {
+                    // A narrowed run's outputs are what part of the step
+                    // produced, not what the step promises, so they are not
+                    // reported as the step's.
+                    if *partial {
+                        continue;
+                    }
                     // The name, and that it is sensitive. Never the value:
                     // a tool does not always know which of its values are
                     // secret, and the record must not find out the hard way.
@@ -321,12 +331,12 @@ impl Journal {
                     );
                 }
                 step.changes = changes.len() as u64;
-                self.emit(
-                    observer,
-                    event::STEP_SUCCEEDED,
-                    at,
-                    vec![hash, ("changes", Value::Int(step.changes as i64))],
-                );
+                let mut detail = vec![hash, ("changes", Value::Int(step.changes as i64))];
+                if *partial {
+                    step.status = StepStatus::Partial;
+                    detail.push(("partial", Value::Bool(true)));
+                }
+                self.emit(observer, event::STEP_SUCCEEDED, at, detail);
             }
             Outcome::Drift(drift) => {
                 let (kind, reason, changes): (&str, &str, &[Change]) = match drift {

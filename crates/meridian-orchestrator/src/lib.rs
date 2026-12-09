@@ -229,6 +229,19 @@ pub fn run_selected(
         }
     }
 
+    // A narrowing names resources and hosts. A name no document in the run
+    // has is a typo, and a tool given one acts on nothing and reports
+    // success, so it is refused before any stage runs: an earlier stage
+    // cannot have changed anything by then.
+    if let Some(narrow) = options.narrow.as_ref().filter(|n| n.is_narrowed()) {
+        if matches!(mode, Mode::Plan | Mode::Apply) {
+            if let Some(why) = unknown_narrow_name(bundle, selector, &options.data, narrow) {
+                report.refused = Some(Refusal::Narrow(why));
+                return report;
+            }
+        }
+    }
+
     let rolling_back = if mode == Mode::Rollback {
         match rollback::find(backend.as_ref(), &options.rollback_of) {
             Ok(record) => Some(record),
@@ -316,6 +329,8 @@ pub fn run_selected(
         masker: Masker::new(),
         unlocked: Vec::new(),
         warned_unlocked: false,
+        incoming: BTreeMap::new(),
+        in_run: Vec::new(),
     };
     let mut failed: Option<StageId> = None;
 
@@ -343,6 +358,7 @@ pub fn run_selected(
     // applies the first: a change that is not allowed stops the run while
     // there is still nothing to undo.
     let mut to_run = to_run;
+    run.in_run = to_run.iter().map(Stage::id).collect();
     if mode == Mode::Apply && (options.policy.is_some() || !options.analyzers.is_empty()) {
         run.preflight = true;
         let checks: Vec<StageReport> = to_run
@@ -569,6 +585,7 @@ pub fn identifiers(
         save_plan: false,
         saved_plan: None,
         debug_level: 0,
+        narrow: None,
     };
     plugin
         .identifiers(&context)

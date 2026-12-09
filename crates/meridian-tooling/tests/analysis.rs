@@ -147,13 +147,13 @@ fn fields_come_from_the_language_and_leave_out_what_is_already_there() {
     );
     assert_eq!(
         labels(&format!("{HEAD}      dependsOn:\n        - |")),
-        ["resource", "ifMissing", "when"]
+        ["resource", "document", "ifMissing", "when"]
     );
     assert_eq!(
         labels(&format!(
             "{HEAD}      notifies:\n        - resource: nginx_pkg\n          |"
         )),
-        ["on", "action", "ifMissing", "when"]
+        ["document", "on", "action", "ifMissing", "when"]
     );
 }
 
@@ -576,5 +576,40 @@ fn secrets_and_what_a_condition_can_read_are_offered() {
             "allowWideMode",
             "keepTrailingNewline"
         ]
+    );
+}
+
+#[test]
+fn a_document_entry_offers_the_other_documents_and_then_their_resources() {
+    let vault = "\
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: vault
+spec:
+  target: terraform
+  resources:
+    - id: cert
+      type: aws_instance
+";
+    let registry = common::registry();
+    let catalog = Catalog::from_registry(&registry);
+    let offered = |marked: &str| -> Vec<String> {
+        let (text, at) = cursor(marked);
+        let ws = common::workspace(&[("vault.yaml", vault), ("web.yaml", &text)]);
+        complete(&ws, &catalog, "web.yaml", at)
+            .into_iter()
+            .map(|c| c.label)
+            .collect()
+    };
+    assert_eq!(
+        offered(&format!("{HEAD}      dependsOn:\n        - document: |")),
+        ["vault"]
+    );
+    assert_eq!(
+        offered(&format!(
+            "{HEAD}      dependsOn:\n        - document: vault\n          resource: |"
+        )),
+        ["cert"]
     );
 }

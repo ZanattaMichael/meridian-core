@@ -24,10 +24,17 @@ pub const STATE_KEY: &str = "state.json";
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StageRecord {
     pub target: String,
-    /// The hash of the artifact that was applied, from [`artifact_hash`].
+    /// The hash of the artifact that was applied, from [`artifact_hash`]. A
+    /// narrowed apply records the artifact it was narrowed to, and `partial`
+    /// says it was not the whole of it.
     pub artifact_hash: String,
-    /// Whether the apply succeeded.
+    /// Whether the last full apply succeeded; a narrowed apply leaves it as it
+    /// was, which is `false` until one has.
     pub applied: bool,
+    /// Whether the last apply of this stage was narrowed to part of the
+    /// document. It says part of the step has run since the whole of it last
+    /// did; the next full apply clears it.
+    pub partial: bool,
     /// The run that applied it; empty in a record written before runs had
     /// ids.
     pub run: String,
@@ -89,6 +96,7 @@ impl RunState {
                 _ => String::new(),
             };
             let applied = text("status") == "applied";
+            let partial = matches!(fields.get("partial"), Some(Value::Bool(true)));
             let artifact_hash = text("artifactHash");
             let mut last_good = text("lastGood");
             // A record written before `lastGood` existed says the same thing
@@ -122,6 +130,7 @@ impl RunState {
                     target: text("target"),
                     artifact_hash,
                     applied,
+                    partial,
                     run: text("run"),
                     last_good,
                     pending,
@@ -159,6 +168,9 @@ impl RunState {
                 .into_iter()
                 .map(|(name, value)| (name.to_owned(), Value::from(value)))
                 .collect();
+                if record.partial {
+                    fields.insert("partial".to_owned(), Value::Bool(true));
+                }
                 if !record.pending.is_empty() {
                     let pending = record
                         .pending
@@ -232,6 +244,7 @@ mod tests {
                 target: "terraform".to_owned(),
                 artifact_hash: "sha256:new".to_owned(),
                 applied: false,
+                partial: false,
                 run: "2026-11-17T09-14-03Z-7f3a".to_owned(),
                 last_good: "sha256:old".to_owned(),
                 pending: vec![MeridianRun {

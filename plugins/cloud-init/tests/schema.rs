@@ -14,10 +14,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use meridian_plugin_testkit::{artifact, scratch, KeptLog};
 use meridian_sdk::{RunContext, Runner};
-use meridian_target_cloud_init::{CloudInitRunner, PROGRAM_VARIABLE};
+use meridian_target_cloud_init::{CloudInitRunner, Sudo, PROGRAM_VARIABLE};
 
 const TMP: &str = env!("CARGO_TARGET_TMPDIR");
 
@@ -103,6 +104,8 @@ fn the_runner_checks_with_the_real_tool() {
         program,
         validate: true,
         wait: None,
+        secret_wait: Duration::from_secs(5),
+        sudo: Sudo::Off,
         misconfigured: None,
     };
     let context = RunContext {

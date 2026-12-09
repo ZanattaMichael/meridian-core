@@ -26,6 +26,8 @@ pub(crate) struct How<'a> {
     pub(crate) destroy: bool,
     /// `destroy --yes`
     pub(crate) confirmed: bool,
+    /// `plan --endpoint/--resource/--exact` and `apply`'s
+    pub(crate) narrow: Option<&'a meridian_sdk::Narrowing>,
 }
 
 /// What `apply --plan` is given, against what the plan was taken with: a
@@ -304,6 +306,7 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
             after: workflow.stage_timeout,
             ..Stop::default()
         },
+        narrow: how.narrow.cloned(),
         ..Options::new(&workflow.state.state_dir)
     };
     let registry = registry(&workflow.state.plugins)?;

@@ -134,9 +134,11 @@ fn the_host_learns_what_the_plugin_is_from_the_plugin() {
             native_notify: false,
             synthetic_notify: true,
             runtime_condition: false,
-            secrets: false,
+            secrets: true,
             credentials: false,
             cloud_credentials: false,
+            narrow_endpoint: false,
+            narrow_resource: false,
             adopt: meridian_sdk::Adoption::None,
         }
     );
@@ -234,7 +236,10 @@ fn a_workflow_plans_then_applies_through_the_real_plugin() {
         &mut lines,
     );
     assert!(report.succeeded(), "{:?}", report.stages[0].outcome);
-    let Outcome::Applied { changes, outputs } = &report.stages[0].outcome else {
+    let Outcome::Applied {
+        changes, outputs, ..
+    } = &report.stages[0].outcome
+    else {
         panic!("{:?}", report.stages[0].outcome);
     };
     assert_eq!(changes.len(), 1);
