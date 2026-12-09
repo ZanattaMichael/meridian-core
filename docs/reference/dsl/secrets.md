@@ -32,9 +32,11 @@ spec:
 
 See also [how a secret is held in memory](../../concepts/secrets-in-memory.md).
 
-> **Status.** Every target except `cloud-init` and `dsc`
-> [takes a secret in `params`](#handing-a-secret-to-a-tool). On those two, `compile`
-> writes the secret's name and `plan` and `apply` stop.
+> **Status.** Every target except `dsc`
+> [takes a secret in `params`](#handing-a-secret-to-a-tool). `cloud-init` takes
+> one by a different route: a file whose whole `content` is a secret is written
+> to the host over SSH after the first boot, never compiled into user-data. On
+> `dsc`, `compile` writes the secret's name and `plan` and `apply` stop.
 
 ## Contents
 
@@ -242,7 +244,8 @@ spec:
 | `helm` | the same token in `chart/values.yaml`, read by a template with `${values.<path>}`; a secret in an object or a setting is refused, and so is one in the values of a document with a Kustomize overlay, whose rendered manifests are written to a file | `--values -` on `helm template` and `helm upgrade --install`, with the values on standard input and each token filled in the same way |
 | `docker` | `${meridian_secret_db_password}`, Compose's own interpolation of a variable, in a service; a `secret` element's `value` becomes `environment: meridian_secret_db_password`, so Compose mounts the content under `/run/secrets` | an environment file only the user can read, one quoted `meridian_secret_<name>="..."` line per secret, given to every `docker compose` call of the stage as `--env-file <path>` and removed when the stage ends |
 | `podman` | `Secret=meridian_secret_db_password,type=env,target=PASSWORD` in the container's unit, in place of the `Environment` variable that held it; a secret anywhere else in a unit is refused, since the unit file is written onto the host | an apply creates the secret in Podman on the host, `podman secret create <name> -`, reading the value from the apply script's own standard input before any unit is written, and replaces one that exists; a plan creates nothing |
-| any other target (`cloud-init`, `dsc`) | the stage stops, and says which targets take a secret | |
+| `cloud-init` | nothing: user-data is readable through the instance metadata service, so a secret is never compiled into it. A file whose whole `content` is a secret is delivered to the host instead, and the user-data waits for it | an apply writes each such file to the host over ssh before the first boot finishes, atomically and root-only: the value goes into a fresh file beside it (`printf '%s' '<value>' > <temp>`), which is `chmod`ed and `chown`ed, then renamed into place, so a waiter never sees a partial file and a symlink is replaced rather than written through. The value is on ssh's standard input, never on its command line. A non-root ssh account goes through `sudo -n`. The compiled user-data waits for the files in its first `runcmd` entry (`timeout 300`, then the boot fails), so nothing later in the boot runs before they exist. A secret anywhere but a `file`'s `content`, or one whose `mode` any user could read, is refused (`secret-not-deliverable`). A plan names the delivery once and writes nothing |
+| any other target (`dsc`) | the stage stops, and says which targets take a secret | |
 
 A value built from a secret and other text, such as
 `"password=${{ secret.db_password }}\n"`, is a new secret named `derived_1`, `derived_2`,
@@ -276,7 +279,7 @@ Everywhere:
 secret, it writes `password=(secret db_password)`, and `plan` and `apply` stop:
 
 ```
-resource "app_env": params.content holds a secret, and target "cloud-init" does not take one: it has no private channel to hand a secret to its tool, so the value would be written into a file or dropped. A secret can still decide a when for it; targets that do: ansible, arm, bicep, chef, cloudformation, docker, helm, kubernetes, openvox, opentofu, packer, podman, pulumi, puppet, salt, terraform
+resource "app_env": params.content holds a secret, and target "dsc" does not take one: it has no private channel to hand a secret to its tool, so the value would be written into a file or dropped. A secret can still decide a when for it; targets that do: ansible, arm, bicep, chef, cloud-init, cloudformation, docker, helm, kubernetes, opentofu, openvox, packer, podman, pulumi, puppet, salt, terraform
 ```
 
 A rollback fetches the secrets again at the stage's turn.
@@ -349,7 +352,7 @@ credential [`from: ambient`](credentials.md#from-ambient). See
 | `validate` | checked: the name is declared, the expression is one a secret allows where it can be known | checked the same way |
 | `compile` | refused: `(secret db_password) is not fetched here: a secret is fetched by plan and apply, never by validate or compile` | written as its name: `password=(secret db_password)` |
 | `secret check` | not read | not read: only where each declared secret comes from is looked at |
-| `plan`, `apply` | decided. The report shows the condition as the document wrote it, never the value | [handed to the tool](#handing-a-secret-to-a-tool) by a private channel, for a target that takes one; for any other, the stage stops: `resource "conf": params.content holds a secret, and target "cloud-init" does not take one: ...` |
+| `plan`, `apply` | decided. The report shows the condition as the document wrote it, never the value | [handed to the tool](#handing-a-secret-to-a-tool) by a private channel, for a target that takes one; for any other, the stage stops: `resource "conf": params.content holds a secret, and target "dsc" does not take one: ...` |
 
 `compile --out` writes the tool's reference on targets that take secrets
 (`{{ meridian_secret_db_password }}` for Ansible), and a placeholder otherwise
@@ -382,7 +385,7 @@ No error holds a secret's value, a command's output or its arguments.
 | The kernel keyring holds the key and this session may not read it | `plan`, `apply` | `secret "x" (from: keyring): the kernel keyring holds the key ..., and this session may not read it: the key is readable only by a possessor, and this session's keyring does not link the user keyring. Let the owner read it with: keyctl setperm ... 0x3f3f0000, or store it with meridian secret set` |
 | `secret set` on a secret with no writable place | `secret set` | `"deploy_token" names no place meridian can write. It is looked for in the environment variable DEPLOY_TOKEN, then in the file token.txt. meridian writes the kernel keyring (from: keyring) and the Secret Service (from: secret-service); every other place is written with its own tool` |
 | A secret that is not base64 is given to `base64Decode` | `plan`, `apply` | `base64Decode(...): the secret is not base64` |
-| A secret in `params` of a target that takes none | `plan`, `apply` | `resource "conf": params.content holds a secret, and target "cloud-init" does not take one: it has no private channel to hand a secret to its tool, so the value would be written into a file or dropped. A secret can still decide a when for it; targets that do: ansible, arm, bicep, chef, cloudformation, docker, helm, kubernetes, openvox, opentofu, packer, podman, pulumi, puppet, salt, terraform` |
+| A secret in `params` of a target that takes none | `plan`, `apply` | `resource "conf": params.content holds a secret, and target "dsc" does not take one: it has no private channel to hand a secret to its tool, so the value would be written into a file or dropped. A secret can still decide a when for it; targets that do: ansible, arm, bicep, chef, cloud-init, cloudformation, docker, helm, kubernetes, opentofu, openvox, packer, podman, pulumi, puppet, salt, terraform` |
 | A secret in `params` of a `chef` document for another machine | `apply` | `chef-run has no private way to hand a secret to web01: it takes attributes on its command line only, where every user of this machine could read them. Run chef-client on the host, with the local transport, or keep the secret out of this document` |
 | A secret inside a list or a map, on `puppet` or `openvox` | `compile` | `param "groups" holds a secret inside a list or a map; on this target a secret is a whole param, looked up as one Sensitive value [unsupported-secret-place]` |
 | A secret in a tool's settings resource (`stack`, `deployment`) or a declaration (`variable`, `parameter`, `config`), on `packer`, `cloudformation`, `bicep`, `arm` or `pulumi` | `compile` | `param "region" of the stack holds a secret, and the stack's settings are the command line aws is given, where a secret cannot go. A secret goes in a resource's params, which the tool is handed by a private channel [unsupported-secret-place]` |
@@ -435,20 +438,25 @@ What each machine is given:
 | the default password | kept | kept | removed | removed |
 | a strong password outside production | removed | removed | removed | removed |
 
-The second is compiled, which reads no secret. Its target, `cloud-init`,
-takes no secret (its user-data is the compiled file, for a machine that does
-not exist yet), so the name is written where the value belongs:
+The second is compiled, which reads no secret. Its target, `cloud-init`, would
+expose a secret through the instance metadata service, so a file whose whole
+`content` is a secret is not compiled at all: Meridian delivers it to the host
+over SSH after the first boot, and the user-data waits for it. So the compiled
+files hold the wait and the name of the file, never the value:
 
 ```
 meridian compile examples/language/secret-in-a-setting.yaml \
     --data examples/language/secret-in-a-setting.data.yaml --out out
 ```
 
+```yaml
+runcmd:
+  - set -e
+  - timeout 300 sh -c 'for f in "$@"; do until [ -s "$f" ]; do sleep 1; done; done' _ /etc/app/env
 ```
-DATABASE_URL=postgres://app:urlEncode((secret db_password))@db.internal:5432/app
-SIGNING_KEY=base64Encode((secret signing_key))
-LOG_LEVEL=info
-```
+
+`plan` names the file it would deliver and writes nothing; an `apply` writes it,
+owner-only, before the first boot finishes.
 
 The fourth is compiled too, and its target takes secrets, so it is written as
 Ansible will be run with it:

@@ -1,0 +1,52 @@
+# A notify across documents (issue 262): when the certificate in the vault
+# changes, Meridian restarts the web app after the app's stage applies.
+#
+# The two documents are separate deployments, so no Bicep file can say this.
+# `document:` names the other document; the app's stage runs after the vault's.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: vault
+spec:
+  target: bicep
+  secrets:
+    - name: tls_cert
+      from: env
+      key: TLS_CERT
+  resources:
+    - id: target
+      type: deployment
+      params:
+        resourceGroup: web-prod
+
+    - id: tls_cert
+      type: Microsoft.KeyVault/vaults/secrets@2023-07-01
+      params:
+        name: web-kv/tls-cert
+        properties:
+          contentType: application/x-pem-file
+          value: ${{ secret.tls_cert }}
+      notifies:
+        - resource: site
+          document: app
+          action: restart
+---
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: app
+spec:
+  target: bicep
+  resources:
+    - id: target
+      type: deployment
+      params:
+        resourceGroup: web-prod
+
+    - id: site
+      type: Microsoft.Web/sites@2023-12-01
+      params:
+        name: web-app
+        location: ${resourceGroup().location}
+        properties:
+          httpsOnly: true

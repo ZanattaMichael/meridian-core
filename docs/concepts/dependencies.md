@@ -116,4 +116,33 @@ web (ResourceSet, target fake on web1)
 `--output json` lists each stage's `actions` with `status` `would`, `may`, `done`,
 `failed` or `pending`.
 
+## Across documents
+
+A `dependsOn` or `notifies` entry with `document: <metadata.name>` names a resource of
+another document
+([decision 0068](../decisions/0068-a-dependency-or-notify-can-name-another-document.md)).
+Only Meridian sees both stages, so neither tool is handed the entry.
+
+| Edge | What Meridian does |
+|---|---|
+| `dependsOn` another document | that document's stage is applied first |
+| `notifies` another document | that document's stage is applied after the notifier's; when the notifier changed, its target runs the action after it applies, as a Meridian-run notify |
+| either, forming a loop | refused by `validate`, naming the documents |
+
+The stage edges join the others: a `targetHost` from an output, and imports. A notify on
+a document the notifier waits on can never run, so it is refused as a loop.
+
+```text
+web (ResourceSet, target fake on web1)
+  ~ update page: 5 bytes
+  applied 1 change
+  ran touch page: fake-tool touch files/page
+```
+
+The notifier is written `<document>/<resource>`: `would touch page (secrets/cert changes)`.
+The action is pending on the notified stage from the moment the notifier applies, so a run
+that stops, fails or leaves the notified document out (`-l`) runs it at that document's next
+apply. Fields and messages: [`dependsOn`](../reference/dsl/dependson.md#across-documents),
+[`notifies`](../reference/dsl/notifies.md#across-documents).
+
 See the [capability matrix](../reference/capability-matrix.md).

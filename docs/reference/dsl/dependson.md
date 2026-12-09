@@ -17,7 +17,8 @@ Order only. Data is a [reference](references.md); reacting to change is
 
 | Field | Required | Value |
 |---|---|---|
-| `resource` | yes | the `id` of another resource in the same document |
+| `resource` | yes | the `id` of another resource in the same document, or in the document `document` names |
+| `document` | no | the `metadata.name` of another document of the workflow. See [Across documents](#across-documents) |
 | `when` | no | a [condition](conditions.md#where-a-when-can-be-written) on the entry itself. False, and the entry is dropped; both resources stay |
 | `ifMissing` | no | `error` (the default) or `skip`: what happens when a [`when`](conditions.md#when) removed the resource this entry names. See [`ifMissing`](conditions.md#ifmissing) |
 
@@ -29,7 +30,23 @@ Order only. Data is a [reference](references.md); reacting to change is
 | A resource cannot depend on itself | `validate` | `resource "a" cannot depend on itself` |
 | The dependencies must not form a cycle | `validate` | `dependency cycle among 2 resources: a -> b -> a` |
 | An entry naming a resource its `when` removed must say `ifMissing: skip` | `compile` | `resource "conf" depends on "pkg", which its when removed from this run; ...` |
-| A dependency cannot point into another document | by construction | ids are local to a document |
+| A `document` entry must name one loaded document other than its own, and a resource it declares | `validate` | `no document named "x" is loaded`, `ResourceSet "web" declares no resource "x"`, `"a" is this document` |
+| Documents must not wait on each other | `validate` | `these documents wait on each other, so none of them can be applied first: ...` |
+
+## Across documents
+
+```yaml
+- id: app_conf
+  type: file
+  dependsOn:
+    - resource: schema
+      document: database
+```
+
+The whole document `database` is applied before this one. The entry never reaches either
+tool: Meridian orders the two stages, as it does for a `targetHost` or an
+[import](outputs-and-hand-offs.md#imports). Order within each document is unchanged.
+A run that leaves `database` out (`-l`) applies this document anyway.
 
 ## How the order is worked out
 
@@ -139,6 +156,6 @@ flowchart TD
 | B must not start until A is finished | `dependsOn` |
 | B needs a value A produces | a [reference](references.md); the order follows |
 | B should be restarted when A changes | [`notifies`](notifies.md) |
-| document 2 must run after document 1 | nothing to write: [Infrastructure runs before ResourceSet](how-it-fits-together.md#step-4-documents-become-stages), and a `targetHost` taken from an output makes the wait explicit |
+| document 2 must run after document 1 | nothing to write: [Infrastructure runs before ResourceSet](how-it-fits-together.md#step-4-documents-become-stages), and a `targetHost` taken from an output makes the wait explicit. Otherwise `dependsOn` with [`document`](#across-documents) |
 
 See [dependencies and notifications](../../concepts/dependencies.md).
