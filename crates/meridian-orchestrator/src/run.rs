@@ -79,6 +79,10 @@ pub(crate) struct Run<'a> {
     pub(crate) incoming: BTreeMap<StageId, Vec<(meridian_sdk::MeridianRun, ActionStatus)>>,
     /// The stages this run runs.
     pub(crate) in_run: Vec<StageId>,
+    /// By document name, the resources a narrowed run acts on in that
+    /// document because a kept resource of another one names them across
+    /// documents (decision 0068).
+    pub(crate) pulled: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// A stage, compiled.
@@ -567,7 +571,8 @@ impl Run<'_> {
                 Ok(context) => context,
                 Err(why) => return fail(report, Reason::StateFailed, why),
             };
-        context.narrow = narrowing_for(&graph, self.options.narrow.as_ref());
+        let narrow = stage_narrowing(self.options.narrow.as_ref(), &self.pulled, &stage);
+        context.narrow = narrowing_for(&graph, narrow.as_ref());
         context.saved_plan = saved_plan;
         // More of the tool's own output, when asked for this stage. Its lines
         // are masked as every tool line is.
@@ -1170,7 +1175,8 @@ impl Run<'_> {
         // than silently running against every endpoint or resource. Only a
         // name this document has can narrow it: one it does not have is left
         // out of the run, or kept only for the host it makes, and runs whole.
-        if let Some(narrow) = self.options.narrow.as_ref() {
+        let narrow = stage_narrowing(self.options.narrow.as_ref(), &self.pulled, &stage);
+        if let Some(narrow) = narrow.as_ref() {
             let caps = self
                 .registry
                 .target(document.target())

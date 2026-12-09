@@ -60,7 +60,7 @@ mod stages;
 mod state;
 pub mod time;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -331,6 +331,7 @@ pub fn run_selected(
         warned_unlocked: false,
         incoming: BTreeMap::new(),
         in_run: Vec::new(),
+        pulled: BTreeMap::new(),
     };
     let mut failed: Option<StageId> = None;
 
@@ -358,7 +359,11 @@ pub fn run_selected(
     // narrow it to nothing, or refuse the run where the target cannot narrow.
     // The run says which documents it left out.
     let (to_run, left_out) = match mode {
-        Mode::Plan | Mode::Apply => narrowed_scope(to_run, options.narrow.as_ref()),
+        Mode::Plan | Mode::Apply => {
+            let scope = narrowed_scope(to_run, options.narrow.as_ref());
+            run.pulled = scope.pulled;
+            (scope.kept, scope.left_out)
+        }
         _ => (to_run, Vec::new()),
     };
     if let Some(narrow) = options.narrow.as_ref().filter(|_| !left_out.is_empty()) {

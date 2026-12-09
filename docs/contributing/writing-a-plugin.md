@@ -234,7 +234,8 @@ In `lib.rs` (published in the [capability matrix](../reference/capability-matrix
   `unsupported-narrow-endpoint` / `unsupported-narrow-resource` rather than run whole. A
   document that has none of the named resources is left out of the run rather than handed
   names it does not declare; the names in `RunContext.narrow.resources` are the
-  document's own, and its `dependsOn` ancestors.
+  document's own, and its `dependsOn` ancestors, and any resource another document's
+  kept resource names across documents.
 - `category()`: decides the document kind.
 - `target_versions()`: only if output differs by tool version (DSC); otherwise versions are
   refused.

@@ -590,3 +590,111 @@ fn a_document_that_hands_out_the_host_is_kept_and_runs_whole() {
     assert!(warnings.contains("web_b"), "{report}");
     assert!(warnings.contains("left out"), "{report}");
 }
+
+/// An application whose resource waits on a resource of the network, named
+/// across documents (decision 0068).
+const ACROSS: &str = r#"---
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: app
+spec:
+  target: fake
+  resources:
+    - id: unit
+      type: file
+      params:
+        content: app
+      dependsOn:
+        - document: network
+          resource: vm
+"#;
+
+#[test]
+fn a_dependency_in_another_document_is_kept_narrowed_to_it() {
+    // `unit` waits on `network`'s `vm`. Narrowed to `unit`, the network
+    // document stays, narrowed to `vm`: an ancestor in another document runs
+    // as one in the same document would, and `disk` is left alone.
+    let dir = scratch("across", &format!("{INFRA}{ACROSS}"));
+    let out = meridian_with(&dir, ON, &["plan", "site.yaml", "--resource", "unit"]);
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("+ create files/unit"), "{said}");
+    assert!(said.contains("+ create files/vm"), "{said}");
+    assert!(!said.contains("files/disk"), "{said}");
+    assert!(!said.contains("left out"), "{said}");
+}
+
+#[test]
+fn exact_leaves_a_dependency_in_another_document_out() {
+    let dir = scratch("across-exact", &format!("{INFRA}{ACROSS}"));
+    let out = meridian_with(
+        &dir,
+        ON,
+        &["plan", "site.yaml", "--resource", "unit", "--exact"],
+    );
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("+ create files/unit"), "{said}");
+    assert!(!said.contains("files/vm"), "{said}");
+    assert!(said.contains("is left out"), "{said}");
+}
+
+/// A certificate that notifies a page in another document, which also holds a
+/// resource nothing names.
+const NOTIFY_ACROSS: &str = r#"apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web
+spec:
+  target: fake
+  targetHost: {from: inline, host: web1}
+  resources:
+    - id: page
+      type: file
+      params:
+        content: hello
+    - id: banner
+      type: file
+      params:
+        content: banner
+---
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: secrets
+spec:
+  target: fake
+  targetHost: {from: inline, host: vault1}
+  resources:
+    - id: cert
+      type: file
+      params:
+        content: v1
+      notifies:
+        - document: web
+          resource: page
+          action: touch
+"#;
+
+#[test]
+fn a_notify_into_another_document_keeps_it_narrowed_to_the_notified_resource() {
+    // Narrowed to `cert`, `web` would otherwise be left out and the notify
+    // left pending. It stays, narrowed to `page`, so the notify runs.
+    let dir = scratch("notify-across", NOTIFY_ACROSS);
+    let out = meridian_with(
+        &dir,
+        &[("FAKE_NARROW", "on"), ("FAKE_CHANGES", "ids")],
+        &["plan", "site.yaml", "--resource", "cert", "--exact"],
+    );
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("+ create cert"), "{said}");
+    assert!(said.contains("+ create page"), "{said}");
+    assert!(!said.contains("banner"), "{said}");
+    assert!(
+        said.contains("would touch page (secrets/cert changes)"),
+        "{said}"
+    );
+    assert!(!said.contains("left out"), "{said}");
+}
