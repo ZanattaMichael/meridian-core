@@ -161,6 +161,242 @@ fn list(names: &[&str]) -> String {
     }
 }
 
+/// The resources `narrow` names that `stage` declares itself, in the order
+/// they were named. An id another document declares is not this one's to act
+/// on, so it is not passed on.
+pub(crate) fn named_resources<'a>(
+    stage: &Stage<'_>,
+    narrow: &'a meridian_sdk::Narrowing,
+) -> Vec<&'a str> {
+    let resources = match stage {
+        Stage::Infrastructure(d) => &d.spec.resources,
+        Stage::ResourceSet(d) => &d.spec.resources,
+    };
+    narrow
+        .resources
+        .iter()
+        .filter(|id| resources.iter().any(|r| &r.id == *id))
+        .map(String::as_str)
+        .collect()
+}
+
+/// What a narrowed run keeps: the stages, in stage order; the names of the
+/// documents it leaves out; and, by document name, the resources a kept
+/// document is narrowed to because a resource of another kept document names
+/// them across documents (decision 0068).
+pub(crate) struct Scope<'a> {
+    pub(crate) kept: Vec<Stage<'a>>,
+    pub(crate) left_out: Vec<String>,
+    pub(crate) pulled: BTreeMap<String, BTreeSet<String>>,
+}
+
+/// The stages a narrowed run keeps.
+///
+/// `--resource` names ids in one document and not in another: a workflow of an
+/// Infrastructure document and a Configuration Management one, narrowed to the
+/// Infrastructure resource, would otherwise ask the other tool to act on an id
+/// it does not have, and refuse the whole run where that target cannot narrow
+/// at all. A document that has none of the named ids is left out of the run,
+/// and said to be.
+///
+/// Exceptions, taken until nothing new is added:
+/// - A document a kept stage takes its target host from, or imports a value
+///   from, stays and runs whole, even with `--exact`: the host it makes and
+///   the value it produces are what the kept stage needs.
+/// - A kept resource that names a resource of another document stays
+///   connected to it. Unless `--exact`, a cross-document `dependsOn` keeps
+///   that document, narrowed to the resource named and its own ancestors, as
+///   an ancestor in the same document would be kept. A cross-document
+///   `notifies` keeps the notified document, narrowed to the notified
+///   resource, so the notify is run rather than left pending. A kept resource
+///   is a named one or, unless `--exact`, one of their ancestors; every
+///   resource of a document that runs whole is kept.
+/// - An endpoint leaves nothing out: whether a document has the host is the
+///   tool's to decide when it narrows.
+pub(crate) fn narrowed_scope<'a>(
+    stages: Vec<Stage<'a>>,
+    narrow: Option<&meridian_sdk::Narrowing>,
+) -> Scope<'a> {
+    let Some(narrow) = narrow.filter(|n| !n.resources.is_empty()) else {
+        return Scope {
+            kept: stages,
+            left_out: Vec::new(),
+            pulled: BTreeMap::new(),
+        };
+    };
+    let named: Vec<BTreeSet<String>> = stages
+        .iter()
+        .map(|stage| {
+            named_resources(stage, narrow)
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        })
+        .collect();
+    let mut pulled: Vec<BTreeSet<String>> = vec![BTreeSet::new(); stages.len()];
+    let mut whole = vec![false; stages.len()];
+    let kept = |named: &BTreeSet<String>, pulled: &BTreeSet<String>, whole: bool| {
+        whole || !named.is_empty() || !pulled.is_empty()
+    };
+    loop {
+        let mut changed = false;
+        // Resources of a kept stage that name another document's.
+        for i in 0..stages.len() {
+            if !kept(&named[i], &pulled[i], whole[i]) {
+                continue;
+            }
+            let resources = resources_of(&stages[i]);
+            let acted: BTreeSet<&str> = if whole[i] {
+                resources.iter().map(|r| r.id.as_str()).collect()
+            } else {
+                let start = named[i].iter().chain(&pulled[i]).map(String::as_str);
+                in_document_closure(resources, start, narrow.exact)
+            };
+            for resource in resources.iter().filter(|r| acted.contains(r.id.as_str())) {
+                let depends = resource
+                    .depends_on
+                    .iter()
+                    .filter(|_| !narrow.exact)
+                    .filter(|d| d.crosses())
+                    .map(|d| (&d.document, &d.resource));
+                let notifies = resource
+                    .notifies
+                    .iter()
+                    .filter(|n| n.crosses())
+                    .map(|n| (&n.document, &n.resource));
+                for (document, id) in depends.chain(notifies) {
+                    let Some(j) = stages.iter().position(|s| &s.id().name == document) else {
+                        // Not selected: the run orders and notifies only
+                        // what it runs, as an unnarrowed run does.
+                        continue;
+                    };
+                    if !whole[j] && !named[j].contains(id) && pulled[j].insert(id.clone()) {
+                        changed = true;
+                    }
+                }
+            }
+        }
+        // Documents a kept stage takes its host or a value from.
+        for i in 0..stages.len() {
+            if whole[i] || !named[i].is_empty() {
+                continue;
+            }
+            let name = stages[i].id().name;
+            let needed = stages.iter().enumerate().any(|(j, other)| {
+                kept(&named[j], &pulled[j], whole[j])
+                    && (takes_host_from(other, &name) || imports_from(other, &name))
+            });
+            if needed {
+                whole[i] = true;
+                pulled[i].clear();
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let keep: Vec<bool> = (0..stages.len())
+        .map(|i| kept(&named[i], &pulled[i], whole[i]))
+        .collect();
+    // A name no document has was refused before the run started, so a
+    // narrowing that keeps nothing cannot reach here; run everything rather
+    // than nothing if it does.
+    if !keep.iter().any(|kept| *kept) {
+        return Scope {
+            kept: stages,
+            left_out: Vec::new(),
+            pulled: BTreeMap::new(),
+        };
+    }
+    let mut scope = Scope {
+        kept: Vec::new(),
+        left_out: Vec::new(),
+        pulled: BTreeMap::new(),
+    };
+    for ((stage, keeps), ids) in stages.into_iter().zip(keep).zip(pulled) {
+        if !keeps {
+            scope.left_out.push(stage.id().name);
+            continue;
+        }
+        if !ids.is_empty() {
+            scope.pulled.insert(stage.id().name, ids);
+        }
+        scope.kept.push(stage);
+    }
+    scope
+}
+
+/// The resources a stage declares.
+fn resources_of<'a>(stage: &Stage<'a>) -> &'a [meridian_ir::Resource] {
+    match *stage {
+        Stage::Infrastructure(d) => &d.spec.resources,
+        Stage::ResourceSet(d) => &d.spec.resources,
+    }
+}
+
+/// `start` and, unless `exact`, every resource of the same document they
+/// depend on, directly or through others.
+fn in_document_closure<'r, 's>(
+    resources: &'r [meridian_ir::Resource],
+    start: impl Iterator<Item = &'s str>,
+    exact: bool,
+) -> BTreeSet<&'r str> {
+    let mut found: BTreeSet<&str> = start
+        .filter_map(|id| resources.iter().find(|r| r.id == id).map(|r| r.id.as_str()))
+        .collect();
+    if exact {
+        return found;
+    }
+    let mut queue: Vec<&str> = found.iter().copied().collect();
+    while let Some(id) = queue.pop() {
+        let Some(resource) = resources.iter().find(|r| r.id == id) else {
+            continue;
+        };
+        for dependency in resource.depends_on.iter().filter(|d| !d.crosses()) {
+            if let Some(r) = resources.iter().find(|r| r.id == dependency.resource) {
+                if found.insert(r.id.as_str()) {
+                    queue.push(r.id.as_str());
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The narrowing `stage` is handed: the run's, with the resources another
+/// kept document pulled into it across documents.
+pub(crate) fn stage_narrowing(
+    narrow: Option<&meridian_sdk::Narrowing>,
+    pulled: &BTreeMap<String, BTreeSet<String>>,
+    stage: &Stage<'_>,
+) -> Option<meridian_sdk::Narrowing> {
+    let mut narrowing = narrow.cloned()?;
+    if let Some(ids) = pulled.get(&stage.id().name) {
+        for id in ids {
+            if !narrowing.resources.contains(id) {
+                narrowing.resources.push(id.clone());
+            }
+        }
+    }
+    Some(narrowing)
+}
+
+/// Whether `stage` runs on the host `name` makes.
+fn takes_host_from(stage: &Stage<'_>, name: &str) -> bool {
+    let Stage::ResourceSet(d) = stage else {
+        return false;
+    };
+    d.spec.target_host.as_ref().is_some_and(|host| {
+        host.from == meridian_ir::TARGET_HOST_FROM_INFRASTRUCTURE && host.r#ref == name
+    })
+}
+
+/// Whether `stage` is handed a value `name` produces.
+fn imports_from(stage: &Stage<'_>, name: &str) -> bool {
+    stage.imports().iter().any(|import| import.r#ref == name)
+}
+
 /// How many documents of `bundle` a selector picks. A run that picks none
 /// does nothing, which a caller will usually want to say out loud.
 pub fn selected(bundle: &Bundle, selector: &Selector, data: &Data) -> usize {

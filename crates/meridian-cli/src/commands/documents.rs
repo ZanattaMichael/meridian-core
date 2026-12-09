@@ -66,6 +66,103 @@ pub(crate) fn load(
     Ok(bundle)
 }
 
+/// `meridian validate`: what the documents are, and with `--portable` every
+/// resource that would compile for some targets only.
+///
+/// A `runtimeWhen` is text in the tool's own language: four targets read one
+/// and fourteen refuse the document, so a document that carries one can be
+/// applied to some tools and not others. `meridian lint` warns about it;
+/// `--portable` is how a project that moves between tools asks `validate` to
+/// refuse it outright, and it is the only check the flag makes today.
+pub(crate) fn validate(bundle: &Bundle, portable: bool) -> Result<(), Failure> {
+    let refusals = if portable {
+        portable_refusals(bundle)
+    } else {
+        Vec::new()
+    };
+    if !refusals.is_empty() {
+        let problems: Vec<Problem> = refusals.iter().map(|(p, _)| p.clone()).collect();
+        for problem in &problems {
+            eprintln!(
+                "error: {}:{}:{}: {}",
+                problem.file, problem.line, problem.column, problem.message
+            );
+        }
+        if json_output() {
+            emit(
+                false,
+                body([
+                    ("documents", 0.into()),
+                    (
+                        "diagnostics",
+                        refusals
+                            .iter()
+                            .map(|(p, path)| diagnostic(p, path))
+                            .collect(),
+                    ),
+                ]),
+            );
+        }
+        report_problems(&problems);
+        return Err(Failure::Reported);
+    }
+    if json_output() {
+        emit(
+            true,
+            body([
+                ("documents", bundle.documents.len().into()),
+                ("diagnostics", serde_json::json!([])),
+            ]),
+        );
+    } else {
+        outln!("{} valid", count(bundle.documents.len(), "document"));
+    }
+    Ok(())
+}
+
+/// One diagnostic of the `validate` JSON object: the shape
+/// `schemas/output/validate.schema.json` declares.
+fn diagnostic(problem: &Problem, path: &str) -> serde_json::Value {
+    serde_json::json!({
+        "file": problem.file,
+        "line": problem.line,
+        "column": problem.column,
+        "path": path,
+        "message": problem.message,
+    })
+}
+
+/// Every resource of `bundle` that carries a `runtimeWhen`, as a problem at its
+/// own line and the field's path, in document order.
+fn portable_refusals(bundle: &Bundle) -> Vec<(Problem, String)> {
+    let mut refusals = Vec::new();
+    for document in &bundle.documents {
+        for (i, resource) in document.resources().iter().enumerate() {
+            let condition = resource.runtime_when.trim();
+            if condition.is_empty() {
+                continue;
+            }
+            refusals.push((
+                Problem {
+                    level: Level::Error,
+                    title: command_name().to_owned(),
+                    message: format!(
+                        "resource {:?} [{}]: {}",
+                        resource.id,
+                        meridian_tooling::lint::NON_PORTABLE_RUNTIME_CONDITION,
+                        meridian_tooling::lint::non_portable_runtime_condition_message(condition)
+                    ),
+                    file: resource.pos.file.clone(),
+                    line: resource.pos.line,
+                    column: resource.pos.column,
+                },
+                format!("spec.resources[{i}].runtimeWhen"),
+            ));
+        }
+    }
+    refusals
+}
+
 /// What a run does with the teardown documents stored beside its sources
 /// (decision 0062).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

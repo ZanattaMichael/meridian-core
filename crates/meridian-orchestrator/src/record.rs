@@ -151,6 +151,11 @@ pub struct RunRecord {
     pub host: String,
     /// The label selector the run was narrowed with; empty for none.
     pub selector: String,
+    /// The `metadata.name` of every document the run loaded, sorted. This,
+    /// not the paths in `command`, is what tells two runs of the same
+    /// documents apart: a name is the same in every checkout and on every
+    /// machine. Empty in a record written before it was kept.
+    pub documents: Vec<String>,
     pub started: String,
     /// Empty while the run is going.
     pub finished: String,
@@ -237,6 +242,10 @@ impl RunRecord {
             ("user", text(&self.user)),
             ("host", text(&self.host)),
             ("selector", text(&self.selector)),
+            (
+                "documents",
+                Value::List(self.documents.iter().map(|d| text(d)).collect()),
+            ),
             ("started", text(&self.started)),
             ("finished", text(&self.finished)),
             ("status", text(self.status.as_str())),
@@ -307,6 +316,16 @@ impl RunRecord {
             user: text("user"),
             host: text("host"),
             selector: text("selector"),
+            documents: match map.get("documents") {
+                Some(Value::List(names)) => names
+                    .iter()
+                    .filter_map(|name| match name {
+                        Value::String(name) => Some(name.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            },
             started: text("started"),
             finished: text("finished"),
             status: RunStatus::parse(&text("status")),
@@ -405,6 +424,7 @@ mod tests {
             user: "mike".to_owned(),
             host: "build-07".to_owned(),
             selector: "env=prod".to_owned(),
+            documents: vec!["network".to_owned(), "web".to_owned()],
             started: "2026-11-17T09:14:03.000Z".to_owned(),
             finished: String::new(),
             status: RunStatus::Running,

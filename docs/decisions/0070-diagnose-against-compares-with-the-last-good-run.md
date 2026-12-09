@@ -17,9 +17,15 @@
   readers would drift apart.
 - **`--against` takes `last-good` or a run id.** `last-good` resolves to the
   most recent successful run, earlier than the failed one, of the same target
-  and the same document; the run
+  and the same documents; the run
   record carries both, so a name that resolves to a run of another target is
-  refused rather than compared. Only an apply is a baseline: a plan's artifact
+  refused rather than compared.
+- **Runs are matched by document name, not by path.** The record keeps the
+  sorted `metadata.name` of every document the run loaded, and two runs are
+  of the same documents when those lists are equal. The path typed differs
+  between `site.yaml`, `./site.yaml` and another checkout's absolute path,
+  while the name does not. A record written before the names were kept
+  matches nothing. Only an apply is a baseline: a plan's artifact
   is not kept in `history/`, so comparing with one could only ever be by hash.
 - **The result is one object with one added member.** The comparison is a
   `comparison` member of the existing `diagnose` object, not a second shape

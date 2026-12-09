@@ -79,6 +79,10 @@ pub(crate) struct Run<'a> {
     pub(crate) incoming: BTreeMap<StageId, Vec<(meridian_sdk::MeridianRun, ActionStatus)>>,
     /// The stages this run runs.
     pub(crate) in_run: Vec<StageId>,
+    /// By document name, the resources a narrowed run acts on in that
+    /// document because a kept resource of another one names them across
+    /// documents (decision 0068).
+    pub(crate) pulled: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// A stage, compiled.
@@ -586,7 +590,8 @@ impl Run<'_> {
                 Ok(context) => context,
                 Err(why) => return fail(report, Reason::StateFailed, why),
             };
-        context.narrow = narrowing_for(&graph, self.options.narrow.as_ref());
+        let narrow = stage_narrowing(self.options.narrow.as_ref(), &self.pulled, &stage);
+        context.narrow = narrowing_for(&graph, narrow.as_ref());
         context.saved_plan = saved_plan;
         // More of the tool's own output, when asked for this stage. Its lines
         // are masked as every tool line is.
@@ -1192,8 +1197,11 @@ impl Run<'_> {
         // artifact, or it would run against everything the document says. A
         // target says so in its capabilities; every plugin built before the
         // field reports false, so a narrowed run of it is refused here rather
-        // than silently running against every endpoint or resource.
-        if let Some(narrow) = self.options.narrow.as_ref() {
+        // than silently running against every endpoint or resource. Only a
+        // name this document has can narrow it: one it does not have is left
+        // out of the run, or kept only for the host it makes, and runs whole.
+        let narrow = stage_narrowing(self.options.narrow.as_ref(), &self.pulled, &stage);
+        if let Some(narrow) = narrow.as_ref() {
             let caps = self
                 .registry
                 .target(document.target())
@@ -1209,13 +1217,14 @@ impl Run<'_> {
                     document.target()
                 ));
             }
-            if !narrow.resources.is_empty() && !caps.narrow_resource {
+            let named = named_resources(&stage, narrow);
+            if !named.is_empty() && !caps.narrow_resource {
                 return Read::Failed(format!(
                     "the run is narrowed to the resource(s) {} and target {:?} cannot narrow \
                      its tool to them (unsupported-narrow-resource), so the tool would run \
                      against every resource. Run the whole step, or use a target that maps \
                      --resource onto its tool",
-                    narrow.resources.join(", "),
+                    named.join(", "),
                     document.target()
                 ));
             }
@@ -2100,8 +2109,9 @@ fn order(graph: &meridian_sdk::ResourceGraph) -> Vec<String> {
 /// unless `--exact`, every resource of this document they depend on,
 /// directly or through others. They are sent in the document's declaration
 /// order, the same order the tool is given. A name this document does not
-/// have is passed on as it was given: the narrowing is not this document's
-/// to drop.
+/// have is not passed on: the run has already refused a name no document
+/// has, and a document that has none of them runs whole, which is what a
+/// stage kept for the host it makes does.
 fn narrowing_for(
     graph: &meridian_sdk::ResourceGraph,
     narrow: Option<&meridian_sdk::Narrowing>,
@@ -2123,19 +2133,15 @@ fn narrowing_for(
             }
         }
     }
-    let mut resources: Vec<String> = graph
+    let resources: Vec<String> = graph
         .resources
         .iter()
         .filter(|r| wanted.contains(r.id.as_str()))
         .map(|r| r.id.clone())
         .collect();
-    resources.extend(
-        narrow
-            .resources
-            .iter()
-            .filter(|id| !graph.resources.iter().any(|r| &r.id == *id))
-            .cloned(),
-    );
+    if resources.is_empty() && narrow.endpoints.is_empty() {
+        return None;
+    }
     Some(meridian_sdk::Narrowing {
         resources,
         ..narrow.clone()

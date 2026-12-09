@@ -27,7 +27,10 @@ is present. Decision 0061 explicitly deferred that shape to this record.
   tool's absent state (a `service` stopped **and** disabled; a `package`,
   `file`, `user`, `group`, `cron` or `packageRepository` `absent`), in the
   reverse of the document's order, each carrying the identity (`name`, `path`)
-  the tool needs to find what it made. A resource the inverse cannot express —
+  the tool needs to find what it made, and whatever that identity is built
+  from: a `cron`'s `command` and `user`, and an apt repository's `url`,
+  `distribution` and `components`, because Salt matches it by the whole source
+  line. A resource the inverse cannot express —
   an `exec`, a native type Meridian does not know, or a value built from
   `${...}` — is left out and named in the output with the rule
   `unsupported-destroy`.

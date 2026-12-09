@@ -182,6 +182,7 @@ An artifact's hash covers every file's path and content, so it is reproducible.
   "user": "mike",
   "host": "build-07",
   "selector": "",
+  "documents": ["network", "web"],
   "started": "2026-11-17T09:14:03.204Z",
   "finished": "2026-11-17T09:15:11.910Z",
   "status": "failed",
@@ -210,6 +211,7 @@ An artifact's hash covers every file's path and content, so it is reproducible.
 | `status` | `running`, `succeeded` or `failed`. A run that was stopped with Ctrl-C or by a time limit is `failed`, with a step whose `reason` says which; a run that was killed stays `running` |
 | `resumes` | the run this one continued, when it was started with `--resume` |
 | `selector` | the `-l` selection, when there was one |
+| `documents` | the sorted `metadata.name` of every document the run loaded. [`diagnose --against`](cli.md#diagnose) compares runs by these, never by the paths in `command` |
 | `tools` | each plugin the run reached, by the name documents select: `binary` (empty for a target compiled into `meridian`), `sdk` (the SDK release the plugin reports it was built against, the only build identity the protocol carries), `version` (the tool's own version, as the plugin reports it; empty when it does not read one, and then unknown rather than assumed) and `artifact` (the hash of the last artifact that plugin was handed). One entry per plugin, not per step: a run pins one binary per plugin |
 | a step's `inputs` | the hash of the values the step handed its tool — its `spec.imports` and the run's data — leaving out every sensitive one (an import marked `sensitive`, or a sensitive output), since an unkeyed digest of a secret lets a guess be confirmed offline. Never a value; empty when it handed none |
 

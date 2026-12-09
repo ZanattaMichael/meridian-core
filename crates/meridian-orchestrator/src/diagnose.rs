@@ -397,6 +397,7 @@ mod tests {
             user: String::new(),
             host: String::new(),
             selector: String::new(),
+            documents: Vec::new(),
             started: String::new(),
             finished: String::new(),
             status: RunStatus::Failed,

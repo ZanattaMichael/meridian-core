@@ -299,7 +299,11 @@ fn a_pruned_snapshot_is_compared_by_hash_and_says_so() {
 fn a_named_run_of_another_document_is_refused() {
     let dir = scratch("other");
     // A run of another document, which succeeded.
-    fs::write(dir.join("other.yaml"), document("elsewhere")).unwrap();
+    fs::write(
+        dir.join("other.yaml"),
+        document("elsewhere").replace("name: network", "name: other"),
+    )
+    .unwrap();
     let other = meridian(&dir, &["apply", "other.yaml"]);
     assert_eq!(other.status.code(), Some(0), "{}", stderr(&other));
     let other_id = run_ids(&dir)[0].clone();
@@ -320,8 +324,40 @@ fn a_named_run_of_another_document_is_refused() {
     let out = meridian(&dir, &["diagnose", "--against", &other_id]);
     assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
     assert!(
-        stderr(&out).contains(&format!("run {other_id} is a run of another document")),
+        stderr(&out).contains(&format!(
+            "run {other_id} is a run of other documents (other; this run: network)"
+        )),
         "{}",
+        stderr(&out)
+    );
+}
+
+#[test]
+fn the_same_document_by_another_path_is_compared() {
+    // Runs are matched by `metadata.name`, so `site.yaml` and `./site.yaml`
+    // (or another checkout's absolute path) are the same document.
+    let dir = scratch("path-spelling");
+    fs::write(dir.join("site.yaml"), document("hello")).unwrap();
+    let good = meridian(&dir, &["apply", "site.yaml"]);
+    assert_eq!(good.status.code(), Some(0), "{}", stderr(&good));
+    let good_id = run_ids(&dir)[0].clone();
+    fs::write(
+        dir.join("site.yaml"),
+        document("hello").replace(
+            "        content: hello\n",
+            "        content: hello\n    - id: banner\n      type: file\n      params:\n        content: FAIL\n",
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        meridian(&dir, &["apply", "./site.yaml"]).status.code(),
+        Some(1)
+    );
+    let out = meridian(&dir, &["diagnose", "--against", "last-good"]);
+    assert!(
+        stdout(&out).contains(&format!("against {good_id}")),
+        "{}{}",
+        stdout(&out),
         stderr(&out)
     );
 }

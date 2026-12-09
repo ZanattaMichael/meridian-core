@@ -47,6 +47,22 @@
   so a run with one is not refused on an endpoint's account. A run whose
   documents declare no host at all has no endpoint to name, so every
   `--endpoint` is refused.
+- **A document that has none of the named resources is left out of the run.**
+  `--resource` names ids one document has and another does not: asked to act
+  on none of them, a tool has nothing to narrow to, and a target that cannot
+  narrow at all would refuse the run over a name its document never had. The
+  document is not part of the run, and the run's warnings name it. Exceptions:
+  - A document that a kept stage takes its target host from, or imports a
+    value from, runs whole, even with `--exact`: the host it makes and the
+    value it produces are what that stage needs.
+  - A cross-document `dependsOn` ([0068](0068-a-dependency-or-notify-can-name-another-document.md))
+    of a kept resource keeps the other document, narrowed to the resource
+    named and its own ancestors, unless `--exact`. A cross-document `notifies`
+    keeps the notified document, narrowed to the notified resource, so the
+    notify runs instead of being left pending.
+
+  An `--endpoint` leaves nothing out — whether a document has the host is the
+  tool's to decide when it narrows.
 - **`--resource` brings the resources it depends on.** Meridian takes the
   transitive `dependsOn` closure within the document and sends it, in the
   document's own order. Several tools that can narrow do not pull a dependency

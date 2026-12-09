@@ -128,9 +128,18 @@ fn compared(
                 ))
             })?;
         if !compare::same_documents(&good, run) {
+            let names = |record: &record::RunRecord| {
+                if record.documents.is_empty() {
+                    "no recorded document names".to_owned()
+                } else {
+                    record.documents.join(", ")
+                }
+            };
             return Err(Failure::Message(format!(
-                "run {against} is a run of another document (`{}`), so the two are not compared",
-                good.command
+                "run {against} is a run of other documents ({}; this run: {}), so the two are \
+                 not compared",
+                names(&good),
+                names(run)
             )));
         }
         if let Some(step) = steps.iter().find(|step| {

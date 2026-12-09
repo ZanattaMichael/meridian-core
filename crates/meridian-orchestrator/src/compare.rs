@@ -126,22 +126,12 @@ impl Comparison {
     }
 }
 
-/// The documents of a run, read from the command that was typed: the words
-/// after the mode, up to the first option. Two runs of the same document are
-/// compared; a run of another one is refused rather than compared.
-pub fn documents_of(command: &str) -> Vec<String> {
-    command
-        .split_whitespace()
-        .skip(1)
-        .take_while(|word| !word.starts_with('-'))
-        .map(str::to_owned)
-        .collect()
-}
-
-/// Whether two runs are runs of the same documents.
+/// Whether two runs are runs of the same documents: the same set of
+/// `metadata.name`s. The paths typed are not compared, so `site.yaml`,
+/// `./site.yaml` and another checkout's absolute path are the same documents.
+/// A record written before the names were kept matches nothing.
 pub fn same_documents(left: &RunRecord, right: &RunRecord) -> bool {
-    let (a, b) = (documents_of(&left.command), documents_of(&right.command));
-    !a.is_empty() && a == b
+    !left.documents.is_empty() && left.documents == right.documents
 }
 
 /// The newest successful apply, earlier than the failed run, in which every
@@ -334,6 +324,7 @@ mod tests {
             user: String::new(),
             host: String::new(),
             selector: String::new(),
+            documents: vec!["web".to_owned()],
             started: String::new(),
             finished: String::new(),
             status,
@@ -434,7 +425,7 @@ mod tests {
             vec![step("web", StepStatus::Succeeded, "sha256:old", "")],
             "1.0.0",
         );
-        other.command = "apply other.yaml".to_owned();
+        other.documents = vec!["other".to_owned()];
         backend
             .put(
                 &crate::record::run_key(&other.id),
@@ -579,16 +570,26 @@ mod tests {
     }
 
     #[test]
-    fn the_documents_of_a_run_are_read_from_the_command() {
-        assert_eq!(
-            documents_of("apply site.yaml --yes"),
-            ["site.yaml".to_owned()]
+    fn runs_are_matched_by_document_name_not_by_the_path_typed() {
+        let left = run(
+            "2026-11-17T09-00-00Z-0001",
+            RunStatus::Succeeded,
+            vec![],
+            "1.0.0",
         );
-        assert_eq!(
-            documents_of("plan a.yaml b.yaml --target fake"),
-            ["a.yaml".to_owned(), "b.yaml".to_owned()]
+        let mut right = run(
+            "2026-11-18T09-00-00Z-0002",
+            RunStatus::Failed,
+            vec![],
+            "1.0.0",
         );
-        assert!(documents_of("apply").is_empty());
+        right.command = "apply /home/someone/checkout/./site.yaml".to_owned();
+        assert!(same_documents(&left, &right));
+        right.documents = vec!["other".to_owned()];
+        assert!(!same_documents(&left, &right));
+        // A record written before the names were kept is never a match.
+        right.documents = Vec::new();
+        assert!(!same_documents(&right, &right));
     }
 
     #[test]
