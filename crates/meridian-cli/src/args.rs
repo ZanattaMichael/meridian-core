@@ -79,7 +79,10 @@ pub(crate) enum Command {
         /// Run only the resources named, by id; may be given more than once.
         /// The step's target must be able to narrow its tool to them, or the
         /// run is refused. Their `dependsOn` ancestors run too unless
-        /// --exact. A narrowed plan is not written with --out
+        /// --exact, also across documents. A document that has none of the
+        /// named ids is left out of the run; one a kept document takes its
+        /// host or an import from runs whole, even with --exact. A narrowed
+        /// plan is not written with --out
         #[arg(long, value_name = "ID")]
         resource: Vec<String>,
         /// With --resource: run exactly the named resources and no others,
@@ -130,7 +133,10 @@ pub(crate) enum Command {
         /// Run only the resources named, by id; may be given more than once.
         /// The step's target must be able to narrow its tool to them, or the
         /// run is refused. Their `dependsOn` ancestors run too unless
-        /// --exact. A narrowed apply is part of the step: it is not recorded
+        /// --exact, also across documents. A document that has none of the
+        /// named ids is left out of the run; one a kept document takes its
+        /// host or an import from runs whole, even with --exact. A narrowed
+        /// apply is part of the step: it is not recorded
         /// as applied, and its outputs are not taken for the step's
         #[arg(long, value_name = "ID", conflicts_with = "plan")]
         resource: Vec<String>,

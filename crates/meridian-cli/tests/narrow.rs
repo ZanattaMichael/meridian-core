@@ -204,6 +204,77 @@ fn exact_warns_that_dependencies_are_still_included() {
 // Appended tests for issue 216 part 1 review: the dependsOn closure, the
 // names a document must have, and a narrowed apply recorded as partial.
 
+/// A second Infrastructure document, with none of [`INFRA`]'s resources.
+const OTHER: &str = r#"---
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: other
+spec:
+  target: fake
+  resources:
+    - id: cache
+      type: file
+      params:
+        content: cache
+"#;
+
+/// One Infrastructure document that produces an output from a resource, so a
+/// narrowed apply has something it could wrongly claim for the step.
+const OUTPUTS: &str = r#"apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: network
+spec:
+  target: fake
+  resources:
+    - id: vm
+      type: file
+      params:
+        content: 10.0.0.5
+  outputs:
+    - name: host
+      value: "${vm.content}"
+"#;
+
+/// A ResourceSet on a host written into the document, reading a value from
+/// the Infrastructure document beside it.
+const IMPORTS: &str = r#"apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: network
+spec:
+  target: fake
+  resources:
+    - id: host_a
+      type: file
+      params:
+        content: 10.0.0.5
+  outputs:
+    - name: a
+      value: "${host_a.content}"
+---
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web
+spec:
+  target: fake
+  targetHost:
+    from: inline
+    host: 10.0.0.5
+  imports:
+    - name: upstream
+      from: output
+      ref: network
+      output: a
+  resources:
+    - id: motd
+      type: file
+      params:
+        content: hello
+"#;
+
 /// One Infrastructure document where `b` depends on `a`.
 const DEPENDS: &str = r#"apiVersion: meridian/v1
 kind: Infrastructure
@@ -374,10 +445,10 @@ fn a_narrowed_apply_is_recorded_as_part_of_the_step() {
 
 #[test]
 fn a_narrowed_apply_reports_no_outputs_as_the_steps() {
-    // The network stage produces two addresses; a narrowed apply of the same
-    // workflow produces them again, but they are what part of the step
-    // produced, so the report does not claim them for the step.
-    let dir = scratch("partial-outputs", BOTH);
+    // The document produces an output from a resource. A narrowed apply of
+    // it produces that output again, but it is what part of the step
+    // produced, so the report does not claim it for the step.
+    let dir = scratch("partial-outputs", OUTPUTS);
     let full = meridian_with(&dir, ON, &["apply", "site.yaml", "--output", "json"]);
     assert!(full.status.success(), "{}", text(&full));
     let full: serde_json::Value = serde_json::from_slice(&full.stdout).expect("one object");
@@ -391,14 +462,7 @@ fn a_narrowed_apply_reports_no_outputs_as_the_steps() {
     let narrowed = meridian_with(
         &dir,
         ON,
-        &[
-            "apply",
-            "site.yaml",
-            "--resource",
-            "motd_a",
-            "--output",
-            "json",
-        ],
+        &["apply", "site.yaml", "--resource", "vm", "--output", "json"],
     );
     assert!(narrowed.status.success(), "{}", text(&narrowed));
     let narrowed: serde_json::Value = serde_json::from_slice(&narrowed.stdout).expect("one object");
@@ -449,4 +513,188 @@ fn a_first_narrowed_apply_records_the_step_as_failed_and_partial() {
     let said = text(&status);
     assert!(status.status.success(), "{said}");
     assert!(said.contains("): partial"), "{said}");
+}
+
+#[test]
+fn a_document_with_none_of_the_named_resources_is_left_out() {
+    // `--resource vm` names `network`'s resource and none of `other`'s.
+    // Handing the name to `other`'s tool would narrow it to nothing, and a
+    // target that cannot narrow refuses the whole run instead, so the
+    // document is left out of it and the run says so.
+    let dir = scratch("left-out", &format!("{INFRA}{OTHER}"));
+    let out = meridian_with(&dir, ON, &["plan", "site.yaml", "--resource", "vm"]);
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("+ create files/vm"), "{said}");
+    assert!(!said.contains("files/cache"), "{said}");
+    assert!(said.contains("is left out"), "{said}");
+    assert!(said.contains("\"other\""), "{said}");
+}
+
+#[test]
+fn a_document_a_kept_stage_imports_from_is_kept() {
+    // `motd` is `web`'s, and `web` reads a value from `network`, which has
+    // none of the named resources. Left out, the import would have nothing to
+    // read; it stays, and runs whole.
+    let dir = scratch("imported", IMPORTS);
+    let out = meridian_with(&dir, ON, &["apply", "site.yaml", "--resource", "motd"]);
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("+ create files/host_a"), "{said}");
+    assert!(said.contains("+ create files/motd"), "{said}");
+    assert!(!said.contains("left out"), "{said}");
+    assert!(!said.contains("deferred"), "{said}");
+}
+
+#[test]
+fn a_document_that_hands_out_the_host_is_kept_and_runs_whole() {
+    // `motd_a` is `web_a`'s. `web_b` has none of it and is left out;
+    // `network` stays, because `web_a` takes its host from it, and runs
+    // whole: no resource of its own was named, so it is not narrowed and its
+    // apply is not part of a step.
+    let dir = scratch("host-whole", BOTH);
+    let out = meridian_with(
+        &dir,
+        ON,
+        &[
+            "apply",
+            "site.yaml",
+            "--resource",
+            "motd_a",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("one object");
+    let stages = report["stages"].as_array().expect("stages");
+    let names: Vec<&str> = stages
+        .iter()
+        .map(|stage| stage["name"].as_str().expect("a name"))
+        .collect();
+    assert_eq!(names, ["network", "web_a"], "{report}");
+    assert_eq!(stages[0]["status"], "applied", "{report}");
+    assert!(
+        !stages[0]["warnings"]
+            .to_string()
+            .contains("not recorded as applied"),
+        "network is not narrowed, so its apply is the whole step: {report}"
+    );
+    assert!(
+        stages[1]["warnings"]
+            .to_string()
+            .contains("not recorded as applied"),
+        "{report}"
+    );
+    let warnings = report["warnings"].to_string();
+    assert!(warnings.contains("web_b"), "{report}");
+    assert!(warnings.contains("left out"), "{report}");
+}
+
+/// An application whose resource waits on a resource of the network, named
+/// across documents (decision 0068).
+const ACROSS: &str = r#"---
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: app
+spec:
+  target: fake
+  resources:
+    - id: unit
+      type: file
+      params:
+        content: app
+      dependsOn:
+        - document: network
+          resource: vm
+"#;
+
+#[test]
+fn a_dependency_in_another_document_is_kept_narrowed_to_it() {
+    // `unit` waits on `network`'s `vm`. Narrowed to `unit`, the network
+    // document stays, narrowed to `vm`: an ancestor in another document runs
+    // as one in the same document would, and `disk` is left alone.
+    let dir = scratch("across", &format!("{INFRA}{ACROSS}"));
+    let out = meridian_with(&dir, ON, &["plan", "site.yaml", "--resource", "unit"]);
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("+ create files/unit"), "{said}");
+    assert!(said.contains("+ create files/vm"), "{said}");
+    assert!(!said.contains("files/disk"), "{said}");
+    assert!(!said.contains("left out"), "{said}");
+}
+
+#[test]
+fn exact_leaves_a_dependency_in_another_document_out() {
+    let dir = scratch("across-exact", &format!("{INFRA}{ACROSS}"));
+    let out = meridian_with(
+        &dir,
+        ON,
+        &["plan", "site.yaml", "--resource", "unit", "--exact"],
+    );
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("+ create files/unit"), "{said}");
+    assert!(!said.contains("files/vm"), "{said}");
+    assert!(said.contains("is left out"), "{said}");
+}
+
+/// A certificate that notifies a page in another document, which also holds a
+/// resource nothing names.
+const NOTIFY_ACROSS: &str = r#"apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web
+spec:
+  target: fake
+  targetHost: {from: inline, host: web1}
+  resources:
+    - id: page
+      type: file
+      params:
+        content: hello
+    - id: banner
+      type: file
+      params:
+        content: banner
+---
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: secrets
+spec:
+  target: fake
+  targetHost: {from: inline, host: vault1}
+  resources:
+    - id: cert
+      type: file
+      params:
+        content: v1
+      notifies:
+        - document: web
+          resource: page
+          action: touch
+"#;
+
+#[test]
+fn a_notify_into_another_document_keeps_it_narrowed_to_the_notified_resource() {
+    // Narrowed to `cert`, `web` would otherwise be left out and the notify
+    // left pending. It stays, narrowed to `page`, so the notify runs.
+    let dir = scratch("notify-across", NOTIFY_ACROSS);
+    let out = meridian_with(
+        &dir,
+        &[("FAKE_NARROW", "on"), ("FAKE_CHANGES", "ids")],
+        &["plan", "site.yaml", "--resource", "cert", "--exact"],
+    );
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("+ create cert"), "{said}");
+    assert!(said.contains("+ create page"), "{said}");
+    assert!(!said.contains("banner"), "{said}");
+    assert!(
+        said.contains("would touch page (secrets/cert changes)"),
+        "{said}"
+    );
+    assert!(!said.contains("left out"), "{said}");
 }
