@@ -73,7 +73,8 @@ pub(crate) fn load(
 /// and fourteen refuse the document, so a document that carries one can be
 /// applied to some tools and not others. `meridian lint` warns about it;
 /// `--portable` is how a project that moves between tools asks `validate` to
-/// refuse it outright, and it is the only check the flag makes today.
+/// refuse it outright. A native type on a target that takes the shared types
+/// is refused the same way (the `native-type` rule).
 pub(crate) fn validate(bundle: &Bundle, portable: bool) -> Result<(), Failure> {
     let refusals = if portable {
         portable_refusals(bundle)
@@ -132,12 +133,45 @@ fn diagnostic(problem: &Problem, path: &str) -> serde_json::Value {
     })
 }
 
-/// Every resource of `bundle` that carries a `runtimeWhen`, as a problem at its
-/// own line and the field's path, in document order.
+/// Whether the target `name` takes every shared configuration management
+/// type, which is when a native type ties a document to it.
+fn takes_shared_types(name: &str) -> bool {
+    meridian_tooling::lint::SHARED_TYPE_TARGETS.contains(&name)
+}
+
+/// Every resource of `bundle` that compiles for some targets only, as a
+/// problem at its own line and the field's path, in document order: one with
+/// a `runtimeWhen`, and one of a tool's own type on a target that takes the
+/// shared types.
 fn portable_refusals(bundle: &Bundle) -> Vec<(Problem, String)> {
     let mut refusals = Vec::new();
     for document in &bundle.documents {
+        let shares = takes_shared_types(document.target());
         for (i, resource) in document.resources().iter().enumerate() {
+            if shares
+                && meridian_sdk::TypeName::read(&resource.r#type).is_native()
+                && !resource.r#type.contains("${")
+            {
+                refusals.push((
+                    Problem {
+                        level: Level::Error,
+                        title: command_name().to_owned(),
+                        message: format!(
+                            "resource {:?} [{}]: {}",
+                            resource.id,
+                            meridian_tooling::lint::NATIVE_TYPE,
+                            meridian_tooling::lint::native_type_message(
+                                &resource.r#type,
+                                document.target()
+                            )
+                        ),
+                        file: resource.pos.file.clone(),
+                        line: resource.pos.line,
+                        column: resource.pos.column,
+                    },
+                    format!("spec.resources[{i}].type"),
+                ));
+            }
             let condition = resource.runtime_when.trim();
             if condition.is_empty() {
                 continue;

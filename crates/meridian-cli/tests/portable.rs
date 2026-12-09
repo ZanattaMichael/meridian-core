@@ -126,3 +126,45 @@ fn every_offending_resource_is_named_not_only_the_first() {
     assert!(text.contains(r#"resource "svc2""#), "{text}");
     assert_eq!(text.lines().count(), 2, "{text}");
 }
+
+#[test]
+fn validate_portable_refuses_a_native_type_and_names_the_shared_one() {
+    let dir = scratch(
+        "portable-native",
+        &format!(
+            "{HOST}    - id: pkg\n      type: ansible.builtin.apt\n      params:\n        name: nginx\n"
+        ),
+    );
+    let out = meridian(&dir, &["validate", "--portable", "site.yaml"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        stderr(&out),
+        "error: site.yaml:16:7: resource \"pkg\" [native-type]: type \"ansible.builtin.apt\" is \
+         ansible's own, so the document compiles for ansible only and no longer moves to \
+         another configuration management target; the shared type \"package\" does the same \
+         on every target\n"
+    );
+    // Without --portable the same document is valid.
+    assert!(meridian(&dir, &["validate", "site.yaml"]).status.success());
+}
+
+#[test]
+fn a_native_type_with_no_shared_equivalent_is_refused_without_a_suggestion() {
+    let dir = scratch(
+        "portable-native-only",
+        &format!(
+            "{HOST}    - id: line\n      type: ansible.builtin.lineinfile\n      params:\n        path: /etc/hosts\n        line: x\n"
+        ),
+    );
+    let out = meridian(
+        &dir,
+        &["--output", "json", "validate", "--portable", "site.yaml"],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let json: serde_json::Value = serde_json::from_str(&stdout(&out)).expect("one JSON object");
+    let diagnostic = &json["diagnostics"][0];
+    assert_eq!(diagnostic["path"], "spec.resources[1].type");
+    let message = diagnostic["message"].as_str().unwrap();
+    assert!(message.contains("[native-type]"), "{message}");
+    assert!(!message.contains("shared type"), "{message}");
+}

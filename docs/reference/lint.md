@@ -177,7 +177,9 @@ six configuration management types.
 
 A type such as `ansible.builtin.lineinfile` or `native/file`
 ([native types](dsl/configuration-management.md#native-types-beside-the-six)) ties the
-document to one target. Marks where it stops being portable.
+document to one target. Marks where it stops being portable, and names the shared type that
+does the same when there is one (`ansible.builtin.apt` → `package`, `pkg.installed` →
+`package`, `native/file` → `file`). `meridian validate --portable` refuses it outright.
 
 ## `non-portable-runtime-condition`
 

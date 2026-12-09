@@ -62,15 +62,19 @@ site.yaml:12:7: spec.resources[1].dependsOn: dependency cycle among 2 resources:
 
 Target checks happen in `compile` ([which check happens when](dsl/index.md#which-check-happens-when)).
 
-`--portable` refuses a document that would compile for some targets only. Today
-that is a document carrying a `runtimeWhen`
+`--portable` refuses a document that would compile for some targets only: one
+carrying a `runtimeWhen`
 ([lint rule](lint.md#non-portable-runtime-condition)), which `ansible`, `chef`,
-`dsc` and `salt` read and every other target refuses; `meridian lint` warns
-about one, and the flag is how a project that moves a document between tools
-asks for it to be refused:
+`dsc` and `salt` read and every other target refuses, and one using a tool's own
+type on a target that takes the shared types (`ansible`, `chef`, `cloud-init`,
+`openvox`, `puppet`, `salt`; [lint rule](lint.md#native-type)), which names the
+shared type to write instead when there is one. `meridian lint` reports both,
+and the flag is how a project that moves a document between tools asks for
+them to be refused:
 
 ```
 site.yaml:12:7: resource "svc" [non-portable-runtime-condition]: runtimeWhen ansible_os_family == 'Debian' is checked by the tool on the node ...
+site.yaml:16:7: resource "pkg" [native-type]: type "ansible.builtin.apt" is ansible's own, ...; the shared type "package" does the same on every target
 ```
 
 A document with no `runtimeWhen` is unaffected, and every other check `validate`
