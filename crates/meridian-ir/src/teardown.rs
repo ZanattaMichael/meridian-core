@@ -40,7 +40,9 @@ pub struct Kept {
 }
 
 /// The inverse of a configuration management document, as DSL text and the
-/// resources it cannot invert. `None` for a document on any other target.
+/// resources it cannot invert. `None` for a document on any other target, and
+/// for one whose every resource is left in place (there is no document to
+/// write: an empty `resources:` list does not read back).
 ///
 /// The text is a whole Meridian document: `destroy` compiles and applies it,
 /// last stage first, in place of the derived inverse, so a hand-edit is what
@@ -60,6 +62,14 @@ pub fn document(doc: &ResourceSet) -> Option<(String, Vec<Kept>)> {
                 reason,
             }),
         }
+    }
+
+    // A document with nothing to remove stores no teardown: an empty
+    // `resources:` list does not read back (a ResourceSet needs one), so the
+    // file would be one the destroy it is meant for could not compile. The
+    // target's own destroy runs instead and names what it cannot remove.
+    if resources.is_empty() {
+        return None;
     }
 
     let mut metadata = vec![(
@@ -113,8 +123,36 @@ fn inverse(resource: &Resource) -> Result<Yaml, String> {
             // `cron` is found by `name` **and** `user`; `packageRepository` by
             // `name` and its `format`. An identity that drops either removes
             // the wrong thing, or nothing.
-            "cron" => ("absent", identity(resource, "name", &["user"])?),
-            "packageRepository" => ("absent", identity(resource, "name", &["format"])?),
+            "cron" => (
+                "absent",
+                // The type refuses to compile without `command`, in the absent
+                // state too, and `salt` matches the job it removes by that
+                // command, so it is carried beside the identity.
+                required(
+                    resource,
+                    identity(resource, "name", &["user"])?,
+                    &["command"],
+                )?,
+            ),
+            "packageRepository" => {
+                // `url` is required in every state; an apt repository is also
+                // removed by a source line built from `distribution` and
+                // `components`. The line is compared whole, and `components`
+                // has a default (`main`), so a teardown that left a non-default
+                // list out would name a line the node does not have: the tool
+                // reports success and the repository stays.
+                let mut names = vec!["url"];
+                if repository_format(resource) == Some("apt") {
+                    names.push("distribution");
+                    if resource.params.contains_key("components") {
+                        names.push("components");
+                    }
+                }
+                (
+                    "absent",
+                    required(resource, identity(resource, "name", &["format"])?, &names)?,
+                )
+            }
             "package" | "user" | "group" => ("absent", identity(resource, "name", &[])?),
             // A directory is removed recursively by `absent`, together with
             // whatever else was put inside it, so Meridian leaves it for the
@@ -181,17 +219,57 @@ fn identity(resource: &Resource, key: &str, extra: &[&str]) -> Result<Yaml, Stri
     Ok(Yaml::Map(pairs))
 }
 
+/// Adds the params the type refuses to compile without, beside the identity.
+/// They do not change which resource is found: a `cron` is still matched by
+/// `name` and `user`, a repository by `name` and `format`. Each must be a
+/// literal, as an identity must, and a resource that has none is kept with a
+/// reason rather than written into a teardown that cannot compile.
+fn required(resource: &Resource, params: Yaml, names: &[&str]) -> Result<Yaml, String> {
+    let Yaml::Map(mut pairs) = params else {
+        unreachable!("identity is a map")
+    };
+    for name in names {
+        let value = resource.params.get(*name).ok_or_else(|| {
+            format!(
+                "the {} has no `{name}`, which its teardown needs to compile, so it is left in \
+                 place",
+                resource.r#type
+            )
+        })?;
+        pairs.push(((*name).to_owned(), literal(name, value)?));
+    }
+    Ok(Yaml::Map(pairs))
+}
+
+/// A repository's `format`, as the document spells it.
+fn repository_format(resource: &Resource) -> Option<&str> {
+    match resource.params.get("format") {
+        Some(Value::String(format)) => Some(format.as_str()),
+        _ => None,
+    }
+}
+
 /// A param value as YAML, refused when it is not a literal.
 fn literal(name: &str, value: &Value) -> Result<Yaml, String> {
-    if let Value::String(text) = value {
-        if text.contains("${") {
-            return Err(format!(
-                "the {name} is not a literal, so Meridian will not guess it into the teardown \
-                 document"
-            ));
-        }
+    if !is_literal(value) {
+        return Err(format!(
+            "the {name} is not a literal, so Meridian will not guess it into the teardown \
+             document"
+        ));
     }
     Ok(value_node(value))
+}
+
+/// Whether a value, or anything inside a list or a map, is a literal: a
+/// `${...}` reference is not, because the value it read may no longer be in
+/// scope in the teardown document.
+fn is_literal(value: &Value) -> bool {
+    match value {
+        Value::String(text) => !text.contains("${"),
+        Value::List(items) => items.iter().all(is_literal),
+        Value::Map(map) => map.values().all(is_literal),
+        _ => true,
+    }
 }
 
 /// A host the document is applied to, carried into the teardown document
@@ -329,7 +407,10 @@ mod tests {
     fn a_non_literal_identity_is_kept_rather_than_guessed() {
         let doc = set(
             "salt",
-            vec![resource("pkg", "package", &[("name", "${var.pkg}")])],
+            vec![
+                resource("pkg", "package", &[("name", "${var.pkg}")]),
+                resource("svc", "service", &[("name", "nginx")]),
+            ],
         );
         let (text, kept) = document(&doc).unwrap();
         assert_eq!(kept.len(), 1);
@@ -342,11 +423,23 @@ mod tests {
         let doc = set(
             "salt",
             vec![
-                resource("job", "cron", &[("name", "nightly"), ("user", "deploy")]),
+                resource(
+                    "job",
+                    "cron",
+                    &[
+                        ("name", "nightly"),
+                        ("user", "deploy"),
+                        ("command", "/usr/local/bin/backup"),
+                    ],
+                ),
                 resource(
                     "repo",
                     "packageRepository",
-                    &[("name", "nginx"), ("format", "deb822")],
+                    &[
+                        ("name", "nginx"),
+                        ("format", "yum"),
+                        ("url", "https://packages.example.com/rpm"),
+                    ],
                 ),
             ],
         );
@@ -354,14 +447,139 @@ mod tests {
         assert!(kept.is_empty(), "{kept:?}");
         // `cron.absent` is found by name and user; a repository by its format.
         assert!(text.contains("user: deploy"), "{text}");
-        assert!(text.contains("format: deb822"), "{text}");
+        assert!(text.contains("format: yum"), "{text}");
+        // The type refuses to compile without these, in the absent state too,
+        // and `salt` matches the job it removes by its command.
+        assert!(text.contains("command: /usr/local/bin/backup"), "{text}");
+        assert!(
+            text.contains("url: https://packages.example.com/rpm"),
+            "{text}"
+        );
+        // A yum repository takes no `distribution`.
+        assert!(!text.contains("distribution"), "{text}");
+    }
+
+    #[test]
+    fn an_apt_repository_carries_the_distribution_its_line_is_built_from() {
+        let doc = set(
+            "ansible",
+            vec![resource(
+                "repo",
+                "packageRepository",
+                &[
+                    ("name", "nginx"),
+                    ("format", "apt"),
+                    ("url", "https://packages.example.com/debian"),
+                    ("distribution", "bookworm"),
+                ],
+            )],
+        );
+        let (text, kept) = document(&doc).unwrap();
+        assert!(kept.is_empty(), "{kept:?}");
+        assert!(text.contains("distribution: bookworm"), "{text}");
+    }
+
+    #[test]
+    fn an_apt_repository_carries_a_non_default_components_list() {
+        // Salt names an apt repository by its whole source line, and
+        // `components` defaults to `main`: a teardown that left a non-default
+        // list out would name `deb <url> <distribution> main`, a line the node
+        // does not have, so `pkgrepo.absent` would report success and remove
+        // nothing.
+        let mut repo = resource(
+            "repo",
+            "packageRepository",
+            &[
+                ("name", "nginx"),
+                ("format", "apt"),
+                ("url", "https://packages.example.com/debian"),
+                ("distribution", "bookworm"),
+            ],
+        );
+        repo.params.insert(
+            "components".to_owned(),
+            Value::List(vec![
+                Value::String("main".to_owned()),
+                Value::String("contrib".to_owned()),
+            ]),
+        );
+        let (text, kept) = document(&set("salt", vec![repo])).unwrap();
+        assert!(kept.is_empty(), "{kept:?}");
+        assert!(text.contains("components:"), "{text}");
+        assert!(text.contains("- main"), "{text}");
+        assert!(text.contains("- contrib"), "{text}");
+    }
+
+    #[test]
+    fn a_non_literal_components_list_is_kept() {
+        // The teardown document is compiled on its own, where a `${...}` the
+        // source read is no longer in scope.
+        let mut repo = resource(
+            "repo",
+            "packageRepository",
+            &[
+                ("name", "nginx"),
+                ("format", "apt"),
+                ("url", "https://packages.example.com/debian"),
+                ("distribution", "bookworm"),
+            ],
+        );
+        repo.params.insert(
+            "components".to_owned(),
+            Value::List(vec![Value::String("${var.component}".to_owned())]),
+        );
+        let doc = set(
+            "salt",
+            vec![repo, resource("pkg", "package", &[("name", "nginx")])],
+        );
+        let (text, kept) = document(&doc).unwrap();
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert!(kept[0].reason.contains("components"), "{kept:?}");
+        assert!(kept[0].reason.contains("not a literal"), "{kept:?}");
+        assert!(!text.contains("var.component"), "{text}");
+    }
+
+    #[test]
+    fn a_resource_missing_a_param_its_teardown_needs_is_kept() {
+        let doc = set(
+            "ansible",
+            vec![
+                resource("job", "cron", &[("name", "nightly")]),
+                resource("pkg", "package", &[("name", "nginx")]),
+            ],
+        );
+        let (text, kept) = document(&doc).unwrap();
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert!(kept[0].reason.contains("command"), "{kept:?}");
+        assert!(!text.contains("nightly"), "{text}");
+        assert!(text.contains("pkg"), "{text}");
+    }
+
+    #[test]
+    fn a_document_with_nothing_to_remove_stores_no_teardown() {
+        // Every resource is an `exec`, which has no inverse. A teardown with
+        // an empty `resources:` list would not read back, so none is written
+        // and the target's own destroy names what it cannot remove.
+        let doc = set(
+            "ansible",
+            vec![resource(
+                "migrate",
+                "exec",
+                &[("command", "/usr/bin/migrate")],
+            )],
+        );
+        assert!(document(&doc).is_none());
     }
 
     #[test]
     fn a_directory_is_left_in_place() {
         let mut confs = resource("confs", "file", &[("path", "/etc/nginx/conf.d")]);
         confs.state = "directory".to_owned();
-        let (text, kept) = document(&set("ansible", vec![confs])).unwrap();
+        let doc = set(
+            "ansible",
+            vec![confs, resource("pkg", "package", &[("name", "nginx")])],
+        );
+        let (text, kept) = document(&doc).unwrap();
         assert_eq!(kept.len(), 1, "{kept:?}");
         assert!(kept[0].reason.contains("recursively"), "{kept:?}");
         assert!(!text.contains("confs"), "{text}");

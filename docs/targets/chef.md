@@ -287,8 +287,10 @@ Chef keeps no record of what a recipe declared, so `meridian destroy` compiles t
 | `execute`, or a resource with no absent action | left in place, and named in the output with `unsupported-destroy` |
 
 The resources run in the reverse of the recipe's order, so a service is stopped before the
-package it needs is removed, and the guards and notifications of the forward recipe have no
-meaning in the inverse. The inverse is a cookbook of its own, `cookbooks/<cookbook>_destroy`,
+package it needs is removed. A notification has no meaning in the inverse, so it is dropped. A
+guard stays: `runtimeWhen` is compiled into an `only_if`, and a resource the forward converge
+skipped on this node is a resource the destroy must not remove from it.
+The inverse is a cookbook of its own, `cookbooks/<cookbook>_destroy`,
 so `chef-run` reaches it as it reaches any cookbook's default recipe. The compiled artifact is
 unchanged: the destroy cookbook is written only when a destroy runs. A property that reads a
 secret from the node is dropped, because a destroy is not handed the document's secrets.
