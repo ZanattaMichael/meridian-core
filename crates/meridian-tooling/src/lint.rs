@@ -33,6 +33,25 @@ use crate::syntax::{line_kind, LineKind, Span};
 /// with a `runtimeWhen` is valid, and compiles for the target that reads it.
 pub const NON_PORTABLE_RUNTIME_CONDITION: &str = "non-portable-runtime-condition";
 
+/// The targets whose `Capabilities::runtime_condition` is true, sorted. A test
+/// in `tests/lint.rs` holds this list to the plugins' own capability.
+pub const RUNTIME_CONDITION_TARGETS: &[&str] = &["ansible", "chef", "dsc", "salt"];
+
+/// The message of [`NON_PORTABLE_RUNTIME_CONDITION`] for one `runtimeWhen`,
+/// shared by the linter and `validate --portable`.
+pub fn non_portable_runtime_condition_message(condition: &str) -> String {
+    let targets = match RUNTIME_CONDITION_TARGETS.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => RUNTIME_CONDITION_TARGETS.join(", "),
+    };
+    format!(
+        "runtimeWhen {} is checked by the tool on the node, not by Meridian, so this \
+         document compiles for {targets} only; a compile-time when is decided here and \
+         compiles for any target",
+        condition.trim()
+    )
+}
+
 /// One lint rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rule {
@@ -345,12 +364,7 @@ impl Ctx<'_> {
             self.report(
                 NON_PORTABLE_RUNTIME_CONDITION,
                 self.at(r, "runtimeWhen"),
-                format!(
-                    "runtimeWhen {} is checked by the tool on the node, not by Meridian, so \
-                     this document compiles for ansible, chef, dsc and salt only; a \
-                     compile-time when is decided here and compiles for any target",
-                    r.runtime_when.trim()
-                ),
+                non_portable_runtime_condition_message(&r.runtime_when),
             );
         }
         if !r.id.is_empty()
@@ -437,7 +451,7 @@ impl Ctx<'_> {
                     continue;
                 }
                 for dep in by_id.get(id).map_or(&[][..], |r| &r.depends_on) {
-                    if !dep.when.is_empty() {
+                    if !dep.when.is_empty() || dep.crosses() {
                         continue;
                     }
                     if dep.resource == wanted {
@@ -451,12 +465,12 @@ impl Ctx<'_> {
         for (j, dep) in r.depends_on.iter().enumerate() {
             // An entry with its own `when` is there for the runs where the
             // other path is not.
-            if !dep.when.is_empty() {
+            if !dep.when.is_empty() || dep.crosses() {
                 continue;
             }
             let earlier = r.depends_on[..j]
                 .iter()
-                .any(|d| d.resource == dep.resource && d.when.is_empty());
+                .any(|d| d.resource == dep.resource && d.when.is_empty() && !d.crosses());
             let implied = r
                 .depends_on
                 .iter()
@@ -464,6 +478,7 @@ impl Ctx<'_> {
                 .find(|(k, other)| {
                     *k != j
                         && other.when.is_empty()
+                        && !other.crosses()
                         && other.resource != dep.resource
                         && reaches(&other.resource, &dep.resource)
                 })
@@ -489,7 +504,7 @@ impl Ctx<'_> {
 
         let conditional = |id: &str| by_id.get(id).is_some_and(|r| !r.when.is_empty());
         for (j, dep) in r.depends_on.iter().enumerate() {
-            if dep.if_missing.skips() && !conditional(&dep.resource) {
+            if dep.if_missing.skips() && !dep.crosses() && !conditional(&dep.resource) {
                 self.report(
                     "useless-if-missing",
                     self.at(r, &format!("dependsOn[{j}].ifMissing")),
@@ -498,7 +513,7 @@ impl Ctx<'_> {
             }
         }
         for (j, n) in r.notifies.iter().enumerate() {
-            if n.if_missing.skips() && !conditional(&n.resource) {
+            if n.if_missing.skips() && !n.crosses() && !conditional(&n.resource) {
                 self.report(
                     "useless-if-missing",
                     self.at(r, &format!("notifies[{j}].ifMissing")),

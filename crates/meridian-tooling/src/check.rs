@@ -644,6 +644,11 @@ fn schema_problems(file: &Parsed, parsed: &ParsedDoc, catalog: &Catalog) -> Vec<
             }
         }
         for (j, n) in r.notifies.iter().enumerate() {
+            // One naming another document is checked against that
+            // document's target when Meridian runs it.
+            if n.crosses() {
+                continue;
+            }
             let Some(notified) = types.get(n.resource.as_str()) else {
                 continue;
             };

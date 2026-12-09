@@ -117,6 +117,7 @@ impl Bundle {
         }
         for doc in &self.documents {
             self.validate_imports(doc, &mut errs);
+            self.validate_document_edges(doc, &mut errs);
         }
         if errs.is_empty() {
             // Only worth saying once every reference is known to resolve.
@@ -294,6 +295,25 @@ impl Bundle {
         for import in doc.imports() {
             found.push(self.import_source(import));
         }
+        // A resource that depends on one of another document waits on that
+        // document; a document a resource of another one notifies waits on
+        // that one, so the notifier has changed before the action runs.
+        for r in doc.resources() {
+            for dep in r.depends_on.iter().filter(|d| d.crosses()) {
+                found.push(self.edge_document(&dep.document));
+            }
+        }
+        for other in &self.documents {
+            let notifies_doc = other.resources().iter().any(|r| {
+                r.notifies
+                    .iter()
+                    .any(|n| n.crosses() && n.document == doc.name())
+            });
+            let is_doc = other.kind() == doc.kind() && other.name() == doc.name();
+            if notifies_doc && !is_doc && self.named(doc.name()).len() == 1 {
+                found.push(Some(other));
+            }
+        }
         let mut needs: Vec<&Document> = Vec::new();
         for source in found.into_iter().flatten() {
             let same = |d: &&Document| d.kind() == source.kind() && d.name() == source.name();
@@ -302,6 +322,70 @@ impl Bundle {
             }
         }
         needs
+    }
+
+    /// The one document a `document:` entry names, when exactly one has the
+    /// name.
+    pub fn edge_document(&self, name: &str) -> Option<&Document> {
+        match self.named(name).as_slice() {
+            [only] => Some(only),
+            _ => None,
+        }
+    }
+
+    /// Checks each `dependsOn` and `notifies` entry that names another
+    /// document: that exactly one document has the name and that it
+    /// declares the resource.
+    fn validate_document_edges(&self, doc: &Document, errs: &mut ErrorList) {
+        for (i, r) in doc.resources().iter().enumerate() {
+            let deps = r
+                .depends_on
+                .iter()
+                .enumerate()
+                .filter(|(_, d)| d.crosses())
+                .map(|(j, d)| ("dependsOn", j, &d.document, &d.resource, &d.pos));
+            let notifies = r
+                .notifies
+                .iter()
+                .enumerate()
+                .filter(|(_, n)| n.crosses())
+                .map(|(j, n)| ("notifies", j, &n.document, &n.resource, &n.pos));
+            for (field, j, named, resource, pos) in deps.chain(notifies) {
+                if named == doc.name() || resource.is_empty() {
+                    // Said by the document's own checks.
+                    continue;
+                }
+                let path = format!("spec.resources[{i}].{field}[{j}]");
+                match self.named(named).as_slice() {
+                    [] => errs.push(Error::new(
+                        pos.clone(),
+                        format!("{path}.document"),
+                        format!("no document named {named:?} is loaded"),
+                    )),
+                    [other] => {
+                        if !other.resources().iter().any(|o| o.id == *resource) {
+                            errs.push(Error::new(
+                                pos.clone(),
+                                format!("{path}.resource"),
+                                format!(
+                                    "{} {named:?} declares no resource {resource:?}",
+                                    other.kind()
+                                ),
+                            ));
+                        }
+                    }
+                    _ => errs.push(Error::new(
+                        pos.clone(),
+                        format!("{path}.document"),
+                        format!(
+                            "both an Infrastructure and a ResourceSet document are named \
+                             {named:?}, so which one is meant cannot be told; rename one of \
+                             them"
+                        ),
+                    )),
+                }
+            }
+        }
     }
 
     /// Refuses documents that wait on each other, which no order of
@@ -363,8 +447,10 @@ impl Bundle {
                     "spec",
                     format!(
                         "these documents wait on each other, so none of them can be applied \
-                         first: {}. A document waits on the one its targetHost comes from and \
-                         on every one it imports from",
+                         first: {}. A document waits on the one its targetHost comes from, \
+                         on every one it imports from, on every one a resource dependsOn \
+                         with `document:`, and on every one that notifies one of its \
+                         resources with `document:`",
                         names.join(" needs ")
                     ),
                 ));
@@ -569,6 +655,8 @@ fn validate_document(doc: &Document, errs: &mut ErrorList) {
                     format!("{p}.resource"),
                     "missing required field".into(),
                 );
+            } else if dep.crosses() {
+                check_document_ref(doc, &dep.document, &dep.pos, &p, &mut fail);
             } else if dep.resource == r.id {
                 fail(
                     &dep.pos,
@@ -614,6 +702,8 @@ fn validate_document(doc: &Document, errs: &mut ErrorList) {
                     format!("{p}.resource"),
                     "missing required field".into(),
                 );
+            } else if n.crosses() {
+                check_document_ref(doc, &n.document, &n.pos, &p, &mut fail);
             } else if n.resource == r.id {
                 fail(
                     &n.pos,
@@ -1031,6 +1121,34 @@ fn validate_credentials(doc: &Document, fail: &mut impl FnMut(&Position, String,
     }
 }
 
+/// What is wrong with an entry's `document:` on its own: a document cannot
+/// name itself that way, and the name must be one a document can have.
+/// Whether the document is loaded is a question for the bundle.
+fn check_document_ref(
+    doc: &Document,
+    named: &str,
+    pos: &Position,
+    path: &str,
+    fail: &mut impl FnMut(&Position, String, String),
+) {
+    if named == doc.name() {
+        fail(
+            pos,
+            format!("{path}.document"),
+            format!(
+                "{named:?} is this document; leave `document` out to name a resource of \
+                 this document"
+            ),
+        );
+    } else if !is_document_name(named) {
+        fail(
+            pos,
+            format!("{path}.document"),
+            format!("{named:?} cannot name a document"),
+        );
+    }
+}
+
 fn check_if_missing(
     policy: &IfMissing,
     pos: &Position,
@@ -1074,7 +1192,7 @@ fn dependency_cycle(resources: &[Resource]) -> Option<(usize, Vec<String>)> {
     // Per resource, the resources that depend on it, in declaration order.
     let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); resources.len()];
     for (to, r) in resources.iter().enumerate() {
-        for dep in &r.depends_on {
+        for dep in r.depends_on.iter().filter(|d| !d.crosses()) {
             match by_id.get(dep.resource.as_str()) {
                 // A resource depending on itself has its own diagnostic.
                 Some(&from) if from != to => dependents[from].push(to),

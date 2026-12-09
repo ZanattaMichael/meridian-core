@@ -147,13 +147,10 @@ fn portable_refusals(bundle: &Bundle) -> Vec<(Problem, String)> {
                     level: Level::Error,
                     title: command_name().to_owned(),
                     message: format!(
-                        "resource {:?} [{}]: runtimeWhen {} is checked by the tool on the node, \
-                         not by Meridian, so this document compiles for ansible, chef, dsc and \
-                         salt only; a compile-time when is decided here and compiles for any \
-                         target",
+                        "resource {:?} [{}]: {}",
                         resource.id,
                         meridian_tooling::lint::NON_PORTABLE_RUNTIME_CONDITION,
-                        condition
+                        meridian_tooling::lint::non_portable_runtime_condition_message(condition)
                     ),
                     file: resource.pos.file.clone(),
                     line: resource.pos.line,

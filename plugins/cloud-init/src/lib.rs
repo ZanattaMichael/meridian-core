@@ -43,8 +43,8 @@ use meridian_sdk::{
 
 pub use emit::{META_DATA_PATH, USER_DATA_PATH};
 pub use runner::{
-    CloudInitRunner, Wait, PROGRAM_VARIABLE, SSH_ARGS_VARIABLE, SSH_VARIABLE, VALIDATE_VARIABLE,
-    WAIT_VARIABLE,
+    CloudInitRunner, Sudo, Wait, PROGRAM_VARIABLE, SECRET_WAIT_MARGIN, SSH_ARGS_VARIABLE,
+    SSH_VARIABLE, SUDO_VARIABLE, VALIDATE_VARIABLE, WAIT_VARIABLE,
 };
 pub use schemas::CloudInitSchemas;
 pub use transform::{supported_resource_types, NATIVE_PATTERN};
@@ -55,6 +55,17 @@ pub const NAME: &str = "cloud-init";
 /// The size above which user-data is worth a warning: Amazon EC2 accepts
 /// 16 KB of it, which is the smallest limit among the large clouds.
 pub const SMALLEST_CLOUD_LIMIT: usize = 16 * 1024;
+
+/// The name of the artifact file that tells the runner what to deliver: one
+/// entry per file whose content is a secret, with the path, owner and mode it
+/// is written with. It never holds a value.
+pub const SECRET_MANIFEST_PATH: &str = "meridian-secrets.json";
+
+/// How long the compiled user-data waits for the delivered files, in seconds,
+/// before it gives up and fails the boot. Meridian delivers them within this
+/// window, and waits for the boot no longer than this plus
+/// [`runner::SECRET_WAIT_MARGIN`].
+pub const SECRET_WAIT_SECONDS: u64 = 300;
 
 /// Something in the native tree, with the resource it came from, so a failure
 /// in a later stage can still name what the author wrote.
@@ -125,6 +136,14 @@ pub(crate) struct WriteFile {
     /// Written after users exist and packages are installed, instead of
     /// first. Decided by the sort stage, never by the author.
     pub defer: bool,
+    /// Never written by cloud-init: cloud-init would put the value in
+    /// user-data, which anything that reaches the instance metadata service
+    /// can read. Meridian writes it over SSH after the first boot, root-only,
+    /// and the compiled user-data waits for it.
+    pub delivered: bool,
+    /// The secret this file carries, when it is delivered. The value arrives
+    /// at apply time, not at compile time.
+    pub secret: String,
 }
 
 /// One entry under `runcmd:`: a line of shell.
@@ -166,6 +185,9 @@ pub(crate) struct CloudConfig {
     pub document: String,
     pub host: String,
     pub files: Vec<Placed<WriteFile>>,
+    /// The files cloud-init must never write: their content is a secret, so
+    /// Meridian writes them over SSH after the first boot and user-data waits.
+    pub delivered: Vec<Placed<WriteFile>>,
     pub groups: Vec<Placed<Group>>,
     pub users: Vec<Placed<User>>,
     pub repositories: Vec<Placed<Repository>>,
@@ -186,8 +208,19 @@ pub(crate) mod own {
         "remove the `dependsOn`, or move the work to a resource cloud-init runs later",
     );
 
+    /// A secret is only safe where Meridian can carry it: into the content of
+    /// a `file` resource, which Meridian writes over SSH into a root-only file
+    /// after the first boot. Anywhere else, cloud-init would compile the value
+    /// into user-data, which anyone who reaches the instance metadata service
+    /// can read.
+    pub(crate) const SECRET_NOT_DELIVERABLE: Rule = Rule::new(
+        "secret-not-deliverable",
+        "a secret can only be carried into the content of a `file` resource on this target: cloud-init would otherwise put the value into user-data, which the instance metadata service exposes",
+        "put the secret in a `file` resource's content, or use a target that takes a secret in the param it is meant for",
+    );
+
     /// Every rule here, for `Emitter::rules` and the reference page.
-    pub(crate) const ALL: &[Rule] = &[UNSATISFIABLE_ORDER];
+    pub(crate) const ALL: &[Rule] = &[UNSATISFIABLE_ORDER, SECRET_NOT_DELIVERABLE];
 }
 
 /// A refusal of one resource, stamped with this target.
@@ -235,7 +268,7 @@ impl Emitter for CloudInit {
             native_notify: false,
             synthetic_notify: true,
             runtime_condition: false,
-            secrets: false,
+            secrets: true,
             credentials: false,
             cloud_credentials: false,
             narrow_endpoint: false,

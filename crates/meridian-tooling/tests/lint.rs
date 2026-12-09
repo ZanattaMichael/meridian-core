@@ -352,6 +352,22 @@ fn a_kyaml_document_lints_without_a_panic() {
 }
 
 #[test]
+fn non_portable_runtime_condition_names_every_target_that_reads_one() {
+    let mut reading: Vec<String> = meridian_all_targets::emitters()
+        .iter()
+        .filter(|e| e.capabilities().runtime_condition)
+        .map(|e| e.name().to_owned())
+        .collect();
+    reading.sort();
+    assert_eq!(
+        reading,
+        meridian_tooling::lint::RUNTIME_CONDITION_TARGETS,
+        "a target gained or lost `runtime_condition`; update RUNTIME_CONDITION_TARGETS \
+         and the rule's explanation"
+    );
+}
+
+#[test]
 fn every_rule_is_documented_and_tested() {
     let reference = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/reference/lint.md"),

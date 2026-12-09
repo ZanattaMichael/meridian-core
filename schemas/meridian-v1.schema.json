@@ -557,6 +557,10 @@
           "type": "string",
           "minLength": 1
         },
+        "document": {
+          "description": "The `metadata.name` of another document that declares the resource. Its stage is applied before this document's.",
+          "type": "string"
+        },
         "ifMissing": {
           "description": "What to do when a `when` condition has removed the named resource.",
           "type": "string",
@@ -590,6 +594,10 @@
           "description": "The id of the resource to notify.",
           "type": "string",
           "minLength": 1
+        },
+        "document": {
+          "description": "The `metadata.name` of a later document that declares the resource. Meridian runs the action after that document's stage applies.",
+          "type": "string"
         },
         "on": {
           "description": "The event that fires the notify.",

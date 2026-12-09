@@ -944,8 +944,57 @@ impl Completer<'_> {
                 }
             }
             Role::ResourceRef => {
+                // An entry naming another document offers that document's
+                // resources.
+                let other = self
+                    .scope
+                    .root
+                    .and_then(|r| r.get(&path[..path.len() - 1]))
+                    .and_then(|n| n.text("document"))
+                    .filter(|d| !d.is_empty())
+                    .map(str::to_owned);
+                if let Some(other) = other {
+                    let mut found = Vec::new();
+                    for file in &self.workspace.files {
+                        for d in file.docs.iter().filter(|d| d.doc.name() == other) {
+                            for r in d.doc.resources() {
+                                found.push((r.id.clone(), r.r#type.clone()));
+                            }
+                        }
+                    }
+                    for (id, ty) in found {
+                        let doc = format!("Resource of {}.", code(&other));
+                        self.push(&id, CompletionKind::Reference, &ty, &doc, &id);
+                    }
+                    return;
+                }
                 let own = resource.and_then(|r| r.text("id")).map(str::to_owned);
                 self.resource_ids(own.as_deref());
+            }
+            Role::DocumentRef => {
+                let own = self
+                    .scope
+                    .root
+                    .and_then(|r| r.child("metadata"))
+                    .and_then(|m| m.text("name"))
+                    .map(str::to_owned);
+                let mut found = Vec::new();
+                for file in &self.workspace.files {
+                    for d in &file.docs {
+                        if Some(d.doc.name()) != own.as_deref() {
+                            found.push((d.doc.name().to_owned(), d.doc.kind(), file.name.clone()));
+                        }
+                    }
+                }
+                for (name, kind, file) in found {
+                    self.push(
+                        &name,
+                        CompletionKind::Reference,
+                        &kind.to_string(),
+                        &format!("{kind} document in `{file}`."),
+                        &name,
+                    );
+                }
             }
             Role::NotifyAction => {
                 // The actions of whatever this notify names.

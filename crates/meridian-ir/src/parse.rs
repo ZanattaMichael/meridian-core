@@ -546,6 +546,7 @@ impl Decoder<'_> {
                 let d = self.fields(Some(dep), &p, &schema::DEPENDENCY.names());
                 depends_on.push(Dependency {
                     resource: self.string(d.get("resource"), &join(&p, "resource")),
+                    document: self.string(d.get("document"), &join(&p, "document")),
                     if_missing: IfMissing::from_text(
                         &self.string(d.get("ifMissing"), &join(&p, "ifMissing")),
                     ),
@@ -565,6 +566,7 @@ impl Decoder<'_> {
                 let d = self.fields(Some(n), &p, &schema::NOTIFICATION.names());
                 notifies.push(Notification {
                     resource: self.string(d.get("resource"), &join(&p, "resource")),
+                    document: self.string(d.get("document"), &join(&p, "document")),
                     on: self.string(d.get("on"), &join(&p, "on")),
                     action: self.string(d.get("action"), &join(&p, "action")),
                     if_missing: IfMissing::from_text(
