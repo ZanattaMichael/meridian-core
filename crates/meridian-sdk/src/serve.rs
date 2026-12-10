@@ -152,6 +152,11 @@ async fn serve_async(plugin: Plugin) -> Result<(), ServeError> {
         inspects: plugin.runner.as_ref().is_some_and(|r| r.inspects()),
         checks: plugin.runner.as_ref().is_some_and(|r| r.checks()),
         gathers_facts: plugin.runner.as_ref().is_some_and(|r| r.gathers_facts()),
+        probes: plugin
+            .runner
+            .as_ref()
+            .map(|r| r.probes())
+            .unwrap_or_default(),
         acts: plugin.runner.as_ref().map(|r| r.acts()).unwrap_or_default(),
         settings: plugin
             .runner
@@ -241,6 +246,8 @@ struct EmitterHandler {
     checks: bool,
     /// Whether the runner reads a fixed set of facts about an endpoint.
     gathers_facts: bool,
+    /// The named read-only probes the runner offers.
+    probes: Vec<crate::ProbeDecl>,
     /// The notify actions the runner performs itself.
     acts: Vec<crate::ActSchema>,
     /// What the runner can be configured with, for the host to list.
@@ -286,6 +293,7 @@ impl EmitterService for EmitterHandler {
             inspects: self.inspects,
             checks: self.checks,
             gathers_facts: self.gathers_facts,
+            probes: wire::probes_to_wire(self.probes.clone()),
             acts: self.acts.iter().map(wire::act_schema_to_wire).collect(),
             import_formats: wire::import_formats_to_wire(
                 self.importer
@@ -697,6 +705,26 @@ impl RunnerService for RunnerHandler {
         .await
         .map_err(|e| Status::internal(format!("the runner panicked: {e}")))?;
         Ok(Response::new(wire::check_response(outcome)))
+    }
+
+    async fn probe(
+        &self,
+        request: Request<pb::ProbeRequest>,
+    ) -> Result<Response<pb::ProbeResponse>, Status> {
+        if self.runner.probes().is_empty() {
+            return Err(Status::unimplemented("this plugin offers no probes"));
+        }
+        let request = request.into_inner();
+        let context = wire::context_from_wire(request.context).map_err(Status::invalid_argument)?;
+        let artifact = wire::artifact_from_wire(request.artifact);
+        let runner = Arc::clone(&self.runner);
+        let (endpoint, names, collect) = (request.endpoint, request.names, request.collect);
+        let outcome = tokio::task::spawn_blocking(move || {
+            runner.probe(&context, &artifact, &endpoint, &names, collect)
+        })
+        .await
+        .map_err(|e| Status::internal(format!("the runner panicked: {e}")))?;
+        Ok(Response::new(wire::probe_response(outcome)))
     }
 
     async fn facts(

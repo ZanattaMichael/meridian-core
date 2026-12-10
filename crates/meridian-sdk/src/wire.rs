@@ -1226,6 +1226,66 @@ pub fn check_response_from_wire(
     }))
 }
 
+pub fn probes_to_wire(probes: Vec<crate::ProbeDecl>) -> Vec<pb::ProbeDecl> {
+    probes
+        .into_iter()
+        .map(|p| pb::ProbeDecl {
+            name: p.name,
+            purpose: p.purpose,
+            default_set: p.default_set,
+        })
+        .collect()
+}
+
+/// A declaration with no purpose, a name that is not lower-case words joined
+/// by `-`, or a name already declared is dropped: the name is a command-line
+/// word, and a probe a person cannot ask for or read about is not one.
+pub fn probes_from_wire(probes: Vec<pb::ProbeDecl>) -> Vec<crate::ProbeDecl> {
+    let mut seen = std::collections::BTreeSet::new();
+    probes
+        .into_iter()
+        .filter(|p| is_probe_name(&p.name) && !p.purpose.is_empty() && seen.insert(p.name.clone()))
+        .map(|p| crate::ProbeDecl {
+            name: p.name,
+            purpose: p.purpose,
+            default_set: p.default_set,
+        })
+        .collect()
+}
+
+/// Lower-case words joined by single `-`: `agent-lock`, `lcm`.
+fn is_probe_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.split('-').all(|word| {
+            !word.is_empty()
+                && word
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        })
+}
+
+/// A probe's answer is a check's: one shape, one reader, so a probe cannot
+/// start reporting something a check could not.
+pub fn probe_response(outcome: Result<crate::Checked, RunError>) -> pb::ProbeResponse {
+    let answer = check_response(outcome);
+    pb::ProbeResponse {
+        results: answer.results,
+        evidence: answer.evidence,
+        error: answer.error,
+    }
+}
+
+/// The outer error is a malformed message; the inner one is the tool failing.
+pub fn probe_response_from_wire(
+    r: pb::ProbeResponse,
+) -> Result<Result<crate::Checked, RunError>, String> {
+    check_response_from_wire(pb::CheckResponse {
+        results: r.results,
+        evidence: r.evidence,
+        error: r.error,
+    })
+}
+
 /// The outer error is a malformed message; the inner one is the tool failing.
 pub fn facts_response_from_wire(
     r: pb::FactsResponse,
@@ -1850,6 +1910,61 @@ mod tests {
         assert!(context_to_wire_without_secrets(&context)
             .credential
             .is_none());
+    }
+
+    #[test]
+    fn a_probe_declaration_and_its_answer_round_trip_through_the_wire() {
+        let declared = vec![
+            crate::ProbeDecl::new("agent-lock", "whether the agent lock is held"),
+            crate::ProbeDecl::on_request("catalog", "whether the server compiles a catalog"),
+        ];
+        assert_eq!(probes_from_wire(probes_to_wire(declared.clone())), declared);
+
+        // A declaration a person cannot ask for, or read about, is dropped
+        // rather than listed with a blank where its purpose should be.
+        for (name, purpose) in [("", "a purpose"), ("a-name", "")] {
+            let dropped = probes_from_wire(vec![pb::ProbeDecl {
+                name: name.to_owned(),
+                purpose: purpose.to_owned(),
+                default_set: true,
+            }]);
+            assert!(dropped.is_empty(), "{name:?}/{purpose:?} was kept");
+        }
+
+        // The name becomes a command-line word: anything but lower-case words
+        // joined by `-` is dropped, and a second declaration of a name is too.
+        for name in [
+            "Agent-Lock",
+            "agent_lock",
+            "agent lock",
+            "-lock",
+            "lock-",
+            "a--b",
+        ] {
+            let dropped = probes_from_wire(vec![pb::ProbeDecl {
+                name: name.to_owned(),
+                purpose: "a purpose".to_owned(),
+                default_set: true,
+            }]);
+            assert!(dropped.is_empty(), "{name:?} was kept");
+        }
+        let twice = probes_from_wire(probes_to_wire(vec![
+            crate::ProbeDecl::new("lcm", "first"),
+            crate::ProbeDecl::on_request("lcm", "second"),
+        ]));
+        assert_eq!(twice, vec![crate::ProbeDecl::new("lcm", "first")]);
+
+        let checked = crate::Checked {
+            checks: vec![
+                crate::Check::ok("agent-lock", "not held"),
+                crate::Check::warn("catalog", "slow to compile", "raise the timeout"),
+            ],
+            evidence: b"lock: none".to_vec(),
+        };
+        let round = probe_response_from_wire(probe_response(Ok(checked.clone())))
+            .expect("well formed")
+            .expect("the plugin answered");
+        assert_eq!(round, checked);
     }
 
     #[test]
