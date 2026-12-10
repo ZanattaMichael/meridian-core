@@ -1237,18 +1237,31 @@ pub fn probes_to_wire(probes: Vec<crate::ProbeDecl>) -> Vec<pb::ProbeDecl> {
         .collect()
 }
 
-/// A declaration with no name, or no purpose to show beside it, is dropped:
-/// a probe a person cannot ask for and cannot read about is not one.
+/// A declaration with no purpose, a name that is not lower-case words joined
+/// by `-`, or a name already declared is dropped: the name is a command-line
+/// word, and a probe a person cannot ask for or read about is not one.
 pub fn probes_from_wire(probes: Vec<pb::ProbeDecl>) -> Vec<crate::ProbeDecl> {
+    let mut seen = std::collections::BTreeSet::new();
     probes
         .into_iter()
-        .filter(|p| !p.name.is_empty() && !p.purpose.is_empty())
+        .filter(|p| is_probe_name(&p.name) && !p.purpose.is_empty() && seen.insert(p.name.clone()))
         .map(|p| crate::ProbeDecl {
             name: p.name,
             purpose: p.purpose,
             default_set: p.default_set,
         })
         .collect()
+}
+
+/// Lower-case words joined by single `-`: `agent-lock`, `lcm`.
+fn is_probe_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.split('-').all(|word| {
+            !word.is_empty()
+                && word
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        })
 }
 
 /// A probe's answer is a check's: one shape, one reader, so a probe cannot
@@ -1917,6 +1930,29 @@ mod tests {
             }]);
             assert!(dropped.is_empty(), "{name:?}/{purpose:?} was kept");
         }
+
+        // The name becomes a command-line word: anything but lower-case words
+        // joined by `-` is dropped, and a second declaration of a name is too.
+        for name in [
+            "Agent-Lock",
+            "agent_lock",
+            "agent lock",
+            "-lock",
+            "lock-",
+            "a--b",
+        ] {
+            let dropped = probes_from_wire(vec![pb::ProbeDecl {
+                name: name.to_owned(),
+                purpose: "a purpose".to_owned(),
+                default_set: true,
+            }]);
+            assert!(dropped.is_empty(), "{name:?} was kept");
+        }
+        let twice = probes_from_wire(probes_to_wire(vec![
+            crate::ProbeDecl::new("lcm", "first"),
+            crate::ProbeDecl::on_request("lcm", "second"),
+        ]));
+        assert_eq!(twice, vec![crate::ProbeDecl::new("lcm", "first")]);
 
         let checked = crate::Checked {
             checks: vec![

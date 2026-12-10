@@ -486,7 +486,11 @@ fn probe(
     let mut checks = Vec::new();
     if wanted("agent-lock", true) {
         checks.push(if lock_held() {
-            Check::fail("agent-lock", "held since 10:02", "wait, or run puppet with --no-lock")
+            Check::fail(
+                "agent-lock",
+                "held since 10:02",
+                "wait for the run; if no agent is running, remove the stale agent_catalog_run.lock",
+            )
         } else {
             Check::ok("agent-lock", "not held")
         });
@@ -506,6 +510,8 @@ The rules are `Check`'s, because a probe is one:
 - **Read only.** No apply, no write to the tool's state, no run record. The
   step's credential reaches the call — a probe may need to authenticate to
   read — and none of the document's secrets.
+- **An undeclared name is refused by the host**, listing the declared ones, so
+  `probe()` is only handed names you declared.
 - **One deadline for the whole call**, `CHECK_TIMEOUT` (30 s). If a probe can
   take longer, bound it inside your runner rather than letting the host end the
   call: a host that times out cannot say which of several probes stopped

@@ -115,6 +115,29 @@ fn the_default_set_runs_and_a_named_probe_answers_alone() {
 }
 
 #[test]
+fn a_probe_name_the_plugin_never_declared_is_refused() {
+    let client = start("ok");
+    let refused = client
+        .probe(
+            &context("undeclared"),
+            &Artifact::default(),
+            "web01",
+            &names(&["status", "evidnce"]),
+            false,
+        )
+        .expect_err("a mistyped probe name was answered");
+    let said = refused.to_string();
+    assert!(
+        said.contains("no probe named evidnce") && !said.contains("named status"),
+        "the refusal does not name the unknown probe alone: {said}"
+    );
+    assert!(
+        said.contains("status, evidence"),
+        "the refusal does not list the declared probes: {said}"
+    );
+}
+
+#[test]
 fn a_probe_that_fails_says_what_to_do() {
     let client = start("ok");
     let mut artifact = Artifact::default();

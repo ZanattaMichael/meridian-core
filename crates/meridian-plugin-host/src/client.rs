@@ -950,6 +950,26 @@ impl Client {
         timeout: Duration,
     ) -> Result<meridian_sdk::Checked, RunFailure> {
         let mut runner = self.runner("probe", !self.info.probes.is_empty())?;
+        // A name the plugin never declared is refused here, so a mistyped one
+        // is not an empty answer that reads as nothing wrong.
+        let unknown: Vec<&str> = names
+            .iter()
+            .filter(|n| !self.info.probes.iter().any(|p| &p.name == *n))
+            .map(String::as_str)
+            .collect();
+        if !unknown.is_empty() {
+            let declared: Vec<&str> = self.info.probes.iter().map(|p| p.name.as_str()).collect();
+            return Err(RunFailure::Plugin(Error {
+                plugin: self.info.name.clone(),
+                path: self.info.path.clone(),
+                msg: format!(
+                    "this target has no probe named {}; it declares: {}",
+                    unknown.join(", "),
+                    declared.join(", ")
+                ),
+                ..Error::default()
+            }));
+        }
         // As a check: the credential is what a probe may read with, and the
         // document's secrets are none of its business.
         let request = pb::ProbeRequest {

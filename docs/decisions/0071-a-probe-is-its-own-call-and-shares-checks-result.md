@@ -5,7 +5,7 @@
 | Area | Plugins |
 | Status | **proposed**: the behaviour was settled by the owner on issue 223 (2026-12-08), before the build |
 | Made in | the work for issue 223 |
-| Where it shows | [the plugin protocol](../contributing/writing-a-plugin.md#declaring-probes), [the capability matrix](../reference/capability-matrix.md), [compatibility](../reference/compatibility.md) |
+| Where it shows | [the plugin protocol](../contributing/writing-a-plugin.md#declaring-probes), [compatibility](../reference/compatibility.md) |
 
 ## Context
 
@@ -44,11 +44,20 @@ they belong in `Check`'s list or in a second call.
   automatically after a failure and never from `diagnose`, which reads the
   record and runs nothing ([0051](0051-diagnose-reads-the-record-and-runs-nothing.md)).
   `meridian probe` asks; that is the only way a probe runs.
-- **One probe timing out is one probe failing**, reported on its own, so a hung
-  engine does not hide the others' answers.
+- **One deadline per call.** A call that runs past it is one failed result
+  naming what was asked for, and the answers already given are not kept. A
+  plugin bounds each probe itself so the others still answer.
+- **The host refuses a probe name the plugin did not declare**, listing the
+  declared ones, so a typo is not an empty answer.
 - **A probe is not a run and is not recorded as one.** If an operator needs the
   answer kept, that is a bug report or a run they asked for, not a side effect
   of asking.
+
+### Not decided here
+
+When a probe runs beyond `meridian probe` (whether `doctor` runs each target's
+default set, whether `diagnose` may suggest one) and each target's probe list.
+Those are the later parts of issue 223.
 
 ## Alternatives
 
@@ -62,13 +71,3 @@ they belong in `Check`'s list or in a second call.
   and settings.** Rejected: a probe is a command with a parser and an answer,
   not a flag. Deriving one in the host copies every plugin's knowledge into one
   place and drifts from all of them at once.
-
-## Status
-
-Proposed.
-
-## What it does not decide
-
-When a probe runs beyond `meridian probe` — whether `doctor` runs each target's
-default set, and whether `diagnose` may suggest one — and what each target's
-probe list contains. Those are the later parts of issue 223.
