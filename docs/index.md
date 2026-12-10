@@ -97,6 +97,7 @@ The core knows the language; each plugin knows one tool.
 | [Writing a plugin](contributing/writing-a-plugin.md) | add a tool |
 | [How Meridian is tested](contributing/testing.md) | |
 | [Real-tool tests](contributing/real-tool-tests.md) | |
+| [The lab runner](contributing/lab-runner.md) | host spec, setup, security rules |
 | [Releasing](contributing/releasing.md) | |
 | [Documentation site](contributing/documentation-site.md) | publishing, pages, graphics |
 | [Code of Conduct](../CODE_OF_CONDUCT.md) | |
