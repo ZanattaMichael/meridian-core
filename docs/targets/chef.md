@@ -298,8 +298,8 @@ secret from the node is dropped, because a destroy is not handed the document's 
 `apply` also stores the inverse beside the source as a teardown document — `site.yaml` gets
 `site.teardown.yaml`, in Meridian's own DSL — and `destroy` compiles that file into the destroy
 cookbook instead of deriving the inverse again, so a hand adjustment persists. A changed source
-rewrites an unedited teardown; an edited one is never overwritten, and `destroy` refuses it
-unless `--yes`. With no stored teardown, the inverse above runs
+rewrites an unedited teardown. An edited one is never overwritten; if its source has
+changed, `destroy` refuses it unless `--yes`. With no stored teardown, the inverse above runs
 ([destroying what was applied](../operations/destroying.md#which-targets-destroy), [decision 0062](../decisions/0062-a-configuration-management-document-stores-its-teardown-beside-it-and-destroy-runs-it.md)).
 
 ## Settings
