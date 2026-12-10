@@ -3,7 +3,7 @@
 # with KVM. Rerunnable: a component already at its pin is left alone.
 #
 #   tools/lab/setup-runner.sh                     install everything (as root)
-#   tools/lab/setup-runner.sh --check             report each component, exit 1 if one is missing
+#   tools/lab/setup-runner.sh --check             report each component, exit 1 if one is missing or off its pin
 #   tools/lab/setup-runner.sh --dry-run           print what would be installed, change nothing
 #   tools/lab/setup-runner.sh --only terraform,tofu
 #   tools/lab/setup-runner.sh --skip az,aws,gcloud
@@ -36,6 +36,7 @@ GCLOUD_VERSION="595.0.0"
 COMPONENTS="docker podman kind k3d kwok incus terraform tofu pulumi packer localstack az aws gcloud windows"
 
 mode="install"
+args="$*"
 only=""
 skip=""
 windows_iso=""
@@ -76,7 +77,9 @@ wanted() {
     packer) printf '%s' "$PACKER_VERSION" ;;
     localstack) printf '%s' "$LOCALSTACK_VERSION" ;;
     gcloud) printf '%s' "$GCLOUD_VERSION" ;;
-    docker | podman | incus | az | aws) printf 'the distribution channel' ;;
+    docker | az) printf 'vendor channel' ;;
+    podman | incus) printf 'distribution channel' ;;
+    aws) printf 'latest v2, unpinned' ;;
     windows) printf 'a Windows Server VM' ;;
   esac
 }
@@ -95,10 +98,40 @@ source_of() {
     packer) printf 'releases.hashicorp.com/packer %s' "$PACKER_VERSION" ;;
     localstack) printf 'docker.io/localstack/localstack:%s' "$LOCALSTACK_VERSION" ;;
     az) printf 'packages.microsoft.com/repos/azure-cli, azure-cli (channel)' ;;
-    aws) printf 'awscli.amazonaws.com, awscli-exe (unversioned; recorded by --check)' ;;
+    aws) printf 'awscli.amazonaws.com, awscli-exe (latest v2; recorded by --check)' ;;
     gcloud) printf 'dl.google.com/dl/cloudsdk %s' "$GCLOUD_VERSION" ;;
     windows) printf 'incus, from the evaluation image you supply' ;;
   esac
+}
+
+# The command that prints a pinned component's version.
+version_of() {
+  case "$1" in
+    kind) kind version ;;
+    k3d) k3d version ;;
+    kwok) kwokctl --version && kwok --version ;;
+    terraform) terraform version ;;
+    tofu) tofu version ;;
+    pulumi) pulumi version ;;
+    packer) packer version ;;
+    gcloud) gcloud --version ;;
+    *) return 1 ;;
+  esac
+}
+
+# pinned NAME: the component has a version this script checks. LocalStack's
+# pin is its image tag, which --check inspects by name.
+pinned() {
+  case "$1" in
+    kind | k3d | kwok | terraform | tofu | pulumi | packer | gcloud) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# at_pin NAME: the component runs and reports its pinned version.
+at_pin() {
+  out="$(version_of "$1" 2>&1)" || return 1
+  printf '%s' "$out" | grep -qF "$(wanted "$1")"
 }
 
 # --- package helpers --------------------------------------------------------
@@ -203,8 +236,8 @@ install_podman() {
 }
 
 install_kind() {
-  if have kind; then
-    say "kind present: $(kind version)"
+  if at_pin kind; then
+    say "kind at its pin: $(kind version)"
     return
   fi
   base="https://github.com/kubernetes-sigs/kind/releases/download/v$KIND_VERSION"
@@ -212,8 +245,8 @@ install_kind() {
 }
 
 install_k3d() {
-  if have k3d; then
-    say "k3d present: $(k3d version | head -1)"
+  if at_pin k3d; then
+    say "k3d at its pin: $(k3d version | head -1)"
     return
   fi
   base="https://github.com/k3d-io/k3d/releases/download/v$K3D_VERSION"
@@ -221,11 +254,11 @@ install_k3d() {
 }
 
 install_kwok() {
-  if have kwokctl && have kwok; then
-    say "kwok present: $(kwokctl --version)"
+  if at_pin kwok; then
+    say "kwok at its pin: $(kwokctl --version)"
     return
   fi
-  # KWOK publishes no checksums file; the version is proven by running it.
+  # KWOK publishes no checksums file: not verified, only run.
   base="https://github.com/kubernetes-sigs/kwok/releases/download/v$KWOK_VERSION"
   work="$(mktemp -d)"
   download "$base/kwokctl-linux-amd64" "$work/kwokctl"
@@ -233,7 +266,7 @@ install_kwok() {
   install -m 0755 "$work/kwokctl" /usr/local/bin/kwokctl
   install -m 0755 "$work/kwok" /usr/local/bin/kwok
   rm -rf "$work"
-  kwokctl --version > /dev/null || die "kwokctl does not run after install"
+  at_pin kwok || die "kwok does not report $KWOK_VERSION after install"
 }
 
 install_incus() {
@@ -243,9 +276,9 @@ install_incus() {
     apt_install incus
   fi
   # A minimal, non-interactive initialisation: a default storage pool and
-  # bridge, which is all the lab's SSH endpoints need. Re-running is harmless
-  # because a host that is already initialised refuses with a message we ignore.
-  if ! incus profile list > /dev/null 2>&1; then
+  # bridge, which is all the lab's SSH endpoints need. The default profile
+  # exists before init, so a storage pool is the sign it has run.
+  if ! incus storage list -f csv 2> /dev/null | grep -q .; then
     incus admin init --minimal || die "incus admin init failed; initialise it by hand and re-run --check"
   fi
   if [ -n "${SUDO_USER:-}" ]; then
@@ -257,8 +290,8 @@ install_incus() {
 }
 
 install_terraform() {
-  if have terraform; then
-    say "terraform present: $(terraform version | head -1)"
+  if at_pin terraform; then
+    say "terraform at its pin: $(terraform version | head -1)"
     return
   fi
   base="https://releases.hashicorp.com/terraform/$TERRAFORM_VERSION"
@@ -267,8 +300,8 @@ install_terraform() {
 }
 
 install_tofu() {
-  if have tofu; then
-    say "tofu present: $(tofu version | head -1)"
+  if at_pin tofu; then
+    say "tofu at its pin: $(tofu version | head -1)"
     return
   fi
   base="https://github.com/opentofu/opentofu/releases/download/v$TOFU_VERSION"
@@ -284,8 +317,8 @@ install_tofu() {
 }
 
 install_pulumi() {
-  if have pulumi; then
-    say "pulumi present: $(pulumi version)"
+  if at_pin pulumi; then
+    say "pulumi at its pin: $(pulumi version)"
     return
   fi
   base="https://github.com/pulumi/pulumi/releases/download/v$PULUMI_VERSION"
@@ -301,8 +334,8 @@ install_pulumi() {
 }
 
 install_packer() {
-  if have packer; then
-    say "packer present: $(packer version | head -1)"
+  if at_pin packer; then
+    say "packer at its pin: $(packer version | head -1)"
     return
   fi
   base="https://releases.hashicorp.com/packer/$PACKER_VERSION"
@@ -344,9 +377,8 @@ install_aws() {
     say "aws present: $(aws --version 2>&1)"
     return
   fi
-  # AWS ships no versioned URL for the v2 installer, so this script cannot
-  # pin it: --check records the version the host actually got, and the page
-  # says so.
+  # Unpinned and not verified: the latest v2 installer. --check records the
+  # version the host got.
   have unzip || apt_install unzip
   work="$(mktemp -d)"
   download https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip "$work/awscliv2.zip"
@@ -356,8 +388,8 @@ install_aws() {
 }
 
 install_gcloud() {
-  if have gcloud; then
-    say "gcloud present: $(gcloud --version | head -1)"
+  if at_pin gcloud; then
+    say "gcloud at its pin: $(gcloud --version | head -1)"
     return
   fi
   have unzip || apt_install unzip
@@ -365,6 +397,8 @@ install_gcloud() {
   download "https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-${GCLOUD_VERSION}-linux-x86_64.tar.gz" \
     "$work/gcloud.tar.gz"
   tar -C "$work" -xzf "$work/gcloud.tar.gz"
+  # An install off the pin is replaced, not upgraded in place.
+  rm -rf /opt/google-cloud-sdk
   /bin/sh "$work/google-cloud-sdk/install.sh" --quiet --install-dir=/opt/google-cloud-sdk \
     --usage-reporting=false --path-update=false --command-completion=false
   for tool in gcloud gsutil bq; do
@@ -377,29 +411,35 @@ install_windows() {
   [ -e /dev/kvm ] || die "windows: no /dev/kvm; enable virtualisation in the firmware and in the kernel"
   have incus || die "windows: Incus is the VM host here; install incus first"
   if [ -z "$windows_iso" ]; then
-    say "windows: KVM and Incus are present. The DSC node is a Windows Server VM on an"
-    say "windows: evaluation image; pass --windows-iso FILE, or create it by hand with the"
-    say "windows: steps in docs/contributing/lab-runner.md (the media is licensed, so it is"
-    say "windows: never downloaded here)."
+    say "windows: KVM and Incus are present. The DSC node is a Windows Server VM from an"
+    say "windows: evaluation image you supply with --windows-iso FILE; it is licensed, so it"
+    say "windows: is never downloaded here. This script does not create the VM."
     return
   fi
   [ -f "$windows_iso" ] || die "windows: no such image: $windows_iso"
-  say "windows: image present at $windows_iso; create the VM with the steps in"
-  say "windows: docs/contributing/lab-runner.md, section 'The DSC node'."
+  say "windows: image present at $windows_iso. This script does not create the VM."
 }
 
 # --- checks -----------------------------------------------------------------
 
-# probe NAME COMMAND... — prints one line; fails when the command does not run
+# probe NAME COMMAND... — prints one line; fails when the command does not
+# run, or when a pinned component reports another version.
 probe() {
   name="$1"
   shift
-  if out="$("$@" 2>&1)"; then
-    printf 'ok     %-12s %s\n' "$name" "$(printf '%s' "$out" | head -1 | cut -c1-100)"
-    return 0
+  if ! out="$("$@" 2>&1)"; then
+    printf 'MISS   %-12s wanted %s\n' "$name" "$(wanted "$name")"
+    return 1
   fi
-  printf 'MISS   %-12s wanted %s\n' "$name" "$(wanted "$name")"
-  return 1
+  first="$(printf '%s' "$out" | head -1 | cut -c1-100)"
+  if pinned "$name"; then
+    if ! at_pin "$name"; then
+      printf 'OLD    %-12s has %s, wanted %s\n' "$name" "$first" "$(wanted "$name")"
+      return 1
+    fi
+  fi
+  printf 'ok     %-12s %s\n' "$name" "$first"
+  return 0
 }
 
 check_component() {
@@ -456,6 +496,14 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
+# A name that is not a component is refused, so a typo does not select nothing.
+for name in ${only//,/ } ${skip//,/ }; do
+  case " $COMPONENTS " in
+    *" $name "*) ;;
+    *) die "unknown component: $name (components: $COMPONENTS)" ;;
+  esac
+done
+
 selected() {
   if [ -n "$only" ]; then
     case ",$only," in *",$1,"*) ;; *) return 1 ;; esac
@@ -474,16 +522,16 @@ if [ "$mode" = "check" ]; then
   done
   if [ "$missing" -gt 0 ]; then
     say ""
-    say "$missing component(s) missing on this host; run tools/lab/setup-runner.sh as root"
+    say "$missing component(s) missing or off their pin on this host; run tools/lab/setup-runner.sh as root"
     exit 1
   fi
   say ""
-  say "every selected component is present"
+  say "every selected component is present and at its pin"
   exit 0
 fi
 
 if [ "$mode" = "install" ]; then
-  [ "$(id -u)" -eq 0 ] || die "installing needs root: sudo $0 $*"
+  [ "$(id -u)" -eq 0 ] || die "installing needs root: sudo $0 $args"
   if [ -r /etc/os-release ]; then
     # shellcheck disable=SC1091
     . /etc/os-release

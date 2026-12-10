@@ -49,28 +49,33 @@ service) gets a VM from the same daemon.
 
 ```console
 $ sudo tools/lab/setup-runner.sh            # install or bring up to date
-$ tools/lab/setup-runner.sh --check         # report every component; non-zero if one is missing
+$ tools/lab/setup-runner.sh --check         # report every component; non-zero if one is missing or off its pin
 $ tools/lab/setup-runner.sh --dry-run       # print what would be installed, change nothing
 $ sudo tools/lab/setup-runner.sh --only terraform,tofu,kind
 $ sudo tools/lab/setup-runner.sh --skip az,aws,gcloud
 ```
 
-The script is rerunnable: a component already at its pin is left alone, so it
-is also how a host is repaired after an upgrade. `--check` is the assertion a
-fresh host has to pass, and it needs no root.
+The script is rerunnable: a component at its pin is left alone and one off its
+pin is replaced, so it is also how a host is repaired after an upgrade.
+`--check` is the assertion a fresh host has to pass, and it needs no root: a
+pinned component reporting another version prints `OLD` and fails it. An
+unknown name in `--only` or `--skip` is refused.
+`tools/lab/test-setup-runner.sh` tests both against stand-in binaries.
 
 | Component | Pin | Source |
 |---|---|---|
 | kind | 0.33.0 | GitHub release, sha256 checked |
 | k3d | 5.9.0 | GitHub release, sha256 checked |
-| KWOK | 0.8.0 | GitHub release; no checksums file is published, so `--check` runs it |
+| KWOK | 0.8.0 | GitHub release; no checksums file is published: not verified |
 | terraform | 1.17.3 | `releases.hashicorp.com`, `SHA256SUMS` checked |
 | OpenTofu | 1.13.11 | GitHub release, `SHA256SUMS` checked |
 | Pulumi | 3.280.0 | GitHub release, checksums file checked |
 | Packer | 1.16.3 | `releases.hashicorp.com`, `SHA256SUMS` checked |
 | LocalStack | 4.14.0 | Docker image tag |
-| Google Cloud CLI | 595.0.0 | pinned archive |
-| Docker, Podman, Incus, Azure CLI, AWS CLI | the distribution's channel | AWS ships no versioned installer URL, so `--check` records what landed instead of pinning it |
+| Google Cloud CLI | 595.0.0 | pinned archive, not verified |
+| Docker, Azure CLI | vendor channel | `download.docker.com`, `packages.microsoft.com`, signed apt repositories |
+| Podman, Incus | distribution channel | Ubuntu 24.04 |
+| AWS CLI | latest v2, unpinned | `awscli.amazonaws.com`, not verified; `--check` records what landed |
 
 Bumping a pin is one edit at the top of the script, `--check` on the host, and
 a commit. The page above is the record of what the lab is proven on.
@@ -90,14 +95,20 @@ These are repository settings, and only the owner can make them:
    collaborators", because the repository is public and a fork's workflow must
    not reach this machine unheard.
 
-Until all four are done the lab workflow falls back to `ubuntu-latest` with a
-smaller matrix, which is what runs today.
+Until all four are done no lab job runs: `.github/workflows/lab.yml` is not in
+the repository yet (see [What is not here yet](#what-is-not-here-yet)).
 
 ## The rules
 
 - **Never `pull_request`.** The lab workflow is triggered by `schedule`,
-  `workflow_dispatch` and `push` to `main` only. A public repository's fork can
-  open a pull request; it must not be able to run code on this host.
+  `workflow_dispatch` and `push` to `main` only.
+- **The fork-run approval is the only control.** A fork's pull request runs the
+  workflow files from its own merge ref, so it can add a job with
+  `runs-on: [self-hosted, linux, meridian-lab]` to any workflow. A personal
+  repository has no runner groups to bind the runner to one workflow. Whoever
+  approves a fork's run reads its `.github/workflows/` diff first, and does not
+  approve one that names this runner. Ephemeral reset limits the damage of a
+  run; it does not stop one.
 - **Ephemeral, reset per job.** The runner is one job long by construction, and
   the machine under it is restored from a snapshot or recreated.
 - **No credentials on the host.** A job obtains a cloud credential from its
@@ -119,8 +130,8 @@ supplied, not downloaded: its licence is the owner's to accept.
 $ tools/lab/setup-runner.sh --windows-iso /var/lib/libvirt/images/windows-server-eval.iso
 ```
 
-The hook checks `/dev/kvm` and Incus, records where the image is, and prints
-the two steps that create the VM; it never fetches install media. A second
+The hook checks `/dev/kvm`, Incus and that the image exists; it never fetches
+install media and does not create the VM. Creating it is not scripted yet. A second
 Windows runner, on its own machine, is added only if the DSC cells' wall times
 show the VM is the bottleneck — an evaluation licence is not a reason to buy
 one.
