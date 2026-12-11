@@ -179,6 +179,14 @@ fn inverse_task(task: &meridian_import::yaml::Node) -> Result<Vec<Yaml>, (String
         // `absent_from_fstab` edits `/etc/fstab` and the entry the resource
         // wrote to another file stays and comes back on reboot.
         "ansible.posix.mount" => {
+            // `absent` compiles to this same pair (`transform.rs`
+            // `mount_absent_tasks`), so a task that already names
+            // `absent_from_fstab` has nothing left to remove: the entry is
+            // gone and the mount point was never touched. Inverting it would
+            // write the pair twice.
+            if arg("state").and_then(|state| state.as_str()) == Some("absent_from_fstab") {
+                return Ok(Vec::new());
+            }
             let path = arg("path").ok_or_else(|| {
                 (
                     resource.clone(),
@@ -396,6 +404,34 @@ mod tests {
         assert!(!yaml.contains("state: absent\n"), "{yaml}");
         assert!(!yaml.contains("state: absent "), "{yaml}");
         assert_eq!(yaml.matches("/mnt/data").count(), 2, "{yaml}");
+    }
+
+    #[test]
+    fn an_absent_mount_is_not_inverted_twice() {
+        // A document that declares `state: absent` compiles to exactly the
+        // pair this inverse writes (`transform.rs`, `mount_absent_tasks`).
+        // Inverting that pair must not write it twice: the `unmounted` half
+        // inverts to the pair, and the `absent_from_fstab` half made nothing
+        // to remove.
+        let play = "\
+---
+- name: web
+  hosts: web01
+  tasks:
+    - name: data
+      ansible.posix.mount:
+        path: /mnt/data
+        state: unmounted
+    - name: data
+      ansible.posix.mount:
+        path: /mnt/data
+        state: absent_from_fstab
+";
+        let (yaml, kept) = invert(play);
+        assert!(kept.is_empty(), "{kept:?}");
+        assert_eq!(yaml.matches("ansible.posix.mount").count(), 2, "{yaml}");
+        assert!(yaml.contains("state: unmounted"), "{yaml}");
+        assert!(yaml.contains("state: absent_from_fstab"), "{yaml}");
     }
 
     #[test]
