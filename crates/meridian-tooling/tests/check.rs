@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{check, marked};
+use common::{check, check_with_data, marked};
 use meridian_tooling::check::Severity;
 
 const GOOD: &str = "\
@@ -239,6 +239,47 @@ fn a_conditional_resource_is_checked_as_if_its_condition_held() {
         "      type: package\n",
         "      type: package\n      when: data.env == \"prod\"\n",
     );
+    assert_eq!(check(&text), []);
+}
+
+/// The other half of that rule, and the one an editor never reaches: with data
+/// given, a `when` that names something the data does not carry cannot be
+/// assumed either way, so it is reported at the reference that failed instead
+/// of the resource being checked as if it held.
+#[test]
+fn a_when_the_given_data_cannot_answer_is_reported_at_the_reference() {
+    let text = GOOD.replace(
+        "      type: package\n",
+        "      type: package\n      when: data.region == \"eu-west-1\"\n",
+    );
+    let mut data = meridian_sdk::Data::new();
+    data.insert("env".into(), meridian_sdk::Value::String("prod".to_owned()));
+    let found = check_with_data(&text, &data);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].code, "invalid-condition");
+    assert_eq!(found[0].file, "doc.yaml");
+    assert_eq!(found[0].source, "meridian");
+    // It lands on the resource the condition belongs to, and the message
+    // names the reference the data does not carry and what to do about it —
+    // a bare "invalid condition" would leave the author hunting.
+    assert_eq!(marked(&text, &found[0]), "id");
+    assert!(
+        found[0].message.contains("nginx_pkg"),
+        "{}",
+        found[0].message
+    );
+    assert!(
+        found[0].message.contains("data.region is not set"),
+        "{}",
+        found[0].message
+    );
+    assert!(
+        found[0].message.contains("defined(data.region)"),
+        "{}",
+        found[0].message
+    );
+    // The same document with no data is not reported: an editor has to assume
+    // the condition away rather than refuse the file it is typing in.
     assert_eq!(check(&text), []);
 }
 

@@ -52,6 +52,23 @@ pub fn check(text: &str) -> Vec<Diagnostic> {
     )
 }
 
+/// Checks one file against the real plugins, with the values a `when`
+/// condition reads. This is the CI shape: data is given, so a reference the
+/// data does not carry is a mistake rather than something to assume away.
+pub fn check_with_data(text: &str, data: &meridian_sdk::Data) -> Vec<Diagnostic> {
+    let registry = registry();
+    let catalog = Catalog::from_registry(&registry);
+    let ws = workspace(&[("doc.yaml", text)]);
+    meridian_tooling::check::check(
+        &ws,
+        &Env {
+            registry: Some(&registry),
+            catalog: &catalog,
+            data: Some(data),
+        },
+    )
+}
+
 /// Splits a text at its `|` marker into the text without it and the
 /// marker's position, so a test can show where the cursor is.
 pub fn cursor(marked: &str) -> (String, Pos) {
