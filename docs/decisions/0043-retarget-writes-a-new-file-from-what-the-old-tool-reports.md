@@ -42,6 +42,12 @@ this part fills it in.
 - **No tool changes anything.** `retarget` does not clean the old tool's state
   and does not plan; the output says to run `meridian plan` on the new file.
 
+### Not yet decided
+
+The output name was settled by the owner. Still open: whether `retarget` should also
+run a compile of the new file, and whether a later command should remove adopted
+resources from the old tool's state.
+
 ## Alternatives
 
 - Rewriting the file in place. Rejected for the reason above.
@@ -50,8 +56,3 @@ this part fills it in.
 - Removing the resources from the old tool's state as part of the move.
   Left out: it cannot be undone, and it should follow a successful apply by
   the new tool, not precede it.
-
-## Status
-
-Proposed. The output name was settled by the owner. Still open: whether `retarget` should also run a compile of the new file, and whether a
-later command should remove adopted resources from the old tool's state.

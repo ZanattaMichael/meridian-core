@@ -55,6 +55,13 @@ CloudFormation type outside the public registry is asked of `aws
 cloudformation describe-type`, which needs credentials, and is a note when
 that fails.
 
+### What accepting it means
+
+Accepting it means `meridian schema sync` may fetch from the vendors named on each
+target's page, and the lock records a hash rather than a version for those targets.
+Changing it would mean an `--offline` flag, or a signature check once a vendor signs
+its file.
+
 ## Alternatives
 
 - **Run the tool anyway.** `aws cloudformation describe-type` per type, `az
@@ -69,10 +76,3 @@ that fails.
   the Azure index have no version; GitHub's `main` moves. The hash is the
   only pin that means the same thing for all four, and cloud-init's tag is
   recorded beside it where there is one.
-
-## Status
-
-Proposed. Accepting it means `meridian schema sync` may fetch from the
-vendors named on each target's page, and the lock records a hash rather
-than a version for those targets. Changing it would mean an `--offline`
-flag, or a signature check once a vendor signs its file.

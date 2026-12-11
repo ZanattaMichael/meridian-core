@@ -180,10 +180,12 @@ lab/faults/bad-input-reaches-the-tool.yaml (bad-input-reaches-the-tool)
 The proof provisions the lifecycle case, injects the fault, checks that the
 run fails the way the fault expects, and destroys the environment whatever
 came before — as [decision 0063](../decisions/0063-a-fault-is-a-document-the-lab-proves.md)
-describes. `--case NAME` picks the lifecycle case when the file holds more
-than one. A command injection runs on the machine the proof runs on, which is
-the fake target's endpoint and no other, so it is refused for any other target;
-a fault for a real machine injects with a document. `expect.probe` and
+describes. `--keep` leaves the environment and what the fault injected in
+place, and the skipped `destroy` phase's reason gives the directory the state
+is in and the run id. `--case NAME` picks the lifecycle case when the file
+holds more than one. A command injection runs on the machine the proof runs on,
+which is the fake target's endpoint and no other, so it is refused for any other
+target; a fault for a real machine injects with a document. `expect.probe` and
 `expect.knownFailure` are parsed but not asserted
 until the probes ([issue 223](https://github.com/ZanattaMichael/meridian-core/issues/223))
 and the known-failure registry ([issue 225](https://github.com/ZanattaMichael/meridian-core/issues/225))

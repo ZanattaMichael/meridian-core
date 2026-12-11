@@ -7,6 +7,12 @@
 | Made in | the pull requests for issue 222: part 1 (core), part 2 (infrastructure targets), part 3 (configuration management), part 4 (containers and orchestration) |
 | Where it shows | [the `meridian` command](../reference/cli.md#inspect), [`--output json`](../reference/cli-json.md#inspect), [Troubleshooting a failed run](../operations/troubleshooting.md#meridian-inspect), [the MCP server](../tooling/mcp-server.md), [Writing a plugin](../contributing/writing-a-plugin.md), [the capability matrix](../reference/capability-matrix.md) |
 
+## Context
+
+A failed run says what failed and why; it does not say what the machine holds now.
+Issue 222 asks for one resource read back through its own tool and compared with what
+the document declares, so a person can tell drift from failure.
+
 ## The choice
 
 - **An optional `Runner.Inspect` call**, declared by `Describe.inspects` (protocol 2,
@@ -29,7 +35,7 @@
 - **The MCP tool is opt-in** (`--allow-inspect`), as it runs the real tool.
 - **Exit 0 whatever the tool reads**: a difference is the answer, not a failure.
 
-## Infrastructure targets (part 2)
+### Infrastructure targets (part 2)
 
 | Target | Actual | As declared |
 |---|---|---|
@@ -41,7 +47,7 @@
 A name that is an expression, and an ARM deployment to a subscription, are refused with
 `unsupported-inspect`.
 
-## Configuration management (part 3)
+### Configuration management (part 3)
 
 | Target | Actual | As declared |
 |---|---|---|
@@ -52,7 +58,7 @@ A name that is an expression, and an ARM deployment to a subscription, are refus
 | Chef | why-run's lines for the resource | why-run; on another machine refused |
 | cloud-init | refused: nothing to read per resource | |
 
-## Containers and orchestration (part 4)
+### Containers and orchestration (part 4)
 
 | Target | Actual | As declared |
 |---|---|---|
@@ -63,6 +69,7 @@ A name that is an expression, and an ARM deployment to a subscription, are refus
 
 A Secret's values and a container's environment are never read into `actual`.
 
-## Status
+## Alternatives
 
-Proposed.
+None recorded. The record was written during the work and no other shape was put to
+the owner; **The choice** above states what each part costs.

@@ -7,6 +7,14 @@
 | Made in | the work for issue 217 |
 | Where it shows | [the `diagnose` command](../reference/cli.md#diagnose), [the `diagnose` object](../reference/cli-json.md#diagnose), [state](../reference/state.md) |
 
+## Context
+
+A failed apply leaves a run record and one question: what changed since the run
+that worked? Answering it by hand means finding the last successful run of the
+same documents and putting two records and two artifacts side by side — reading
+that `diagnose` already does. Issue 217 asks for that comparison to be one flag
+on it.
+
 ## The choice
 
 - **The comparison is a flag on `diagnose`, not a second command.**
@@ -57,13 +65,19 @@
   apply was handed is kept for this reason: without it, a failure could only
   ever be compared by hash.
 
-## What it does not decide
+### What it does not decide
 
 Whether a difference matters. The comparison names what changed and, when it
 can, the single cause behind it; it does not say the change is harmless or that
 an apply should be rerun. Depth of history stays as it is: the flag reads what
 is recorded and never asks for more to be kept.
 
-## Status
+## Alternatives
 
-Proposed.
+- **A separate `diff` command.** Rejected: it adds a verb to learn for a
+  question `diagnose` already answers, and the two readers would drift apart.
+- **Match the two runs by the paths the command was typed with.** Rejected:
+  `site.yaml`, `./site.yaml` and another checkout's absolute path are one
+  document, so the record keeps the sorted `metadata.name` and compares those.
+- **Compare with a plan as well as an apply.** Rejected: a plan's artifact is
+  not kept in `history/`, so a comparison with one could only ever be by hash.

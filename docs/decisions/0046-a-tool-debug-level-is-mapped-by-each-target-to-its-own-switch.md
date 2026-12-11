@@ -46,7 +46,3 @@ hand. Issue 221 asks for one flag.
   plugin knows which call takes the switch and where the output goes.
 - No levels for Podman, Bolt and `chef-run`. Rejected by the owner: every
   engine needs its own way to show more.
-
-## Status
-
-Proposed.

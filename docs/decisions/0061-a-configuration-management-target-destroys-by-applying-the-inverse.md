@@ -5,7 +5,7 @@
 | Area | Targets |
 | Status | **proposed**: made during the work, the owner's refinement of 2026-11-25 asks for it |
 | Made in | the pull requests "ansible: `destroy` by compiling the document's inverse (issue 270, part 1)" and "the remaining configuration management targets" |
-| Where it shows | [Destroying what was applied](../operations/destroying.md), [the Ansible](../targets/ansible.md), [Chef](../targets/chef.md), [Puppet](../targets/puppet.md), [OpenVox](../targets/openvox.md), [Salt](../targets/salt.md) and [DSC](../targets/dsc.md) targets, [capability matrix](../reference/capability-matrix.md), [errors](../reference/errors.md) |
+| Where it shows | [the Ansible](../targets/ansible.md), [Chef](../targets/chef.md), [Puppet](../targets/puppet.md), [OpenVox](../targets/openvox.md), [Salt](../targets/salt.md) and [DSC](../targets/dsc.md) targets, [capability matrix](../reference/capability-matrix.md), [which targets destroy](../operations/destroying.md#which-targets-destroy) |
 
 ## Context
 

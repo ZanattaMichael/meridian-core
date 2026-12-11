@@ -51,6 +51,11 @@ XML for a pipeline engine, written by the command itself rather than through
 the run reports, because a test is not a run: it keeps no record and holds no
 lock.
 
+### What the owner may change
+
+The names of the fields (`expect`, `assert`, `changeCount`), the six outcome
+words, and whether a case with no checks should be allowed as a smoke test.
+
 ## Alternatives
 
 - **A test language of its own**, as Terraform has. It would be a second
@@ -70,8 +75,3 @@ lock.
   refusal as text; the test reads the rule and the resource back out of that
   text, as `meridian compile` prints it. Carrying them as fields of the
   report would be cleaner and is a small follow-up.
-
-## What the owner may change
-
-The names of the fields (`expect`, `assert`, `changeCount`), the six outcome
-words, and whether a case with no checks should be allowed as a smoke test.

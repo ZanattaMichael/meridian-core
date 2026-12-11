@@ -46,6 +46,11 @@ The DSC `credential` setting stays the runner's own credential name, separate
 from `targetHost.credential`: the `dsc` target does not take Meridian credentials
 yet, and the two are different things until it does.
 
+### Not yet decided
+
+Whether the `runner` resource should be refused now rather than warned about, and the
+order the other targets' settings resources move in.
+
 ## Alternatives
 
 - Nesting the runner's settings under `targetHost`, as the issue sketches.
@@ -56,9 +61,3 @@ yet, and the two are different things until it does.
   and the warning tells an author exactly what to move.
 - Checking the keys only inside the plugin, with no `Describe` field.
   Rejected: a plugin built before `spec.settings` would silently drop it.
-
-## Status
-
-Proposed. Open to the owner: whether the `runner` resource should be refused
-now rather than warned about, and the order the other targets' settings
-resources move in.
