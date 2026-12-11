@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use meridian_sdk::rules::{self, Rule};
 use meridian_sdk::CompileError;
 
-use crate::{Playbook, Task, NAME};
+use crate::{Playbook, Task, MOUNT_MODULE, NAME};
 
 fn fail(task: &Task, rule: &Rule, msg: String) -> CompileError {
     CompileError {
@@ -33,19 +33,28 @@ pub(crate) fn validate(playbook: &Playbook) -> Result<(), CompileError> {
     }
 
     // Handlers are notified by task name, so a duplicate name makes the
-    // playbook ambiguous and not merely untidy.
+    // playbook ambiguous and not merely untidy. The one exception is a
+    // resource that is deliberately more than one task: a `mount` in `absent`
+    // is `state: unmounted` then `state: absent_from_fstab` (`transform.rs`),
+    // and both carry the resource's name so the run reads back as one change
+    // (the reader folds the two `changed` lines). A `mount` has no notify
+    // action, so the name cannot be a handler's target and the ambiguity the
+    // rule guards against cannot arise.
     let mut names: HashMap<&str, &str> = HashMap::new();
     for task in &playbook.tasks {
         check_name(task, "task")?;
+        let pair = task.module == MOUNT_MODULE && !task.native;
         if let Some(previous) = names.insert(&task.name, &task.resource_id) {
-            return Err(fail(
-                task,
-                &rules::DUPLICATE_RESOURCE,
-                format!(
-                    "task name {:?} is already used by resource {:?}",
-                    task.name, previous
-                ),
-            ));
+            if !(pair && previous == task.resource_id) {
+                return Err(fail(
+                    task,
+                    &rules::DUPLICATE_RESOURCE,
+                    format!(
+                        "task name {:?} is already used by resource {:?}",
+                        task.name, previous
+                    ),
+                ));
+            }
         }
     }
 

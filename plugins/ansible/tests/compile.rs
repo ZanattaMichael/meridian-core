@@ -625,6 +625,47 @@ fn a_mount_is_ansible_posix_mount() {
 fn an_absent_mount_needs_only_its_path() {
     let emitted = compile("    - id: data\n      type: mount\n      state: absent\n      params:\n        path: /srv/data\n").unwrap();
     let playbook = &emitted.artifact.files["playbook.yml"];
-    assert!(playbook.contains("state: absent"), "{playbook}");
+    // `state: absent` unmounts the device, drops the /etc/fstab entry **and**
+    // removes the mount point when it is an empty directory, and `/srv/data`
+    // is a path the document did not make. The state compiles to the pair the
+    // destroy-time inverse writes: unmount, then remove the fstab entry, and
+    // leave the mount point where it was.
+    let unmounted = playbook
+        .find("state: unmounted")
+        .unwrap_or_else(|| panic!("the device is unmounted: {playbook}"));
+    let fstab = playbook
+        .find("state: absent_from_fstab")
+        .unwrap_or_else(|| panic!("the fstab entry is removed: {playbook}"));
+    assert!(unmounted < fstab, "{playbook}");
+    assert_eq!(
+        playbook.matches("ansible.posix.mount").count(),
+        2,
+        "{playbook}"
+    );
+    assert_eq!(playbook.matches("path: /srv/data").count(), 2, "{playbook}");
+    // Only the two tasks: no bare `state: absent` (a substring of
+    // `absent_from_fstab`, so compare whole lines) and nothing a mounted
+    // device needs.
+    assert!(
+        !playbook.lines().any(|line| line.trim() == "state: absent"),
+        "{playbook}"
+    );
     assert!(!playbook.contains("src:"), "{playbook}");
+    assert!(!playbook.contains("fstype:"), "{playbook}");
+}
+
+/// Both halves of an absent mount carry the resource's runtime condition: the
+/// unmount and the fstab edit run under the same facts, or a host the
+/// condition excludes is left with half the state removed.
+#[test]
+fn both_tasks_of_an_absent_mount_carry_its_runtime_condition() {
+    let emitted = compile("    - id: data\n      type: mount\n      state: absent\n      runtimeWhen: ansible_facts['os_family'] == 'Debian'\n      params:\n        path: /srv/data\n").unwrap();
+    let playbook = &emitted.artifact.files["playbook.yml"];
+    assert_eq!(
+        playbook
+            .matches("when: ansible_facts['os_family'] == 'Debian'")
+            .count(),
+        2,
+        "{playbook}"
+    );
 }

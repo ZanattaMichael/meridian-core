@@ -44,7 +44,7 @@ Not supported:
 | The machine Meridian runs on | `ansible-playbook` (ansible-core; `pip install ansible-core`) |
 | The host | What Ansible needs: SSH and Python, or `--connection local` for this machine. Connection settings go in [`MERIDIAN_ANSIBLE_ARGS`](#settings) |
 | To compile only | Nothing. `meridian compile` never runs Ansible |
-| To destroy a `mount` | `ansible.posix` 1.5 or later, for `state: absent_from_fstab`. On an earlier collection the device is unmounted, then the fstab edit fails and the entry the resource wrote stays |
+| To run a `mount` with `state: absent`, or to destroy a `mount` | `ansible.posix` 1.5 or later, for `state: absent_from_fstab`. On an earlier collection the device is unmounted, then the fstab edit fails and the entry the resource wrote stays |
 
 Tested with ansible-core 2.19.
 
@@ -151,6 +151,13 @@ Unlisted params (`unsupported-param`) and states (`unsupported-state`) are refus
 | `exec` | `ansible.builtin.command`, or `ansible.builtin.shell` with `shell: true` | none; an exec has no state | `command` (`cmd`), `chdir`, `creates`, `removes`, `shell` | `command` |
 
 - The **id is the task name** (one line, not empty); changes are read back by it.
+- A `mount` with `state: absent` is **two tasks**: `ansible.posix.mount` with
+  `state: unmounted`, then with `state: absent_from_fstab`. `state: absent` would
+  remove the mount point as well when it is an empty directory — a path such as
+  `/srv` or `/var/lib/docker` that usually existed before Meridian — and Meridian
+  removes only what the document made. The pair is what the destroy-time inverse
+  writes, so a document destroyed from its stored teardown removes the same
+  things. Both tasks carry the resource's `runtimeWhen`.
 - `exec` with `shell: true` uses `ansible.builtin.shell`; otherwise `ansible.builtin.command`.
 - `exec` runs every play unless `creates` or `removes` is set; without them check mode skips
   it and the plan is unknown.
@@ -268,7 +275,7 @@ document's **inverse** into a play at destroy time and applies it
 | a `file` with literal `content` (a `copy`), or a download (a `get_url`) | `file` with `state: absent` on the `dest` |
 | `service` | `service` with `state: stopped` and `enabled: false` |
 | `cron` | `cron` with `state: absent`, carrying the `user` the job was made for and the `cron_file` it was written to, which `state: absent` matches on |
-| `mount` | `ansible.posix.mount` with `state: unmounted` then `state: absent_from_fstab` on the `path`: the device is unmounted and the `/etc/fstab` entry the resource wrote is removed, but the mount point is left. `state: absent` would remove an empty mount point as well, and a path such as `/srv` usually existed before Meridian. `absent_from_fstab` needs `ansible.posix` 1.5 |
+| `mount` | `ansible.posix.mount` with `state: unmounted` then `state: absent_from_fstab` on the `path`: the device is unmounted and the `/etc/fstab` entry the resource wrote is removed, but the mount point is left (the same pair a `mount` with `state: absent` compiles to, so a stored teardown removes what this inverse does). `state: absent` would remove an empty mount point as well, and a path such as `/srv` usually existed before Meridian. `absent_from_fstab` needs `ansible.posix` 1.5 |
 | `exec`, or a module with no absent state | left in place, and named in the output with `unsupported-destroy` |
 
 The inverse runs in the reverse of the play's order, so a service is stopped before the package

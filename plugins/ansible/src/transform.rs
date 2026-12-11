@@ -7,7 +7,7 @@ use meridian_sdk::{
     CompileError, EdgeKind, Resource, ResourceGraph, ResourceSchema, TypeName, Value,
 };
 
-use crate::{refuse, Playbook, Task, NAME};
+use crate::{refuse, Playbook, Task, MOUNT_MODULE, NAME};
 
 const COPY: &str = "ansible.builtin.copy";
 const GET_URL: &str = "ansible.builtin.get_url";
@@ -334,9 +334,16 @@ pub(crate) fn transform(graph: &ResourceGraph) -> Result<Playbook, CompileError>
             target: NAME.to_owned(),
             ..e
         })?;
-        let mut task = task_for(resource, &resource.state)?;
-        task.notify = notify.remove(&resource.id).unwrap_or_default();
-        tasks.push(task);
+        let mut emitted = tasks_for(resource, &resource.state)?;
+        // A notification is one edge on the resource, so the first task
+        // carries it; a mount in `absent` is two tasks and a handler fires
+        // once when either of them changed.
+        if let Some(notify) = notify.remove(&resource.id) {
+            if let Some(first) = emitted.first_mut() {
+                first.notify = notify;
+            }
+        }
+        tasks.extend(emitted);
     }
     // The host is written into inventory.ini, where a space starts a host
     // variable and a line break a section. The core holds a host to what a
@@ -428,6 +435,47 @@ fn inventory_vars(
     Ok(vars)
 }
 
+/// The tasks one resource becomes, in the given state: one, except a `mount`
+/// in `absent`.
+///
+/// `ansible.posix.mount` with `state: absent` unmounts the device, drops the
+/// `/etc/fstab` entry **and** removes the mount point when it is an empty
+/// directory — a path such as `/srv` or `/var/lib/docker` that usually existed
+/// before Meridian. Meridian removes only what the document made, so the state
+/// compiles to the pair this target's own destroy-time inverse writes
+/// (`inverse.rs`, decision 0061): unmount, then remove the fstab entry alone,
+/// and leave the mount point.
+fn tasks_for(r: &Resource, state: &str) -> Result<Vec<Task>, CompileError> {
+    if r.r#type == "mount" && state == "absent" {
+        return mount_absent_tasks(r);
+    }
+    Ok(vec![task_for(r, state)?])
+}
+
+/// A `mount` in `absent`: unmount, then take the `/etc/fstab` entry out,
+/// keeping the mount point. See [`tasks_for`].
+fn mount_absent_tasks(r: &Resource) -> Result<Vec<Task>, CompileError> {
+    let m = meridian_sdk::schema::mount(r).map_err(|e| CompileError {
+        target: NAME.to_owned(),
+        ..e
+    })?;
+    let text = |s: &str| Value::String(s.to_owned());
+    let one = |state: &str| Task {
+        name: r.id.clone(),
+        module: MOUNT_MODULE.to_owned(),
+        args: BTreeMap::from([
+            ("path".to_owned(), text(&m.path)),
+            ("state".to_owned(), text(state)),
+        ]),
+        notify: Vec::new(),
+        when: r.runtime_when.clone(),
+        native: false,
+        resource_id: r.id.clone(),
+        pos: r.pos.clone(),
+    };
+    Ok(vec![one("unmounted"), one("absent_from_fstab")])
+}
+
 /// Maps one resource onto its native module call, in the given state.
 fn task_for(r: &Resource, state: &str) -> Result<Task, CompileError> {
     if let Some(module) = native_module(r)? {
@@ -503,8 +551,9 @@ fn task_for(r: &Resource, state: &str) -> Result<Task, CompileError> {
     })
 }
 
-/// A `mount`: `ansible.posix.mount`, which keeps /etc/fstab and the mount
-/// in step.
+/// A `mount` that keeps a mount: `ansible.posix.mount`, which keeps /etc/fstab
+/// and the mount in step. The `absent` state is two tasks instead
+/// ([`mount_absent_tasks`]), so it never arrives here.
 fn mount_task(r: &Resource) -> Result<Task, CompileError> {
     let m = meridian_sdk::schema::mount(r).map_err(|e| CompileError {
         target: NAME.to_owned(),
@@ -522,7 +571,7 @@ fn mount_task(r: &Resource) -> Result<Task, CompileError> {
     }
     Ok(Task {
         name: r.id.clone(),
-        module: "ansible.posix.mount".to_owned(),
+        module: MOUNT_MODULE.to_owned(),
         args,
         notify: Vec::new(),
         when: r.runtime_when.clone(),

@@ -192,12 +192,12 @@ cron type is `native/cron`.
 | | |
 |---|---|
 | Params | `path` (the mount point, absolute, required); `device`, `fstype` (required unless `absent`); `options` (default `defaults`). Each is one /etc/fstab field, no spaces |
-| States | `mounted` (default: in /etc/fstab and mounted), `unmounted` (in /etc/fstab, not mounted), `absent` (unmounted and out of /etc/fstab). Salt: no `unmounted`. cloud-init: `mounted` only |
+| States | `mounted` (default: in /etc/fstab and mounted), `unmounted` (in /etc/fstab, not mounted), `absent` (unmounted and out of /etc/fstab; the mount point is left where it was). Salt: no `unmounted`. cloud-init: `mounted` only |
 | Can be notified | no |
 
 | Target | Compiles to |
 |---|---|
-| ansible | `ansible.posix.mount` (`src`, `opts`); needs the `ansible.posix` collection (in `ansible`, not `ansible-core`) |
+| ansible | `ansible.posix.mount` (`src`, `opts`); `absent` is two tasks, `state: unmounted` then `state: absent_from_fstab`, so the mount point is kept; needs the `ansible.posix` collection (in `ansible`, not `ansible-core`) |
 | puppet, openvox | `mount` (`name`, `device`, `fstype`, `options`) |
 | chef | `mount` (`mount_point`); actions `[:mount, :enable]`, `[:umount, :enable]`, `[:umount, :disable]`. `UUID=` and `LABEL=` become `device_type` |
 | salt | `mount.mounted` with `persist: true`, `mkmnt: true`; `absent` is `mount.unmounted` with `persist: true` |
