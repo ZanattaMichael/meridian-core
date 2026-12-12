@@ -70,7 +70,7 @@ wanted() {
   case "$1" in
     kind) printf '%s' "$KIND_VERSION" ;;
     k3d) printf '%s' "$K3D_VERSION" ;;
-    kwok) printf '%s' "$KWOK_VERSION" ;;
+    kwok | kwokctl) printf '%s' "$KWOK_VERSION" ;;
     terraform) printf '%s' "$TERRAFORM_VERSION" ;;
     tofu) printf '%s' "$TOFU_VERSION" ;;
     pulumi) printf '%s' "$PULUMI_VERSION" ;;
@@ -104,34 +104,49 @@ source_of() {
   esac
 }
 
-# The command that prints a pinned component's version.
-version_of() {
-  case "$1" in
-    kind) kind version ;;
-    k3d) k3d version ;;
-    kwok) kwokctl --version && kwok --version ;;
-    terraform) terraform version ;;
-    tofu) tofu version ;;
-    pulumi) pulumi version ;;
-    packer) packer version ;;
-    gcloud) gcloud --version ;;
-    *) return 1 ;;
-  esac
-}
-
 # pinned NAME: the component has a version this script checks. LocalStack's
-# pin is its image tag, which --check inspects by name.
+# pin is its image tag, which --check inspects by name; kwokctl is one of
+# KWOK's two binaries (see at_pin).
 pinned() {
   case "$1" in
-    kind | k3d | kwok | terraform | tofu | pulumi | packer | gcloud) return 0 ;;
+    kind | k3d | kwok | kwokctl | terraform | tofu | pulumi | packer | gcloud) return 0 ;;
     *) return 1 ;;
   esac
 }
 
-# at_pin NAME: the component runs and reports its pinned version.
+# pin_matches PIN TEXT: TEXT carries PIN. The match is anchored on both sides,
+# so a longer version that begins with the pin — 1.17.30 for 1.17.3, or
+# 0.33.01 for 0.33.0 — is not the pin.
+pin_matches() {
+  printf '%s' "$2" | grep -qE "(^|[^0-9.])v?${1//./\\.}([^0-9]|$)"
+}
+
+# at_pin_word PIN COMMAND...: the command runs and reports PIN.
+at_pin_word() {
+  pin="$1"
+  shift
+  out="$("$@" 2>&1)" || return 1
+  pin_matches "$pin" "$out"
+}
+
+# at_pin NAME: the component is installed and at its pin, judged by the version
+# each one prints. KWOK ships two binaries and is at its pin only when both
+# are: kwokctl at the pin beside a leftover kwok from another release would
+# otherwise pass --check, and install_kwok would skip the host.
 at_pin() {
-  out="$(version_of "$1" 2>&1)" || return 1
-  printf '%s' "$out" | grep -qF "$(wanted "$1")"
+  case "$1" in
+    kind) at_pin_word "$KIND_VERSION" kind version ;;
+    k3d) at_pin_word "$K3D_VERSION" k3d version ;;
+    kwok) at_pin_word "$KWOK_VERSION" kwokctl --version &&
+      at_pin_word "$KWOK_VERSION" kwok --version ;;
+    kwokctl) at_pin_word "$KWOK_VERSION" kwokctl --version ;;
+    terraform) at_pin_word "$TERRAFORM_VERSION" terraform version ;;
+    tofu) at_pin_word "$TOFU_VERSION" tofu version ;;
+    pulumi) at_pin_word "$PULUMI_VERSION" pulumi version ;;
+    packer) at_pin_word "$PACKER_VERSION" packer version ;;
+    gcloud) at_pin_word "$GCLOUD_VERSION" gcloud --version ;;
+    *) return 1 ;;
+  esac
 }
 
 # --- package helpers --------------------------------------------------------
@@ -448,7 +463,12 @@ check_component() {
     podman) probe podman podman --version ;;
     kind) probe kind kind version ;;
     k3d) probe k3d k3d version ;;
-    kwok) probe kwok kwokctl --version ;;
+    kwok)
+      # Both binaries ship in the same release; each is reported on its own,
+      # because one at the pin beside one off it reads as installed otherwise.
+      probe kwokctl kwokctl --version || return 1
+      probe kwok kwok --version
+      ;;
     incus) probe incus incus --version ;;
     terraform) probe terraform terraform version ;;
     tofu) probe tofu tofu version ;;

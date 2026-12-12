@@ -58,9 +58,11 @@ $ sudo tools/lab/setup-runner.sh --skip az,aws,gcloud
 The script is rerunnable: a component at its pin is left alone and one off its
 pin is replaced, so it is also how a host is repaired after an upgrade.
 `--check` is the assertion a fresh host has to pass, and it needs no root: a
-pinned component reporting another version prints `OLD` and fails it. An
-unknown name in `--only` or `--skip` is refused.
-`tools/lab/test-setup-runner.sh` tests both against stand-in binaries.
+pinned component reporting another version prints `OLD` and fails it. The pin
+is matched as a whole version, so `1.17.30` is not `1.17.3`, and KWOK's two
+binaries are reported and matched one by one. An unknown name in `--only` or
+`--skip` is refused. `tools/lab/test-setup-runner.sh` holds those behaviours to
+stand-in binaries; it needs no root and no network.
 
 | Component | Pin | Source |
 |---|---|---|
@@ -141,6 +143,10 @@ one.
 - **The lab workflow itself.** `tools/lab/setup-runner.sh` and this page are in
   the repository; `.github/workflows/lab.yml` needs a token with `workflow`
   scope to land, and the runner needs the token and labels above.
+- **The step that runs the setup script's test.** One step in
+  `.github/workflows/rust.yml`, before `cargo fmt`, runs
+  `tools/lab/test-setup-runner.sh` on every pull request. A workflow file needs
+  the same `workflow`-scope token, so it lands with `lab.yml`.
 - **Real machines for the fault catalogue**: the faults are proven on the fake
   target until the runner exists ([issue 238](https://github.com/ZanattaMichael/meridian-core/issues/238)).
 - **Tiers 2 and 3**: the simulated fleet and the sandbox clouds
