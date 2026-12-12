@@ -213,6 +213,20 @@ impl Target {
             .check(context, artifact, endpoint, collect)
     }
 
+    /// Runs the read-only probes a plugin offers, changing nothing. `names`
+    /// empty runs the plugin's default set.
+    pub fn probe(
+        &self,
+        context: &RunContext,
+        artifact: &Artifact,
+        endpoint: &str,
+        names: &[String],
+        collect: bool,
+    ) -> Result<meridian_sdk::Checked, RunFailure> {
+        self.client("probe")?
+            .probe(context, artifact, endpoint, names, collect)
+    }
+
     /// Performs one notify action on a resource of the artifact, stopped
     /// early as `stop` says.
     pub fn act_with(
@@ -317,6 +331,7 @@ impl Registry {
             inspects: false,
             checks: false,
             gathers_facts: false,
+            probes: Vec::new(),
             acts: Vec::new(),
             path: String::new(),
             signature: crate::Signature::NotChecked,

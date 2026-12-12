@@ -440,6 +440,25 @@ message DescribeResponse {
   // them is named. A plugin built before this field existed reports none, so
   // the protocol version did not change.
   string tool_version = 34;
+  // probes lists the named read-only probes this plugin offers. Each names
+  // what it answers and whether it belongs to the default set, which is what a
+  // caller that names none runs. The list is the capability: a plugin that
+  // lists none answers no probe, and `meridian` says the target offers none
+  // instead of guessing an invocation. A probe reads and changes nothing: no
+  // apply, no write to the tool's state.
+  repeated ProbeDecl probes = 35;
+}
+
+// ProbeDecl is one named read-only probe a plugin offers: a check someone who
+// knows the engine would make by hand.
+message ProbeDecl {
+  // name is the word the command takes, lower-case words joined by "-", such
+  // as "agent-lock", "rollout" or "lcm".
+  string name = 1;
+  // purpose is one line saying what the probe answers, for the listing.
+  string purpose = 2;
+  // default_set is true when the probe runs for a caller that names none.
+  bool default_set = 3;
 }
 
 // ActSchema is the notify actions a Runner performs on one resource type.
@@ -977,6 +996,38 @@ message CheckResponse {
   RunError error = 3;
 }
 
+// ProbeRequest asks a plugin for the read-only probes it declares, on one
+// endpoint, changing nothing.
+message ProbeRequest {
+  // context is the run's, with the credential's values and with no secret of
+  // the document: a probe may read with a credential, and is handed none of
+  // the document's secret values. A probe that needs one the caller does not
+  // have says so as a warning naming the provider, never as a refusal.
+  RunContext context = 1;
+  Artifact artifact = 2;
+  // endpoint is the machine to probe: the context's host unless the operator
+  // named another one the artifact configures.
+  string endpoint = 3;
+  // names are the probes to run, as the plugin declared them. Empty runs the
+  // default set: the probes the plugin marked default_set.
+  repeated string names = 4;
+  // collect asks the plugin to gather the engine's own evidence from the
+  // endpoint, for a bug report. It changes nothing on the endpoint. The host
+  // masks what it is given with the run's secrets and keeps at most 1 MiB of
+  // it, whether or not the plugin did either.
+  bool collect = 5;
+}
+
+// ProbeResponse is what each asked-for probe found. It reuses CheckResult, so
+// what a probe answers is read by the same code as what a check answers.
+message ProbeResponse {
+  repeated CheckResult results = 1;
+  // evidence is the engine's own evidence when collect was set. The host
+  // masks it and caps it before anything shows it or writes it.
+  bytes evidence = 2;
+  RunError error = 3;
+}
+
 message FactsRequest {
   RunContext context = 1;
   // endpoint is the machine to read the facts on: the context's host unless
@@ -1034,6 +1085,12 @@ service Runner {
   // write to the tool's state. Asked only of a plugin whose Describe says
   // checks; `meridian doctor` runs them for a step.
   rpc Check(CheckRequest) returns (CheckResponse);
+  // Probe runs the named read-only probes the plugin declared in Describe,
+  // changing nothing: no apply, no write to the tool's state. Asked only of a
+  // plugin whose Describe lists probes. Its request and answer reuse Check's
+  // result message, its deadline and its masking, so a probe is read the way a
+  // check is. A probe is not a run and is not recorded as one.
+  rpc Probe(ProbeRequest) returns (ProbeResponse);
   // Facts reads a fixed set of facts about one endpoint over the endpoint's
   // own connection, changing nothing: the values Meridian evaluates `when`
   // over facts.* with. Asked only of a plugin whose Describe says
