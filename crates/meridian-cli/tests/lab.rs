@@ -119,13 +119,15 @@ fn valid(output: &Output, schema: &str) -> Json {
     value
 }
 
-/// Every cell's state directory left under the lab's run.
+/// Every cell's state directory left under the lab's run. The run's own
+/// `results.json` and `swept.json` sit beside them and are not a cell.
 fn left(dir: &Path, run: &str) -> Vec<String> {
     let base = dir.join(".meridian/lab/nightly").join(run);
     let mut names: Vec<String> = fs::read_dir(&base)
         .map(|entries| {
             entries
                 .filter_map(|e| e.ok())
+                .filter(|e| e.path().is_dir())
                 .map(|e| e.file_name().to_string_lossy().into_owned())
                 .collect()
         })
@@ -169,6 +171,45 @@ fn every_cell_runs_and_one_failing_does_not_stop_the_others() {
         assert_eq!(id, &format!("{run}-{}", i + 1));
     }
     assert_eq!(result["summary"]["failed"], 2);
+    // A cell that failed is run once more, so a flake is told apart from a
+    // failure.
+    assert!(
+        text(&out).contains("rerunning 2 cells once"),
+        "{}",
+        text(&out)
+    );
+    // The run is kept in its own directory, with each second attempt.
+    let results = dir
+        .join(".meridian/lab/nightly")
+        .join(&run)
+        .join("results.json");
+    let kept: Json = serde_json::from_str(&fs::read_to_string(&results).unwrap()).unwrap();
+    let cells = kept["cells"].as_array().unwrap();
+    assert_eq!(cells.len(), 5);
+    assert_eq!(cells[0]["rerun"], Json::Null);
+    assert_eq!(cells[3]["rerun"]["status"], "failed");
+    assert_eq!(kept["summary"]["failed"], 2);
+    assert_eq!(kept["summary"]["flaky"], 0);
+
+    // Reading the run back needs no document and no plugin: its name is
+    // enough, and the run it reports on is the last one.
+    let report = meridian(&dir, &["lab", "report", "--lab", "nightly"]);
+    assert_eq!(report.status.code(), Some(1), "{}", text(&report));
+    let said = String::from_utf8_lossy(&report.stdout).into_owned();
+    assert!(said.contains("# Lab report: nightly, run "), "{said}");
+    assert!(
+        said.contains("| site: network | pass | pass | pass | fail | fail |"),
+        "{said}"
+    );
+    let report = valid(
+        &meridian(
+            &dir,
+            &["lab", "report", "--lab", "nightly", "--output", "json"],
+        ),
+        "lab-report.schema.json",
+    );
+    assert_eq!(report["summary"]["failed"], 2);
+    assert_eq!(report["summary"]["cells"], 5);
     // A failed provision is still destroyed: nothing is left.
     assert_eq!(left(&dir, &run), Vec::<String>::new());
 }
@@ -299,6 +340,33 @@ fn sweep_destroys_kept_environments_once_they_are_due() {
     let result = valid(&swept, "lab-sweep.schema.json");
     assert_eq!(result["summary"]["destroyed"], 2, "{result:#}");
     assert_eq!(left(&dir, &run), Vec::<String>::new());
+
+    // What the sweep found of the run is kept in the run's directory, so its
+    // report can say the run leaked.
+    let recorded: Json = serde_json::from_str(
+        &fs::read_to_string(
+            dir.join(".meridian/lab/nightly")
+                .join(&run)
+                .join("swept.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let outcomes: Vec<&str> = recorded["environments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["outcome"].as_str().unwrap())
+        .collect();
+    assert_eq!(outcomes, ["destroyed", "destroyed"], "{recorded:#}");
+    let report = meridian(
+        &dir,
+        &["lab", "report", "--lab", "nightly", "--output", "json"],
+    );
+    assert_eq!(report.status.code(), Some(1), "{}", text(&report));
+    let report = valid(&report, "lab-report.schema.json");
+    assert_eq!(report["summary"]["leaks"], 2, "{report:#}");
+    assert_eq!(report["ok"], false);
 }
 
 #[test]

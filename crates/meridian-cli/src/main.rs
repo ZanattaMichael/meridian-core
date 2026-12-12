@@ -28,6 +28,7 @@ mod args;
 mod commands;
 mod import;
 mod interrupt;
+mod lab_report;
 mod output;
 mod pipeline;
 mod print;

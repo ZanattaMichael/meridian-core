@@ -9,6 +9,9 @@ use meridian_test::{
 
 use super::testing::{case_json, print_case};
 
+/// What a cell that failed and passed when rerun is called, printed under it.
+const FLAKY_WHY: &str = ": failed, then passed when rerun";
+
 pub(crate) fn lab(command: LabCommand) -> Result<(), Failure> {
     match command {
         LabCommand::Run {
@@ -40,6 +43,72 @@ pub(crate) fn lab(command: LabCommand) -> Result<(), Failure> {
             &state_dir,
             keep,
         ),
+        LabCommand::Report {
+            run_dir,
+            lab,
+            run,
+            state_dir,
+        } => report(
+            run_dir.as_deref(),
+            lab.as_deref(),
+            run.as_deref(),
+            &state_dir,
+        ),
+    }
+}
+
+/// A finished run read back: the matrix, what each phase came to, and what
+/// the sweep found of it. It needs no document and no plugin, only the run
+/// directory `lab run` wrote.
+fn report(
+    run_dir: Option<&Path>,
+    lab: Option<&str>,
+    run: Option<&str>,
+    state_dir: &Path,
+) -> Result<(), Failure> {
+    let dir = match run_dir {
+        Some(dir) => dir.to_path_buf(),
+        None => {
+            let lab = lab.ok_or_else(|| {
+                Failure::Message(format!(
+                    "name the run directory, or the lab whose run to read with --lab; \
+                     a run's results are in {}/lab/<lab>/<run>",
+                    state_dir.display()
+                ))
+            })?;
+            let base = state_dir.join("lab").join(lab);
+            match run {
+                Some(id) => base.join(id),
+                None => {
+                    let last: Option<serde_json::Value> =
+                        std::fs::read(base.join(meridian_test::LAST_RUN_FILE))
+                            .ok()
+                            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+                    let id = last
+                        .as_ref()
+                        .and_then(|l| l["run"].as_str())
+                        .ok_or_else(|| {
+                            Failure::Message(format!(
+                                "{}: no run is recorded there: name one with --run, or run the \
+                                 lab first",
+                                base.display()
+                            ))
+                        })?;
+                    base.join(id)
+                }
+            }
+        }
+    };
+    let report = crate::lab_report::read(&dir).map_err(Failure::Message)?;
+    if json_output() {
+        emit(report.ok(), crate::lab_report::report_fields(&report));
+    } else {
+        out!("{}", crate::lab_report::markdown(&report));
+    }
+    if report.ok() {
+        Ok(())
+    } else {
+        Err(Failure::Reported)
     }
 }
 
@@ -205,23 +274,27 @@ fn run(
         count(cells.len(), "cell"),
     );
     let results = meridian_test::run_lab(&lab, &tests, &cells, &runner, &run);
+    let reruns = rerun_failed(&lab, &tests, &cells, &results, &runner, &run);
     if let Err(e) = registry.close() {
         eprintln!("warning: {e}");
     }
-    let passed = results
-        .iter()
-        .filter(|r| r.result.status == Status::Passed)
-        .count();
-    let failed = results
-        .iter()
-        .filter(|r| r.result.status == Status::Failed)
-        .count();
-    let errors = results
-        .iter()
-        .filter(|r| r.result.status == Status::Error)
-        .count();
+    // A cell that failed and passed when rerun is flaky: counted on its own,
+    // and not a failure of the run.
+    let settled = |r: &CellResult| -> &str {
+        match reruns.get(&r.cell.number) {
+            Some(again) if again.status == Status::Passed && r.result.status != Status::Passed => {
+                "flaky"
+            }
+            _ => r.result.status.as_str(),
+        }
+    };
+    let passed = results.iter().filter(|r| settled(r) == "passed").count();
+    let flaky = results.iter().filter(|r| settled(r) == "flaky").count();
+    let failed = results.iter().filter(|r| settled(r) == "failed").count();
+    let errors = results.iter().filter(|r| settled(r) == "error").count();
     let ok = failed == 0 && errors == 0;
     remember(state_dir, &lab, &run, &results);
+    keep_results(state_dir, &lab, &run, &results, &reruns);
     let mut junit_problem = None;
     if let Some(path) = junit {
         let suites: Vec<FileResult> = results
@@ -245,7 +318,11 @@ fn run(
                 ("run", run.clone().into()),
                 (
                     "cells",
-                    results.iter().map(cell_json).collect::<Vec<_>>().into(),
+                    results
+                        .iter()
+                        .map(|r| cell_json(r, reruns.get(&r.cell.number)))
+                        .collect::<Vec<_>>()
+                        .into(),
                 ),
                 (
                     "summary",
@@ -254,6 +331,7 @@ fn run(
                         "passed": passed,
                         "failed": failed,
                         "errors": errors,
+                        "flaky": flaky,
                     }),
                 ),
             ]),
@@ -262,6 +340,9 @@ fn run(
         outln!("{} ({}, run {run})", lab.path.display(), lab.name);
         for r in &results {
             print_case(&r.cell.name, &r.result);
+            if settled(r) == "flaky" {
+                outln!("  flaky {}{}", r.cell.name, FLAKY_WHY);
+            }
         }
         let mut line = format!("{}: {passed} passed", count(results.len(), "cell"));
         if failed > 0 {
@@ -269,6 +350,9 @@ fn run(
         }
         if errors > 0 {
             line.push_str(&format!(", {errors} could not run"));
+        }
+        if flaky > 0 {
+            line.push_str(&format!(", {flaky} flaky"));
         }
         outln!("{line}");
     }
@@ -282,7 +366,7 @@ fn run(
     }
 }
 
-fn cell_json(r: &CellResult) -> serde_json::Value {
+fn cell_json(r: &CellResult, rerun: Option<&CaseResult>) -> serde_json::Value {
     let mut json = case_json(&r.result);
     if let Some(map) = json.as_object_mut() {
         map.insert("cell".to_owned(), r.cell.number.into());
@@ -291,8 +375,80 @@ fn cell_json(r: &CellResult) -> serde_json::Value {
             "values".to_owned(),
             serde_json::to_value(&r.cell.values).unwrap_or_default(),
         );
+        map.insert(
+            "rerun".to_owned(),
+            match rerun {
+                None => serde_json::Value::Null,
+                Some(again) => serde_json::json!({
+                    "status": again.status.as_str(),
+                    "millis": again.millis as u64,
+                    "failures": again.failures,
+                }),
+            },
+        );
     }
     json
+}
+
+/// A cell that failed is run once more, so a flake is told apart from a
+/// failure: the second results, by cell number. An empty map when nothing
+/// failed.
+fn rerun_failed(
+    lab: &LabFile,
+    tests: &[TestFile],
+    cells: &[meridian_test::Cell],
+    results: &[CellResult],
+    runner: &Runner<'_>,
+    run: &str,
+) -> std::collections::BTreeMap<usize, CaseResult> {
+    let again: Vec<meridian_test::Cell> = cells
+        .iter()
+        .zip(results)
+        .filter(|(_, r)| matches!(r.result.status, Status::Failed | Status::Error))
+        .map(|(cell, _)| cell.clone())
+        .collect();
+    if again.is_empty() {
+        return Default::default();
+    }
+    eprintln!(
+        "rerunning {} once, so a flake is not reported as a failure",
+        count(again.len(), "cell")
+    );
+    meridian_test::run_lab(lab, tests, &again, runner, run)
+        .into_iter()
+        .map(|r| (r.cell.number, r.result))
+        .collect()
+}
+
+/// Keeps the run's results in its own directory, for `meridian lab report`.
+/// A problem writing them is a warning: the run itself is reported.
+fn keep_results(
+    state_dir: &Path,
+    lab: &LabFile,
+    run: &str,
+    results: &[CellResult],
+    reruns: &std::collections::BTreeMap<usize, CaseResult>,
+) {
+    let dir = state_dir.join("lab").join(&lab.name).join(run);
+    let report = crate::lab_report::Report {
+        lab: lab.name.clone(),
+        run: run.to_owned(),
+        cells: results
+            .iter()
+            .map(|r| crate::lab_report::cell_of(&r.cell, &r.result, reruns.get(&r.cell.number)))
+            .collect(),
+        swept: Vec::new(),
+    };
+    match crate::lab_report::write(&dir, &report) {
+        Ok(_) => eprintln!(
+            "report: `meridian lab report {}` reads this run back",
+            dir.display()
+        ),
+        Err(e) => eprintln!(
+            "warning: cannot keep this run's results in {}: {e}",
+            dir.display()
+        ),
+    }
 }
 
 /// Keeps how each cell of this run ended, for `meridian lab list`. A
@@ -387,6 +543,9 @@ fn sweep(
 ) -> Result<(), Failure> {
     let registry = registry(plugins)?;
     let swept = meridian_test::sweep(state_dir, &registry, older_than);
+    for problem in crate::lab_report::record_swept(state_dir, &swept) {
+        eprintln!("warning: {problem}");
+    }
     if let Err(e) = registry.close() {
         eprintln!("warning: {e}");
     }

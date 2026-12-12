@@ -1,0 +1,18 @@
+{
+  "environments": [
+    {
+      "dir": ".meridian/lab/nightly/l0000abcd/2-network",
+      "name": "site: network [provider=aws, target=opentofu]",
+      "runId": "l0000abcd-2",
+      "outcome": "destroyed",
+      "error": null
+    },
+    {
+      "dir": ".meridian/lab/nightly/l0000abcd/4-network",
+      "name": "site: network [provider=gcp, target=opentofu]",
+      "runId": "l0000abcd-4",
+      "outcome": "not-due",
+      "error": null
+    }
+  ]
+}

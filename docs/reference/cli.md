@@ -644,6 +644,30 @@ reports a skipped `probe`/`knownFailure` phase for each one the fault names.
 `--case NAME` picks the lifecycle case (name or 1-based place; the first when
 not given). Exits `1` unless the proof passes.
 
+#### `lab report`
+
+`lab report [RUN] [--lab NAME] [--run ID]` reads a finished run back from the state
+directory. It needs no document and no plugin: the run directory `lab run` wrote is the whole
+input. `RUN` is the run directory or the `results.json` in it; without it, `--lab NAME` picks
+the lab's last run, or the one `--run ID` names.
+
+```
+$ meridian lab report --lab nightly
+# Lab report: nightly, run l0c3d51ee
+
+4 cells, 2 passed, 1 failed, 1 flaky, 1 swept; not a pass.
+```
+
+Markdown is the default, for a job summary: the matrix (an environment per row, a combination
+of the matrix per column), what each cell's phases came to, why each cell that did not pass
+did not pass, and what `lab sweep` found of the run. `--output json` prints the same object
+`results.json` holds.
+
+A cell that failed and passed when rerun is `flaky`: counted on its own, and not a failure of
+the run. An environment the sweep removed of the run is a leak, and fails the report, naming
+the cell that made it. It exits `1` when a cell failed or could not run, or the run leaked.
+See [reading a run back](../operations/lab.md#reading-a-run-back).
+
 ### `fmt`
 
 Rewrites documents in the standard layout, never changing meaning. `--check` exits `1` if

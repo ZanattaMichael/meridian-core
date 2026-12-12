@@ -5,7 +5,7 @@
 | Area | Testing |
 | Status | **proposed**: made during the work, not yet accepted or changed by the owner |
 | Made in | issue 236, `meridian lab` (parts 1 and 2) |
-| Where it shows | [Running a lab of environments](../operations/lab.md), [`meridian lab`](../reference/cli.md#lab), [Machine-readable output](../reference/cli-json.md#lab-run-lab-list-lab-sweep) |
+| Where it shows | [Running a lab of environments](../operations/lab.md), [`meridian lab`](../reference/cli.md#lab), [Machine-readable output](../reference/cli-json.md#lab-run-lab-list-lab-sweep-lab-report) |
 
 ## The choice
 
