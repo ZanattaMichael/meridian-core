@@ -569,6 +569,10 @@ number, `name` and `values`, the matrix value of each axis) and a `summary` of `
 
 `lab sweep`: `environments`, each with `dir`, `name`, `runId`, `outcome` (`destroyed`,
 `not-due` or `failed`) and `error`, then a `summary` of `destroyed`, `failed` and `notDue`.
+With `--by-tag` it gains `discoveredByTag`, each resource a cloud still had carrying the
+lab's run tag with `provider`, `resourceId`, `kind`, `runId`, `cell`, `outcome` and `error`;
+`providerNotes`, each cloud that was `skipped` (its credential is unset) or `failed` with a
+`reason`; and `summary.byTag`, the same three counts for what the tags found.
 Schema: `schemas/output/lab-sweep.schema.json`.
 
 ## In a pipeline

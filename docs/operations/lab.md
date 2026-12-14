@@ -126,6 +126,46 @@ Sweep covers `lab/` and the `tests/` environments `meridian test --keep` left, r
 directory it destroys, and exits `1` if one could not be destroyed. Run it before and after a
 scheduled lab run.
 
+### Finding what a lost state directory left
+
+A replaced runner, a reset machine or a pruned directory takes `environment.json` with it, and
+the resources it named stay up and keep costing. The tags decide instead:
+
+```
+meridian lab sweep --by-tag --provider aws
+meridian lab sweep --by-tag --provider aws --provider azure --region eu-west-1
+meridian lab sweep --by-tag --provider aws --all-regions
+meridian lab sweep --by-tag --provider aws --older-than 0s    # every tagged resource
+```
+
+Each cloud named is asked what still carries `meridian-lab-run`. A resource whose
+`meridian-lab-expires` tag has passed is deleted by its cloud id and printed on one line:
+`destroyed`, `not due`, `failed` with the reason, or `skipped` for a cloud whose credential
+is unset. `--provider` is required, so a local sweep never asks a cloud nobody named;
+`--region` (repeatable) asks somewhere other than the credential's own region, and
+`--all-regions` asks every region the account has enabled — EC2's `DescribeRegions` names
+them, and a region the account has not opted into is left out, since a resource cannot
+exist there. The two flags cannot be combined.
+
+| Asked | Deleted how |
+|---|---|
+| AWS, any resource carrying the tag | Cloud Control `DeleteResource`, with the Cloud Formation type name and the identifier its ARN ends in |
+| Azure, any resource carrying the tag | Resource Manager "Delete By Id", one `api-version` for every type |
+
+The AWS types this knows how to delete are `AWS::EC2::Instance`, `Volume`, `VPC`, `Subnet`,
+`SecurityGroup`, `InternetGateway`, `NatGateway`, `NetworkInterface`, `RouteTable` and `EIP`,
+`AWS::S3::Bucket`, `AWS::Logs::LogGroup`, `AWS::Lambda::Function`, `AWS::IAM::Role`,
+`AWS::IAM::User`, `AWS::DynamoDB::Table` and `AWS::RDS::DBInstance`. Any other type is
+reported `failed: no delete for <service>:<word>` and the sweep exits `1`, because a leak
+reported as removed is worse than one reported.
+
+The credential is the one the job already holds in its environment, and Meridian stores
+nothing: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (`AWS_REGION` or
+`AWS_DEFAULT_REGION` for the region), and `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+`AZURE_CLIENT_SECRET`, `AZURE_SUBSCRIPTION_ID`. A cloud whose variables are unset is
+`skipped` with the variable named. `--older-than` reaches a tag-found resource only at `0s`:
+it has no start time on it, so its expiry tag is what decides.
+
 ## Scale
 
 `tools/lab/generate.py` writes a project of a given size for the fake target, the same for the
@@ -192,7 +232,10 @@ phase.
 
 ## What is not here yet
 
-- **A sweep that finds resources by their tags** when the state directory is gone.
+- **A sweep by tag on Google Cloud**: its label query needs an access token made from a
+  service-account key, which is the next part of
+  [issue 236](https://github.com/ZanattaMichael/meridian-core/issues/236); until then a
+  Google Cloud cell still needs its state directory to be swept.
 - **Scale tiers 2 and 3**: a simulated fleet on the lab runner, and real clouds
   ([issue 240](https://github.com/ZanattaMichael/meridian-core/issues/240)).
 - **Faults on real targets**: the catalogue proves each fault on the fake

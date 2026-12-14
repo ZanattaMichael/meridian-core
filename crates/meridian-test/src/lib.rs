@@ -16,6 +16,7 @@
 //! environment, checks it, and destroys it, each phase reported on its own.
 
 mod assert;
+mod discovery;
 mod document;
 mod fault;
 mod junit;
@@ -24,6 +25,10 @@ mod run;
 mod sweep;
 
 pub use assert::stage_value;
+pub use discovery::{
+    sweep as sweep_by_tag, Discovery, Found, Note, Provider, ProviderNote, Scope, SweptTag,
+    TagOutcome,
+};
 pub use document::{
     discover, load, Assertion, Case, ChangeExpect, Expect, FileExpect, Phases, Run, TestFile,
     TEST_FILE_SUFFIX, TEST_KIND,

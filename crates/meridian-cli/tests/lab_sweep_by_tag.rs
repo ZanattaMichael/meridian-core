@@ -1,0 +1,862 @@
+//! `meridian lab sweep --by-tag`, run as a process against a local server
+//! standing in for the clouds: the AWS tagging API is asked what carries the
+//! run tag, Cloud Control is asked to delete it by id, and a cloud whose
+//! credential is unset is skipped rather than failed. `--all-regions` asks
+//! EC2 which regions the account has enabled, and only those.
+//!
+//! Nothing here talks to AWS or Azure. The two endpoints are moved with the
+//! environment variables the discovery layer documents for exactly this, and
+//! the answers are canned. What a real account says is what
+//! `MERIDIAN_TEST_REAL_AWS` and `MERIDIAN_TEST_REAL_AZURE` exist for, and both
+//! wait for the sandbox accounts of issue 239.
+
+#![cfg(unix)]
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
+
+use serde_json::Value as Json;
+
+/// One request the fake server was sent.
+#[derive(Clone, Debug)]
+struct Received {
+    method: String,
+    path: String,
+    body: String,
+    headers: BTreeMap<String, String>,
+}
+
+/// What the fake server answers, by path.
+type Canned = dyn Fn(&str, &str) -> (u16, String) + Send + Sync;
+
+/// A server on a port of its own, running until the test process ends.
+struct FakeServer {
+    endpoint: String,
+    received: Arc<Mutex<Vec<Received>>>,
+}
+
+impl FakeServer {
+    fn start(canned: Box<Canned>) -> FakeServer {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+        let port = listener.local_addr().expect("an address").port();
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&received);
+        let canned: Arc<Canned> = Arc::from(canned);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { continue };
+                let canned = Arc::clone(&canned);
+                let log = Arc::clone(&log);
+                std::thread::spawn(move || serve(stream, &*canned, log));
+            }
+        });
+        FakeServer {
+            endpoint: format!("http://127.0.0.1:{port}"),
+            received,
+        }
+    }
+
+    fn requests(&self) -> Vec<Received> {
+        self.received.lock().expect("the log").clone()
+    }
+
+    fn requests_to(&self, path: &str) -> Vec<Received> {
+        self.requests()
+            .into_iter()
+            .filter(|r| r.path == path)
+            .collect()
+    }
+}
+
+/// Answers one connection, request after request, until the client hangs up.
+fn serve(mut stream: TcpStream, canned: &Canned, log: Arc<Mutex<Vec<Received>>>) {
+    loop {
+        let Some((method, path, body, headers)) = read_request(&mut stream) else {
+            return;
+        };
+        log.lock().expect("the log").push(Received {
+            method: method.clone(),
+            path: path.clone(),
+            body: body.clone(),
+            headers,
+        });
+        let (status, answer) = canned(&path, &body);
+        let response = format!(
+            "HTTP/1.1 {status} {}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
+            match status {
+                200 => "OK",
+                400 => "Bad Request",
+                _ => "No Content",
+            },
+            answer.len()
+        );
+        if stream.write_all(response.as_bytes()).is_err() {
+            return;
+        }
+        let _ = stream.flush();
+    }
+}
+
+fn read_request(
+    stream: &mut TcpStream,
+) -> Option<(String, String, String, BTreeMap<String, String>)> {
+    let mut buffer = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let header_end;
+    loop {
+        let read = stream.read(&mut chunk).ok()?;
+        if read == 0 {
+            return None;
+        }
+        buffer.extend_from_slice(&chunk[..read]);
+        if let Some(at) = find(&buffer, b"\r\n\r\n") {
+            header_end = at + 4;
+            break;
+        }
+    }
+    let head = String::from_utf8_lossy(&buffer[..header_end]).into_owned();
+    let mut lines = head.lines();
+    let request_line = lines.next()?;
+    let mut parts = request_line.split(' ');
+    let method = parts.next()?.to_owned();
+    let path = parts.next()?.to_owned();
+    let length: usize = head
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, value)| value.trim().parse().ok())
+        .unwrap_or(0);
+    while buffer.len() < header_end + length {
+        let read = stream.read(&mut chunk).ok()?;
+        if read == 0 {
+            break;
+        }
+        buffer.extend_from_slice(&chunk[..read]);
+    }
+    let body = String::from_utf8_lossy(&buffer[header_end..]).into_owned();
+    let headers = head
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once(':'))
+        .map(|(name, value)| (name.trim().to_ascii_lowercase(), value.trim().to_owned()))
+        .collect();
+    Some((method, path, body, headers))
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+/// The tagging API's answer for one ARN carrying the run tag.
+fn tagging_page(arn: &str, expires: u64) -> String {
+    serde_json::json!({
+        "PaginationToken": "",
+        "ResourceTagMappingList": [{
+            "ResourceARN": arn,
+            "Tags": [
+                { "Key": "meridian-lab-run", "Value": "nightly-1" },
+                { "Key": "meridian-lab-cell", "Value": "2" },
+                { "Key": "meridian-lab-expires", "Value": expires.to_string() },
+            ],
+        }],
+    })
+    .to_string()
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir =
+        std::env::temp_dir().join(format!("meridian-sweep-tag-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("a scratch directory");
+    dir
+}
+
+/// `meridian`, in `dir`, with the environment the cloud needs.
+fn meridian(dir: &Path, env: &[(&str, &str)], args: &[&str]) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_meridian"));
+    command.current_dir(dir).args(args);
+    for name in [
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "AWS_REGION",
+        "AWS_DEFAULT_REGION",
+        "AZURE_CLIENT_ID",
+        "AZURE_TENANT_ID",
+        "AZURE_CLIENT_SECRET",
+        "AZURE_SUBSCRIPTION_ID",
+        "MERIDIAN_LAB_AWS_TAGGING_ENDPOINT",
+        "MERIDIAN_LAB_AWS_CLOUD_CONTROL_ENDPOINT",
+        "MERIDIAN_LAB_AWS_EC2_ENDPOINT",
+        "MERIDIAN_LAB_AZURE_LOGIN_ENDPOINT",
+        "MERIDIAN_LAB_AZURE_MANAGEMENT_ENDPOINT",
+    ] {
+        command.env_remove(name);
+    }
+    command.env("MERIDIAN_ANNOTATIONS", "off");
+    for (name, value) in env {
+        command.env(name, value);
+    }
+    command.output().expect("meridian runs")
+}
+
+fn text(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+fn json(output: &Output) -> Json {
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|e| panic!("{e}: {}", text(output)))
+}
+
+fn valid(output: &Output, schema: &str) -> Json {
+    let value = json(output);
+    let path = meridian_plugin_testkit::repo_root()
+        .join("schemas/output")
+        .join(schema);
+    let schema: Json = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    let errors: Vec<String> = jsonschema::draft7::new(&schema)
+        .unwrap()
+        .iter_errors(&value)
+        .map(|e| format!("{e} at {}", e.instance_path()))
+        .collect();
+    assert!(errors.is_empty(), "{errors:#?}\n{value:#}");
+    value
+}
+
+fn aws_env(server: &FakeServer) -> BTreeMap<&'static str, String> {
+    BTreeMap::from([
+        ("AWS_ACCESS_KEY_ID", "AKIDEXAMPLE".to_owned()),
+        ("AWS_SECRET_ACCESS_KEY", "secret".to_owned()),
+        ("AWS_REGION", "eu-west-1".to_owned()),
+        (
+            "MERIDIAN_LAB_AWS_TAGGING_ENDPOINT",
+            format!("{}/tagging", server.endpoint),
+        ),
+        (
+            "MERIDIAN_LAB_AWS_CLOUD_CONTROL_ENDPOINT",
+            format!("{}/cloudcontrol", server.endpoint),
+        ),
+    ])
+}
+
+fn pairs<'a>(map: &'a BTreeMap<&'static str, String>) -> Vec<(&'a str, &'a str)> {
+    map.iter().map(|(k, v)| (*k, v.as_str())).collect()
+}
+
+#[test]
+fn a_resource_past_its_expiry_is_deleted_by_its_id_and_said_so() {
+    let arn = "arn:aws:ec2:eu-west-1:123456789012:instance/i-0abc";
+    let server = FakeServer::start(Box::new(|path, _body| match path {
+        "/tagging" => (200, tagging_page(arn, now() - 60)),
+        "/cloudcontrol" => (200, "{\"ProgressEvent\":{}}".to_owned()),
+        other => (404, format!("{other} was not asked for")),
+    }));
+    let dir = scratch("destroyed");
+    let env = aws_env(&server);
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "aws",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    let found = result["discoveredByTag"].as_array().expect("the list");
+    assert_eq!(found.len(), 1, "{result:#}");
+    assert_eq!(found[0]["provider"], "aws");
+    assert_eq!(found[0]["resourceId"], arn);
+    assert_eq!(found[0]["runId"], "nightly-1");
+    assert_eq!(found[0]["cell"], "2");
+    assert_eq!(found[0]["outcome"], "destroyed");
+    assert_eq!(found[0]["error"], Json::Null);
+    assert_eq!(result["summary"]["byTag"]["destroyed"], 1, "{result:#}");
+    // The delete named the type and the id, and nothing was run through a
+    // plugin: the state directory holds nothing to run it from.
+    let deletes = server.requests_to("/cloudcontrol");
+    assert_eq!(deletes.len(), 1, "{:?}", server.requests());
+    assert_eq!(deletes[0].method, "POST");
+    assert!(
+        deletes[0].body.contains("\"AWS::EC2::Instance\""),
+        "{}",
+        deletes[0].body
+    );
+    assert!(
+        deletes[0].body.contains("\"i-0abc\""),
+        "{}",
+        deletes[0].body
+    );
+    let queries = server.requests_to("/tagging");
+    assert_eq!(queries.len(), 1, "{:?}", server.requests());
+    assert!(
+        queries[0].body.contains("meridian-lab-run"),
+        "{}",
+        queries[0].body
+    );
+    assert_eq!(
+        queries[0].headers.get("x-amz-target").map(String::as_str),
+        Some("ResourceGroupsTaggingAPI_20170126.GetResources")
+    );
+    let authorization = queries[0]
+        .headers
+        .get("authorization")
+        .expect("a signature");
+    assert!(
+        authorization.starts_with("AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/"),
+        "{authorization}"
+    );
+    assert_eq!(
+        deletes[0].headers.get("x-amz-target").map(String::as_str),
+        Some("CloudControlApi.DeleteResource")
+    );
+    assert!(deletes[0].headers.contains_key("authorization"));
+}
+
+#[test]
+fn a_resource_whose_expiry_has_not_passed_is_left_and_told_apart() {
+    let arn = "arn:aws:s3:::nightly-bucket";
+    let server = FakeServer::start(Box::new(|path, _body| match path {
+        "/tagging" => (200, tagging_page(arn, now() + 3600)),
+        "/cloudcontrol" => (200, "{}".to_owned()),
+        other => (404, format!("{other} was not asked for")),
+    }));
+    let dir = scratch("not-due");
+    let env = aws_env(&server);
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "aws",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    assert_eq!(
+        result["discoveredByTag"][0]["outcome"], "not-due",
+        "{result:#}"
+    );
+    assert_eq!(result["summary"]["byTag"]["notDue"], 1, "{result:#}");
+    assert!(
+        server.requests_to("/cloudcontrol").is_empty(),
+        "{:?}",
+        server.requests()
+    );
+}
+
+#[test]
+fn a_type_the_sweep_has_no_delete_for_fails_and_names_the_type() {
+    let arn = "arn:aws:ecs:eu-west-1:123456789012:service/lab/web";
+    let server = FakeServer::start(Box::new(|path, _body| match path {
+        "/tagging" => (200, tagging_page(arn, now() - 60)),
+        "/cloudcontrol" => (200, "{}".to_owned()),
+        other => (404, format!("{other} was not asked for")),
+    }));
+    let dir = scratch("no-delete");
+    let env = aws_env(&server);
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "aws",
+            "--output",
+            "json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    assert_eq!(result["ok"], false, "{result:#}");
+    assert_eq!(
+        result["discoveredByTag"][0]["outcome"], "failed",
+        "{result:#}"
+    );
+    let error = result["discoveredByTag"][0]["error"].as_str().unwrap_or("");
+    assert!(error.contains("no delete for ecs:service"), "{error}");
+    assert!(
+        server.requests_to("/cloudcontrol").is_empty(),
+        "nothing was sent to a service with no delete: {:?}",
+        server.requests()
+    );
+}
+
+#[test]
+fn a_cloud_whose_credential_is_unset_is_skipped_and_not_a_failure() {
+    let server = FakeServer::start(Box::new(|path, _body| match path {
+        "/tagging" => (
+            200,
+            tagging_page("arn:aws:ec2:eu-west-1:1:instance/i-1", now() - 60),
+        ),
+        other => (404, format!("{other} was not asked for")),
+    }));
+    let dir = scratch("skipped");
+    // The credential's names are unset; the region is not enough.
+    let env = BTreeMap::from([(
+        "MERIDIAN_LAB_AWS_TAGGING_ENDPOINT",
+        format!("{}/tagging", server.endpoint),
+    )]);
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "aws",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    assert_eq!(result["ok"], true, "{result:#}");
+    let notes = result["providerNotes"].as_array().expect("the notes");
+    assert_eq!(notes.len(), 1, "{result:#}");
+    assert_eq!(notes[0]["provider"], "aws");
+    assert_eq!(notes[0]["outcome"], "skipped");
+    let reason = notes[0]["reason"].as_str().unwrap_or("");
+    assert!(reason.contains("AWS_ACCESS_KEY_ID"), "{reason}");
+    assert!(
+        server.requests().is_empty(),
+        "a skipped provider is not asked: {:?}",
+        server.requests()
+    );
+    assert_eq!(result["discoveredByTag"].as_array().map(Vec::len), Some(0));
+}
+
+#[test]
+fn the_text_output_gives_one_line_per_resource_and_says_how_many() {
+    let arn = "arn:aws:ec2:eu-west-1:123456789012:instance/i-0abc";
+    let server = FakeServer::start(Box::new(|path, _body| match path {
+        "/tagging" => (200, tagging_page(arn, now() - 60)),
+        "/cloudcontrol" => (200, "{}".to_owned()),
+        other => (404, format!("{other} was not asked for")),
+    }));
+    let dir = scratch("text");
+    let env = aws_env(&server);
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &["lab", "sweep", "--by-tag", "--provider", "aws"],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let printed = text(&out);
+    assert!(
+        printed.contains(&format!("destroyed  aws:{arn} (nightly-1)")),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("by tag: 1 resource: 1 destroyed, 0 failed, 0 not due"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn by_tag_without_a_provider_is_refused_and_no_cloud_is_asked() {
+    let dir = scratch("no-provider");
+    let out = meridian(&dir, &[], &["lab", "sweep", "--by-tag"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    assert!(
+        text(&out).contains("--by-tag needs --provider"),
+        "{}",
+        text(&out)
+    );
+}
+
+#[test]
+fn a_provider_the_cli_does_not_know_is_refused() {
+    let dir = scratch("unknown-provider");
+    let out = meridian(
+        &dir,
+        &[],
+        &["lab", "sweep", "--by-tag", "--provider", "gcp"],
+    );
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    assert!(text(&out).contains("name aws or azure"), "{}", text(&out));
+}
+
+#[test]
+fn a_region_on_its_own_needs_by_tag() {
+    let dir = scratch("region-alone");
+    let out = meridian(&dir, &[], &["lab", "sweep", "--region", "eu-west-1"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    assert!(text(&out).contains("need --by-tag"), "{}", text(&out));
+}
+
+#[test]
+fn an_azure_resource_is_found_by_tag_and_deleted_by_its_id() {
+    let id = "/subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/web";
+    let server = FakeServer::start(Box::new(move |path, _body| {
+        if path.starts_with("/login") {
+            (
+                200,
+                "{\"access_token\":\"token\",\"expires_in\":3599}".to_owned(),
+            )
+        } else if path.starts_with("/management/providers/Microsoft.ResourceGraph/resources") {
+            (
+                200,
+                serde_json::json!({
+                    "data": [{
+                        "id": id,
+                        "name": "web",
+                        "type": "microsoft.compute/virtualmachines",
+                        "tags": {
+                            "meridian-lab-run": "nightly-2",
+                            "meridian-lab-cell": "1",
+                            "meridian-lab-expires": "1",
+                        },
+                    }],
+                    "totalRecords": 1,
+                    "resultTruncated": "false",
+                })
+                .to_string(),
+            )
+        } else if path.starts_with("/management/subscriptions/") {
+            (202, String::new())
+        } else {
+            (404, format!("{path} was not asked for"))
+        }
+    }));
+    let dir = scratch("azure");
+    let env = BTreeMap::from([
+        ("AZURE_CLIENT_ID", "client".to_owned()),
+        ("AZURE_TENANT_ID", "tenant".to_owned()),
+        ("AZURE_CLIENT_SECRET", "secret".to_owned()),
+        ("AZURE_SUBSCRIPTION_ID", "s".to_owned()),
+        (
+            "MERIDIAN_LAB_AZURE_LOGIN_ENDPOINT",
+            format!("{}/login", server.endpoint),
+        ),
+        (
+            "MERIDIAN_LAB_AZURE_MANAGEMENT_ENDPOINT",
+            format!("{}/management", server.endpoint),
+        ),
+    ]);
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "azure",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    assert_eq!(
+        result["discoveredByTag"][0]["provider"], "azure",
+        "{result:#}"
+    );
+    assert_eq!(result["discoveredByTag"][0]["resourceId"], id, "{result:#}");
+    assert_eq!(
+        result["discoveredByTag"][0]["outcome"], "destroyed",
+        "{result:#}"
+    );
+
+    let requests = server.requests();
+    let login = requests
+        .iter()
+        .find(|r| r.path.starts_with("/login"))
+        .expect("the login endpoint was asked");
+    assert!(
+        login.body.contains("grant_type=client_credentials")
+            && login.body.contains("client_id=client")
+            && login
+                .body
+                .contains("scope=https%3A%2F%2Fmanagement.azure.com%2F.default"),
+        "{}",
+        login.body
+    );
+    let graph = requests
+        .iter()
+        .find(|r| {
+            r.path
+                .starts_with("/management/providers/Microsoft.ResourceGraph")
+        })
+        .expect("Resource Graph was asked");
+    assert_eq!(
+        graph.headers.get("authorization").map(String::as_str),
+        Some("Bearer token")
+    );
+    assert!(graph.body.contains("meridian-lab-run"), "{}", graph.body);
+    assert!(
+        graph.body.contains("\"subscriptions\":[\"s\"]"),
+        "{}",
+        graph.body
+    );
+    let delete = requests
+        .iter()
+        .find(|r| r.method == "DELETE")
+        .expect("the resource was deleted");
+    assert!(delete.path.contains(id), "{}", delete.path);
+    assert!(
+        delete.path.contains("api-version=2021-04-01"),
+        "{}",
+        delete.path
+    );
+}
+
+/// EC2's `DescribeRegions` answer: two regions this account may use and one
+/// it has not opted into.
+fn regions_xml() -> String {
+    "<DescribeRegionsResponse><requestId>r</requestId><regionInfo>\
+     <item><regionName>eu-west-1</regionName>\
+     <regionEndpoint>ec2.eu-west-1.amazonaws.com</regionEndpoint>\
+     <optInStatus>opt-in-not-required</optInStatus></item>\
+     <item><regionName>us-east-1</regionName>\
+     <optInStatus>opted-in</optInStatus></item>\
+     <item><regionName>af-south-1</regionName>\
+     <optInStatus>not-opted-in</optInStatus></item>\
+     </regionInfo></DescribeRegionsResponse>"
+        .to_owned()
+}
+
+#[test]
+fn all_regions_asks_every_enabled_region_and_skips_one_not_opted_into() {
+    let pages = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&pages);
+    let server = FakeServer::start(Box::new(move |path, _body| match path {
+        "/ec2" => (200, regions_xml()),
+        "/tagging" => {
+            // One resource per region asked, so two regions read as two
+            // resources rather than one deleted twice.
+            let n = counter.fetch_add(1, Ordering::SeqCst) + 1;
+            (
+                200,
+                tagging_page(
+                    &format!("arn:aws:ec2:eu-west-1:1:instance/i-{n}"),
+                    now() - 60,
+                ),
+            )
+        }
+        "/cloudcontrol" => (200, "{}".to_owned()),
+        other => (404, format!("{other} was not asked for")),
+    }));
+    let dir = scratch("all-regions");
+    let mut env = aws_env(&server);
+    env.insert(
+        "MERIDIAN_LAB_AWS_EC2_ENDPOINT",
+        format!("{}/ec2", server.endpoint),
+    );
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "aws",
+            "--all-regions",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    assert_eq!(
+        result["discoveredByTag"].as_array().map(Vec::len),
+        Some(2),
+        "{result:#}"
+    );
+    assert_eq!(result["summary"]["byTag"]["destroyed"], 2, "{result:#}");
+
+    let regions = server.requests_to("/ec2");
+    assert_eq!(regions.len(), 1, "{:?}", server.requests());
+    assert!(
+        regions[0].body.contains("Action=DescribeRegions"),
+        "{}",
+        regions[0].body
+    );
+    let authorization = regions[0]
+        .headers
+        .get("authorization")
+        .expect("a signature");
+    assert!(
+        authorization.contains("/ec2/aws4_request"),
+        "the request is signed for EC2: {authorization}"
+    );
+    // Two enabled regions, and the one the account has not opted into is not
+    // asked: a resource cannot exist there.
+    assert_eq!(
+        server.requests_to("/tagging").len(),
+        2,
+        "{:?}",
+        server.requests()
+    );
+    assert_eq!(server.requests_to("/cloudcontrol").len(), 2);
+}
+
+#[test]
+fn all_regions_an_account_cannot_use_is_a_failure_not_an_empty_sweep() {
+    let server = FakeServer::start(Box::new(|path, _body| match path {
+        "/ec2" => (200, regions_xml()),
+        other => (404, format!("{other} was not asked for")),
+    }));
+    let dir = scratch("all-regions-failed");
+    let mut env = aws_env(&server);
+    env.insert(
+        "MERIDIAN_LAB_AWS_EC2_ENDPOINT",
+        format!("{}/ec2", server.endpoint),
+    );
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "aws",
+            "--all-regions",
+            "--output",
+            "json",
+        ],
+    );
+    // The tagging API answers 404 here, so each enabled region is a failure
+    // rather than a silent zero.
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    assert_eq!(result["ok"], false, "{result:#}");
+    let notes = result["providerNotes"].as_array().expect("the notes");
+    assert_eq!(notes.len(), 2, "{result:#}");
+    assert_eq!(notes[0]["outcome"], "failed", "{result:#}");
+}
+
+#[test]
+fn all_regions_with_a_cloud_that_has_none_is_refused() {
+    let dir = scratch("all-regions-azure");
+    let out = meridian(
+        &dir,
+        &[],
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "azure",
+            "--all-regions",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    assert!(
+        text(&out).contains("--all-regions asks every AWS region"),
+        "{}",
+        text(&out)
+    );
+}
+
+#[test]
+fn all_regions_and_a_named_region_are_refused_together() {
+    let dir = scratch("all-regions-conflict");
+    let out = meridian(
+        &dir,
+        &[],
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "aws",
+            "--all-regions",
+            "--region",
+            "eu-west-1",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    let printed = text(&out);
+    assert!(
+        printed.contains("--all-regions") && printed.contains("--region"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn all_regions_alone_needs_by_tag() {
+    let dir = scratch("all-regions-alone");
+    let out = meridian(&dir, &[], &["lab", "sweep", "--all-regions"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    assert!(text(&out).contains("need --by-tag"), "{}", text(&out));
+}
+
+#[test]
+fn a_region_list_with_nothing_in_it_is_a_failure_not_an_empty_sweep() {
+    let server = FakeServer::start(Box::new(|path, _body| match path {
+        "/ec2" => (200, "<DescribeRegionsResponse/>".to_owned()),
+        other => (404, format!("{other} was not asked for")),
+    }));
+    let dir = scratch("all-regions-empty");
+    let mut env = aws_env(&server);
+    env.insert(
+        "MERIDIAN_LAB_AWS_EC2_ENDPOINT",
+        format!("{}/ec2", server.endpoint),
+    );
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "aws",
+            "--all-regions",
+            "--output",
+            "json",
+        ],
+    );
+    // Nothing was asked of the tagging API: an answer naming no region must
+    // not read as "the account has nothing left".
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    assert_eq!(result["ok"], false, "{result:#}");
+    let notes = result["providerNotes"].as_array().expect("the notes");
+    assert_eq!(notes[0]["outcome"], "failed", "{result:#}");
+    let reason = notes[0]["reason"].as_str().unwrap_or("");
+    assert!(
+        reason.contains("no region this account has enabled"),
+        "{reason}"
+    );
+    assert!(
+        server.requests_to("/tagging").is_empty(),
+        "no region was named, so nothing was swept: {:?}",
+        server.requests()
+    );
+}

@@ -628,7 +628,11 @@ nightly.lab.yaml (nightly, run l3f9a2c1d)
 `lab list FILE` shows each cell and how it ended in the last run. `lab sweep` destroys every
 environment under `lab/` and `tests/` in the state directory whose expiry has passed, or, with
 `--older-than DURATION`, that was made that long ago (`0s`: all); it exits `1` if one could
-not be destroyed.
+not be destroyed. With `--by-tag --provider NAME` (repeatable: `aws`, `azure`) it also asks
+those clouds what still carries the lab's run tags and deletes, by cloud id, what its expiry
+has passed, for a run whose state directory is gone; `--region NAME` (repeatable) narrows AWS,
+and `--all-regions` asks every region the account has enabled (they cannot be combined).
+A cloud whose credential is unset is reported `skipped`, not failed.
 
 #### `lab fault`
 

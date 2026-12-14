@@ -1533,6 +1533,9 @@ dependencies = [
  "meridian-plugin-host",
  "meridian-sdk",
  "meridian-value",
+ "serde_json",
+ "sha2",
+ "ureq",
 ]
 
 [[package]]
