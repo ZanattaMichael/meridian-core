@@ -116,9 +116,10 @@ pinned() {
 
 # pin_matches PIN TEXT: TEXT carries PIN. The match is anchored on both sides,
 # so a longer version that begins with the pin — 1.17.30 for 1.17.3, or
-# 0.33.01 for 0.33.0 — is not the pin.
+# 0.33.01 for 0.33.0 — is not the pin, and neither is a version that carries
+# on past it: 1.17.3.1 and 1.17.3-rc1 are not 1.17.3.
 pin_matches() {
-  printf '%s' "$2" | grep -qE "(^|[^0-9.])v?${1//./\\.}([^0-9]|$)"
+  printf '%s' "$2" | grep -qE "(^|[^0-9.])v?${1//./\\.}([^0-9.-]|\.([^0-9]|$)|$)"
 }
 
 # at_pin_word PIN COMMAND...: the command runs and reports PIN.
@@ -130,14 +131,16 @@ at_pin_word() {
 }
 
 # at_pin NAME: the component is installed and at its pin, judged by the version
-# each one prints. KWOK ships two binaries and is at its pin only when both
-# are: kwokctl at the pin beside a leftover kwok from another release would
-# otherwise pass --check, and install_kwok would skip the host.
+# each one prints. KWOK ships two binaries: `kwok` here judges the kwok binary
+# alone, so that binary's --check row is not failed by kwokctl, and
+# `kwok-release` requires both, because kwokctl at the pin beside a leftover
+# kwok from another release would otherwise let install_kwok skip the host.
 at_pin() {
   case "$1" in
     kind) at_pin_word "$KIND_VERSION" kind version ;;
     k3d) at_pin_word "$K3D_VERSION" k3d version ;;
-    kwok) at_pin_word "$KWOK_VERSION" kwokctl --version &&
+    kwok) at_pin_word "$KWOK_VERSION" kwok --version ;;
+    kwok-release) at_pin_word "$KWOK_VERSION" kwokctl --version &&
       at_pin_word "$KWOK_VERSION" kwok --version ;;
     kwokctl) at_pin_word "$KWOK_VERSION" kwokctl --version ;;
     terraform) at_pin_word "$TERRAFORM_VERSION" terraform version ;;
@@ -269,8 +272,10 @@ install_k3d() {
 }
 
 install_kwok() {
-  if at_pin kwok; then
-    say "kwok at its pin: $(kwokctl --version)"
+  # Both binaries, so a host holding one of them from another release is
+  # replaced rather than skipped.
+  if at_pin kwok-release; then
+    say "kwok at its pin: $(kwokctl --version), $(kwok --version)"
     return
   fi
   # KWOK publishes no checksums file: not verified, only run.
@@ -281,7 +286,7 @@ install_kwok() {
   install -m 0755 "$work/kwokctl" /usr/local/bin/kwokctl
   install -m 0755 "$work/kwok" /usr/local/bin/kwok
   rm -rf "$work"
-  at_pin kwok || die "kwok does not report $KWOK_VERSION after install"
+  at_pin kwok-release || die "kwok does not report $KWOK_VERSION after install"
 }
 
 install_incus() {
@@ -464,10 +469,13 @@ check_component() {
     kind) probe kind kind version ;;
     k3d) probe k3d k3d version ;;
     kwok)
-      # Both binaries ship in the same release; each is reported on its own,
+      # Both binaries ship in the same release and each is reported on its own,
       # because one at the pin beside one off it reads as installed otherwise.
-      probe kwokctl kwokctl --version || return 1
-      probe kwok kwok --version
+      # Both rows run before the answer, so a failed one cannot hide the other.
+      kwok_rows=0
+      probe kwokctl kwokctl --version || kwok_rows=1
+      probe kwok kwok --version || kwok_rows=1
+      return "$kwok_rows"
       ;;
     incus) probe incus incus --version ;;
     terraform) probe terraform terraform version ;;

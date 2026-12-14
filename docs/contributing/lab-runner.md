@@ -59,10 +59,11 @@ The script is rerunnable: a component at its pin is left alone and one off its
 pin is replaced, so it is also how a host is repaired after an upgrade.
 `--check` is the assertion a fresh host has to pass, and it needs no root: a
 pinned component reporting another version prints `OLD` and fails it. The pin
-is matched as a whole version, so `1.17.30` is not `1.17.3`, and KWOK's two
-binaries are reported and matched one by one. An unknown name in `--only` or
-`--skip` is refused. `tools/lab/test-setup-runner.sh` holds those behaviours to
-stand-in binaries; it needs no root and no network.
+is matched as a whole version, so `1.17.30`, `1.17.3.1` and `1.17.3-rc1` are not
+`1.17.3`, and KWOK's two binaries are reported and matched one by one, while
+its installer replaces the host unless both are at the pin. An unknown name in
+`--only` or `--skip` is refused. `tools/lab/test-setup-runner.sh` holds those
+behaviours to stand-in binaries; it needs no root and no network.
 
 | Component | Pin | Source |
 |---|---|---|

@@ -49,6 +49,14 @@ expect "a component off its pin fails --check" 1 '^OLD +terraform +has Terraform
 stub_answering terraform "Terraform v1.17.30" version
 expect "a version that begins with the pin is off it" 1 '^OLD +terraform +has Terraform v1\.17\.30, wanted 1\.17\.3' -- --check --only terraform
 
+# Nor is a version that carries on past the pin.
+stub_answering terraform "Terraform v1.17.3.1" version
+expect "a fourth version part is off the pin" 1 \
+  '^OLD +terraform +has Terraform v1\.17\.3\.1, wanted 1\.17\.3' -- --check --only terraform
+stub_answering terraform "Terraform v1.17.3-rc1" version
+expect "a pre-release of the pin is off it" 1 \
+  '^OLD +terraform +has Terraform v1\.17\.3-rc1, wanted 1\.17\.3' -- --check --only terraform
+
 # KWOK is two binaries, pinned together: either one off the pin is the
 # component off its pin.
 stub_answering kwokctl "kwokctl v0.8.0" --version
@@ -56,6 +64,16 @@ stub_answering kwok "kwok version v0.7.0" --version
 expect "one KWOK binary off its pin fails --check" 1 '^OLD +kwok +has kwok version v0\.7\.0, wanted 0\.8\.0' -- --check --only kwok
 stub_answering kwok "kwok version v0.8.0" --version
 expect "KWOK passes with both binaries at the pin" 0 '^ok +kwok +kwok version v0\.8\.0' -- --check --only kwok
+
+# Neither KWOK row hides the other, and each judges its own binary: with
+# kwokctl off its pin the kwok row is still reported, and it is not called old
+# for its sibling's version.
+stub_answering kwokctl "kwokctl v0.7.0" --version
+stub_answering kwok "kwok version v0.8.0" --version
+expect "kwokctl off its pin fails --check" 1 \
+  '^OLD +kwokctl +has kwokctl v0\.7\.0, wanted 0\.8\.0' -- --check --only kwok
+expect "the kwok row is reported when kwokctl is off its pin" 1 \
+  '^ok +kwok +kwok version v0\.8\.0' -- --check --only kwok
 
 expect "an unknown --only name is refused" 1 'unknown component: terrafrom' -- --check --only terrafrom
 expect "an unknown --skip name is refused" 1 'unknown component: bogus' -- --dry-run --skip az,bogus
