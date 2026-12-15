@@ -117,7 +117,8 @@ pinned() {
 # pin_matches PIN TEXT: TEXT carries PIN. The match is anchored on both sides,
 # so a longer version that begins with the pin — 1.17.30 for 1.17.3, or
 # 0.33.01 for 0.33.0 — is not the pin, and neither is a version that carries
-# on past it: 1.17.3.1 and 1.17.3-rc1 are not 1.17.3.
+# on past it: 1.17.3.1 and 1.17.3-rc1 are not 1.17.3. A build of the pin,
+# 1.17.3+ent, is the release it builds, so it is 1.17.3.
 pin_matches() {
   printf '%s' "$2" | grep -qE "(^|[^0-9.])v?${1//./\\.}([^0-9.-]|\.([^0-9]|$)|$)"
 }

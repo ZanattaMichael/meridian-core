@@ -60,8 +60,9 @@ pin is replaced, so it is also how a host is repaired after an upgrade.
 `--check` is the assertion a fresh host has to pass, and it needs no root: a
 pinned component reporting another version prints `OLD` and fails it. The pin
 is matched as a whole version, so `1.17.30`, `1.17.3.1` and `1.17.3-rc1` are not
-`1.17.3`, and KWOK's two binaries are reported and matched one by one, while
-its installer replaces the host unless both are at the pin. An unknown name in
+`1.17.3`, while a build of it such as `1.17.3+ent` is. KWOK's two binaries are
+reported and matched one by one, and its installer replaces the host unless both
+are at the pin. An unknown name in
 `--only` or `--skip` is refused. `tools/lab/test-setup-runner.sh` holds those
 behaviours to stand-in binaries; it needs no root and no network, and the
 `rust` workflow runs it on every pull request.

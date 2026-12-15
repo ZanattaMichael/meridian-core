@@ -57,6 +57,11 @@ stub_answering terraform "Terraform v1.17.3-rc1" version
 expect "a pre-release of the pin is off it" 1 \
   '^OLD +terraform +has Terraform v1\.17\.3-rc1, wanted 1\.17\.3' -- --check --only terraform
 
+# A build of the pin is the release it builds, so it is at the pin.
+stub_answering terraform "Terraform v1.17.3+ent" version
+expect "a build of the pin is the pin" 0 \
+  '^ok +terraform +Terraform v1\.17\.3\+ent' -- --check --only terraform
+
 # KWOK is two binaries, pinned together: either one off the pin is the
 # component off its pin.
 stub_answering kwokctl "kwokctl v0.8.0" --version
