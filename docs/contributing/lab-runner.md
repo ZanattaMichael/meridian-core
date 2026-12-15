@@ -63,7 +63,8 @@ is matched as a whole version, so `1.17.30`, `1.17.3.1` and `1.17.3-rc1` are not
 `1.17.3`, and KWOK's two binaries are reported and matched one by one, while
 its installer replaces the host unless both are at the pin. An unknown name in
 `--only` or `--skip` is refused. `tools/lab/test-setup-runner.sh` holds those
-behaviours to stand-in binaries; it needs no root and no network.
+behaviours to stand-in binaries; it needs no root and no network, and the
+`rust` workflow runs it on every pull request.
 
 | Component | Pin | Source |
 |---|---|---|
@@ -144,10 +145,6 @@ one.
 - **The lab workflow itself.** `tools/lab/setup-runner.sh` and this page are in
   the repository; `.github/workflows/lab.yml` needs a token with `workflow`
   scope to land, and the runner needs the token and labels above.
-- **The step that runs the setup script's test.** One step in
-  `.github/workflows/rust.yml`, before `cargo fmt`, runs
-  `tools/lab/test-setup-runner.sh` on every pull request. A workflow file needs
-  the same `workflow`-scope token, so it lands with `lab.yml`.
 - **Real machines for the fault catalogue**: the faults are proven on the fake
   target until the runner exists ([issue 238](https://github.com/ZanattaMichael/meridian-core/issues/238)).
 - **Tiers 2 and 3**: the simulated fleet and the sandbox clouds
