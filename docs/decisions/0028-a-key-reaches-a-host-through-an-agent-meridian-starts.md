@@ -39,6 +39,12 @@ The compiled artifact holds nothing of the credential on these targets, not even
 unlike Ansible's inventory: the identity is a run-time matter, and the same artifact can be
 applied as another one.
 
+### Not yet decided
+
+Two questions are open to the owner: whether Ansible should take the agent route as
+well, and whether a credential for `localhost` should instead be ignored with a
+warning.
+
 ## Alternatives
 
 - A `0600` key file named on the command line, as Ansible does. Rejected: the agent is the
@@ -52,8 +58,3 @@ applied as another one.
   user of the machine reads it.
 - Moving Ansible to the agent too. Not done here: Ansible's route is built, documented and
   tested against the real tool; changing it is a choice for the owner.
-
-## Status
-
-Proposed. Open to the owner: whether Ansible should take the agent route as well, and
-whether a credential for `localhost` should instead be ignored with a warning.

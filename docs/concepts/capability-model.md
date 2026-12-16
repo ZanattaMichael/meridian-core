@@ -21,6 +21,11 @@ Each plugin declares:
 `meridian plugins` prints them. The [capability matrix](../reference/capability-matrix.md)
 is generated from them.
 
+The configuration management category holds `ansible`, `chef`, `puppet`, `openvox`,
+`salt` and `dsc`, which compile the six shared types into a state language, and
+`cloud-init`, which configures a machine on its first boot
+([why it sits there](../decisions/0006-cloud-init-is-configuration-management.md)).
+
 Meridian checks these before the plugin sees a document:
 
 - **Category** decides which document kind the plugin takes
