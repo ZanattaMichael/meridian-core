@@ -139,6 +139,39 @@
               "type": "string"
             },
             "description": "The cell's value for each matrix axis"
+          },
+          "rerun": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "passed",
+                  "failed",
+                  "error",
+                  "skipped"
+                ]
+              },
+              "millis": {
+                "type": "integer"
+              },
+              "failures": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "millis",
+              "failures"
+            ],
+            "description": "The second attempt of a cell that failed, so a flake is told apart from a failure; null when the cell passed"
           }
         },
         "additionalProperties": false,
@@ -152,7 +185,8 @@
           "failures",
           "documents",
           "phases",
-          "millis"
+          "millis",
+          "rerun"
         ]
       }
     },
@@ -170,6 +204,10 @@
         },
         "errors": {
           "type": "integer"
+        },
+        "flaky": {
+          "type": "integer",
+          "description": "Cells that failed and passed when rerun; counted on their own, and not a failure of the run"
         }
       },
       "additionalProperties": false,
@@ -177,7 +215,8 @@
         "cells",
         "passed",
         "failed",
-        "errors"
+        "errors",
+        "flaky"
       ]
     }
   },

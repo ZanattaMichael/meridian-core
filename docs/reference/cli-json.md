@@ -558,14 +558,15 @@ empty otherwise) and `millis`; then a `summary` of `files`, `cases`, `passed`,
 }
 ```
 
-### `lab run`, `lab list`, `lab sweep`
+### `lab run`, `lab list`, `lab sweep`, `lab report`
 
 `lab run`: `lab`, `run` (the run id), `cells` (each a [test case](#test) with `cell`, its
-number, `name` and `values`, the matrix value of each axis) and a `summary` of `cells`,
-`passed`, `failed` and `errors`. Schema: `schemas/output/lab-run.schema.json`.
+number, `name` and `values`, the matrix value of each axis, and `rerun`, the second attempt of
+a cell that failed) and a `summary` of `cells`, `passed`, `failed`, `errors` and `flaky`.
+Schema: `schemas/output/lab-run.schema.json`.
 
 `lab list`: `lab`, `lastRun` (or `null`) and `cells`, each with `cell`, `name`, `values` and
-`last` (`passed`, `failed`, `error` or `not-run`). Schema: `schemas/output/lab-list.schema.json`.
+`last` (`passed`, `failed`, `error`, `flaky` or `not-run`; a cell's outcome after its rerun). Schema: `schemas/output/lab-list.schema.json`.
 
 `lab sweep`: `environments`, each with `dir`, `name`, `runId`, `outcome` (`destroyed`,
 `not-due` or `failed`) and `error`, then a `summary` of `destroyed`, `failed` and `notDue`.
@@ -576,6 +577,14 @@ running at the deadline) and `error`; `providerNotes`, each cloud that was `skip
 credential is unset) or `failed` with a `reason`; and `summary.byTag`, `found`, `destroyed`,
 `failed`, `pending` and `notDue` for what the tags found.
 Schema: `schemas/output/lab-sweep.schema.json`.
+
+`lab report`: `lab`, `run`, `cells` (each with `cell`, `name`, `environment`, `values`,
+`runId`, `status` (the first attempt), `outcome` (`flaky` when the second attempt passed),
+`millis`, `failures`, `phases` and `rerun`), `swept` (what `lab sweep` found of the run, each
+with `dir`, `name`, `runId`, `outcome` and `error`; `destroyed` is a leak) and a `summary` of
+`cells`, `passed`, `failed`, `error`, `flaky`, `skipped` and `leaks`. `ok` is false when a cell
+failed or could not run, or the run leaked. The same object, without `command` and `ok`, is
+`results.json` in the run directory. Schema: `schemas/output/lab-report.schema.json`.
 
 ## In a pipeline
 

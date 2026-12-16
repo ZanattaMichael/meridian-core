@@ -97,8 +97,19 @@ meridian lab run nightly.lab.yaml --output json             # one object
 ```
 
 Each cell provisions, verifies and destroys, as `meridian test` does, under
-`<state>/lab/<lab>/<run>/<cell>-<case>/`. One cell failing does not stop the others. The run
-exits `1` if any cell failed or could not run. `--keep` leaves every cell's environment.
+`<state>/lab/<lab>/<run>/<cell>-<case>/`. One cell failing does not stop the others. A cell
+that failed or could not run is run once more, so a flake is told apart from a failure: one
+that passes the second time is **flaky** — counted on its own, and not a failure of the run.
+The run exits `1` if any cell failed or could not run, after its second attempt. `--keep`
+leaves every cell's environment, and no cell is rerun under it. A cell whose destroy did not
+finish is not rerun either: its environment is still up, and `lab sweep` removes it. A rerun
+uses the cell's run id again, so it recreates the names the first attempt destroyed; a
+provider that holds a name after deletion (Key Vault soft delete, a Secrets Manager recovery
+window, an S3 bucket name) can fail the rerun. `--junit` writes a flaky cell as its passing
+second attempt, and `lab list` shows it as `flaky`.
+
+The run keeps what it came to in `<state>/lab/<lab>/<run>/results.json`, with each cell's
+phases, why it failed and its second attempt. `meridian lab report` reads it back.
 
 `meridian lab list nightly.lab.yaml` shows each cell and how it ended in the last run:
 
@@ -124,7 +135,44 @@ meridian lab sweep --older-than 0s    # every one
 
 Sweep covers `lab/` and the `tests/` environments `meridian test --keep` left, removes each
 directory it destroys, and exits `1` if one could not be destroyed. Run it before and after a
-scheduled lab run.
+scheduled lab run. What it found of a lab run is kept beside that run's results, in
+`<state>/lab/<lab>/<run>/swept.json`, so the run's report can say what leaked.
+
+## Reading a run back
+
+```console
+$ meridian lab report --lab nightly
+# Lab report: nightly, run l0c3d51ee
+
+4 cells, 2 passed, 1 failed, 1 flaky, 1 leaked; not a pass.
+
+| environment | provider=aws, target=terraform | provider=aws, target=opentofu | provider=gcp, target=terraform | provider=gcp, target=opentofu |
+| --- | --- | --- | --- | --- |
+| site: web tier | pass | fail | flaky | pass |
+
+## By phase
+
+| cell | provision | verify | destroy |
+| --- | --- | --- | --- |
+| site: web tier [provider=aws, target=opentofu] | pass | fail | pass |
+```
+
+`meridian lab report [RUN]` takes the run directory (`<state>/lab/<lab>/<run>`) or the
+`results.json` in it; `--lab NAME` picks the lab's last run, or the one `--run ID` names. It
+needs no document and no plugin: the run directory is the whole input. Markdown is the default,
+for a job summary; `--output json` prints the same object `results.json` holds, and
+`schemas/output/lab-report.schema.json` is its shape.
+
+| The report shows | What it says |
+|---|---|
+| The matrix | An environment per row, a combination of the axes per column, and how each cell ended: `pass`, `fail`, `error`, `skip` or `flaky` |
+| By phase | What each cell's `provision`, `verify` and `destroy` came to, so a cell that provisioned and failed to verify says which |
+| Why | Every cell that did not pass, its failures, and its second attempt |
+| Swept | Every environment `lab sweep` found of the run: `swept` (removed) and `fail` (still up) are leaks, `not due` was left on purpose |
+
+It exits `1` when a cell failed or could not run after its second attempt, or when the run
+leaked an environment. A flaky cell is not a failure: the matrix and the counts both say
+`flaky`, so a job that keeps passing on the second attempt is visible rather than green.
 
 ### Finding what a lost state directory left
 
@@ -285,6 +333,9 @@ phase.
   service-account key, which is the next part of
   [issue 236](https://github.com/ZanattaMichael/meridian-core/issues/236); until then a
   Google Cloud cell still needs its state directory to be swept.
+- **Trends from many runs**: `lab report` reads one run; the `lab-results` store, the flaky
+  and scale chart across runs, and the upload to a report server are
+  [issue 241](https://github.com/ZanattaMichael/meridian-core/issues/241)'s next parts.
 - **Scale tiers 2 and 3 applied**: the fleet generator is here ([the fleet](#the-fleet)),
   but the job that applies it waits for the lab runner, and tier 3 needs cloud
   accounts ([issue 240](https://github.com/ZanattaMichael/meridian-core/issues/240)).

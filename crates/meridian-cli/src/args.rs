@@ -525,6 +525,7 @@ impl Command {
                     LabCommand::List { .. } => "list",
                     LabCommand::Sweep { .. } => "sweep",
                     LabCommand::Fault { .. } => "fault",
+                    LabCommand::Report { .. } => "report",
                 }
             ),
             Command::Fmt(_) => "fmt".to_owned(),
@@ -658,6 +659,27 @@ pub(crate) enum LabCommand {
         /// Leave the environment in place instead of destroying it
         #[arg(long)]
         keep: bool,
+    },
+    /// Read a finished run back: the matrix of cells, what each phase came
+    /// to, and what the sweep found of it; Markdown, or JSON
+    Report {
+        /// The run directory, or the results.json in it. Without it, name
+        /// the lab with --lab
+        run_dir: Option<PathBuf>,
+        /// The lab's metadata.name; the run is the last one unless --run
+        /// names one
+        #[arg(long, value_name = "NAME", required_unless_present = "run_dir")]
+        lab: Option<String>,
+        /// The run to report on: an id, as `lab run` printed it
+        #[arg(long, value_name = "ID")]
+        run: Option<String>,
+        #[arg(
+            long,
+            value_name = "DIR",
+            env = "MERIDIAN_STATE_DIR",
+            default_value = ".meridian"
+        )]
+        state_dir: PathBuf,
     },
 }
 

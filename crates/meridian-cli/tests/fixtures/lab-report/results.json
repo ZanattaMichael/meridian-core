@@ -1,0 +1,98 @@
+{
+  "lab": "nightly",
+  "run": "l0000abcd",
+  "cells": [
+    {
+      "cell": 1,
+      "name": "site: network [provider=aws, target=terraform]",
+      "environment": "site: network",
+      "values": { "provider": "aws", "target": "terraform" },
+      "runId": "l0000abcd-1",
+      "status": "passed",
+      "outcome": "passed",
+      "millis": 1200,
+      "failures": [],
+      "phases": [
+        { "name": "provision", "status": "passed", "millis": 900, "failures": [] },
+        { "name": "verify", "status": "passed", "millis": 100, "failures": [] },
+        { "name": "destroy", "status": "passed", "millis": 200, "failures": [] }
+      ],
+      "rerun": null
+    },
+    {
+      "cell": 2,
+      "name": "site: network [provider=aws, target=opentofu]",
+      "environment": "site: network",
+      "values": { "provider": "aws", "target": "opentofu" },
+      "runId": "l0000abcd-2",
+      "status": "failed",
+      "outcome": "failed",
+      "millis": 800,
+      "failures": ["verify: stages.network.outputs.address is 10.0.0.6, not 10.0.0.5"],
+      "phases": [
+        { "name": "provision", "status": "passed", "millis": 600, "failures": [] },
+        {
+          "name": "verify",
+          "status": "failed",
+          "millis": 50,
+          "failures": ["stages.network.outputs.address is 10.0.0.6, not 10.0.0.5"]
+        },
+        { "name": "destroy", "status": "passed", "millis": 100, "failures": [] }
+      ],
+      "rerun": {
+        "status": "failed",
+        "millis": 790,
+        "failures": ["verify: stages.network.outputs.address is 10.0.0.7, not 10.0.0.5"]
+      }
+    },
+    {
+      "cell": 3,
+      "name": "site: network [provider=gcp, target=terraform]",
+      "environment": "site: network",
+      "values": { "provider": "gcp", "target": "terraform" },
+      "runId": "l0000abcd-3",
+      "status": "failed",
+      "outcome": "flaky",
+      "millis": 1100,
+      "failures": ["provision: the tool could not be reached"],
+      "phases": [
+        {
+          "name": "provision",
+          "status": "failed",
+          "millis": 1000,
+          "failures": ["the tool could not be reached"]
+        },
+        { "name": "verify", "status": "skipped", "millis": 0, "failures": [] },
+        { "name": "destroy", "status": "passed", "millis": 100, "failures": [] }
+      ],
+      "rerun": { "status": "passed", "millis": 1150, "failures": [] }
+    },
+    {
+      "cell": 4,
+      "name": "site: network [provider=gcp, target=opentofu]",
+      "environment": "site: network",
+      "values": { "provider": "gcp", "target": "opentofu" },
+      "runId": "l0000abcd-4",
+      "status": "passed",
+      "outcome": "passed",
+      "millis": 1050,
+      "failures": [],
+      "phases": [
+        { "name": "provision", "status": "passed", "millis": 800, "failures": [] },
+        { "name": "verify", "status": "passed", "millis": 100, "failures": [] },
+        { "name": "destroy", "status": "passed", "millis": 150, "failures": [] }
+      ],
+      "rerun": null
+    }
+  ],
+  "swept": [],
+  "summary": {
+    "cells": 4,
+    "passed": 2,
+    "failed": 1,
+    "error": 0,
+    "flaky": 1,
+    "skipped": 0,
+    "leaks": 0
+  }
+}

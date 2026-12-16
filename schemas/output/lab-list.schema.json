@@ -48,9 +48,10 @@
               "passed",
               "failed",
               "error",
+              "flaky",
               "not-run"
             ],
-            "description": "How the cell ended in the last run; not-run when it was not part of it"
+            "description": "How the cell ended in the last run, after its rerun (flaky: failed, then passed); not-run when it was not part of it"
           }
         },
         "additionalProperties": false,
