@@ -14,11 +14,14 @@ one before it.
 The fleet form (tier 2 of issue 240) writes `fleet/endpoints/endpoint-<j>.yaml`
 (one ResourceSet per host, reached over `ssh` by `ansible`),
 `fleet/nodes/kwok-nodes.yaml` (one Kubernetes document of `v1/Node` objects
-labelled for KWOK) and `fleet/stacks/stack-<i>.yaml` (CloudFormation
+annotated for KWOK) and `fleet/stacks/stack-<i>.yaml` (CloudFormation
 documents, one stack each). Its defaults are 500 endpoints, 5 000 nodes and
-200 stacks, and a count of 0 leaves that part out.
+200 stacks, and a count of 0 leaves that part out. OUT/fleet must be empty or
+absent, so no file of an earlier fleet is left beside the new one.
 
-The same arguments and seed write the same files, both forms.
+The same arguments and seed write the same files, both forms. Each fleet part
+draws from its own seeded generator, so a part is the same whether or not the
+others are written.
 """
 
 import argparse
@@ -34,15 +37,14 @@ FLEET_ENDPOINTS = 500
 FLEET_NODES = 5000
 FLEET_STACKS = 200
 
-# Resources per fleet endpoint: a package, its configuration file and the
-# service that reads it, so a per-endpoint measurement has an order to it.
-ENDPOINT_RESOURCES = 3
-
 # The fleet's addresses, and the one region every stack is deployed to. Both
 # are fixed rather than seeded: an address is the endpoint's index, so a cell
 # measured twice is measured against the same host.
 FLEET_NETWORK = "10.44"
 FLEET_REGION = "us-east-1"
+
+# Endpoint j is 10.44.<j // 250>.<j % 250 + 1>; the third octet stops at 255.
+MAX_ENDPOINTS = 250 * 256
 
 
 def stage(i: int, count: int, rng: random.Random) -> str:
@@ -153,8 +155,13 @@ def kwok_nodes(count: int) -> str:
             "      params:",
             "        metadata:",
             f"          name: kwok-node-{k}",
-            "          labels:",
+            # KWOK's documented selector,
+            # --manage-nodes-with-annotation-selector=kwok.x-k8s.io/node=fake,
+            # reads an annotation, not a label.
+            "          annotations:",
             "            kwok.x-k8s.io/node: fake",
+            '            node.alpha.kubernetes.io/ttl: "0"',
+            "          labels:",
             "            lab.meridian/fleet: kwok",
         ]
     return "\n".join(lines) + "\n"
@@ -186,7 +193,7 @@ def stack(i: int, rng: random.Random) -> str:
     return "\n".join(lines) + "\n"
 
 
-def fleet(a: argparse.Namespace, rng: random.Random) -> int:
+def fleet(a: argparse.Namespace) -> int:
     """Writes the fleet, and returns what was written."""
     endpoints = FLEET_ENDPOINTS if a.ssh_endpoints is None else a.ssh_endpoints
     nodes = FLEET_NODES if a.kwok_nodes is None else a.kwok_nodes
@@ -199,6 +206,13 @@ def fleet(a: argparse.Namespace, rng: random.Random) -> int:
         if count < 0:
             print(f"generate.py: error: {name} cannot be negative", file=sys.stderr)
             return 2
+    if endpoints > MAX_ENDPOINTS:
+        print(
+            f"generate.py: error: --ssh-endpoints is at most {MAX_ENDPOINTS}, "
+            f"the addresses of {FLEET_NETWORK}.0.0/16",
+            file=sys.stderr,
+        )
+        return 2
     if endpoints + nodes + stacks == 0:
         print(
             "generate.py: error: the fleet is empty; give one of "
@@ -206,7 +220,16 @@ def fleet(a: argparse.Namespace, rng: random.Random) -> int:
             file=sys.stderr,
         )
         return 2
+    root = a.out / "fleet"
+    if root.exists() and any(root.iterdir()):
+        print(
+            f"generate.py: error: {root} is not empty; remove it first, or an "
+            "earlier fleet's files are applied with this one",
+            file=sys.stderr,
+        )
+        return 2
     if endpoints:
+        rng = random.Random(f"{a.seed}:endpoints")
         (a.out / "fleet/endpoints").mkdir(parents=True, exist_ok=True)
         for j in range(endpoints):
             path = a.out / "fleet/endpoints" / f"endpoint-{j}.yaml"
@@ -215,6 +238,7 @@ def fleet(a: argparse.Namespace, rng: random.Random) -> int:
         (a.out / "fleet/nodes").mkdir(parents=True, exist_ok=True)
         (a.out / "fleet/nodes/kwok-nodes.yaml").write_text(kwok_nodes(nodes))
     if stacks:
+        rng = random.Random(f"{a.seed}:stacks")
         (a.out / "fleet/stacks").mkdir(parents=True, exist_ok=True)
         for i in range(stacks):
             path = a.out / "fleet/stacks" / f"stack-{i}.yaml"
@@ -234,8 +258,8 @@ def main() -> int:
         default=0,
         help="resources of the project form; required unless --fleet is given",
     )
-    parser.add_argument("--endpoints", type=int, default=0)
-    parser.add_argument("--stages", type=int, default=1)
+    parser.add_argument("--endpoints", type=int, default=None)
+    parser.add_argument("--stages", type=int, default=None)
     parser.add_argument(
         "--fleet",
         action="store_true",
@@ -264,14 +288,25 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("out", type=Path)
     a = parser.parse_args()
-    rng = random.Random(a.seed)
     if a.fleet:
-        if a.resources:
+        given = [
+            name
+            for name, value in (
+                ("--resources", a.resources or None),
+                ("--endpoints", a.endpoints),
+                ("--stages", a.stages),
+            )
+            if value is not None
+        ]
+        if given:
             parser.error(
-                "--resources is the project form; the fleet takes "
+                f"{', '.join(given)} belong to the project form; the fleet takes "
                 "--ssh-endpoints, --kwok-nodes and --cfn-stacks"
             )
-        return fleet(a, rng)
+        return fleet(a)
+    a.endpoints = 0 if a.endpoints is None else a.endpoints
+    a.stages = 1 if a.stages is None else a.stages
+    rng = random.Random(a.seed)
     if any(count is not None for count in (a.ssh_endpoints, a.kwok_nodes, a.cfn_stacks)):
         parser.error("--ssh-endpoints, --kwok-nodes and --cfn-stacks need --fleet")
     if a.resources < 1:

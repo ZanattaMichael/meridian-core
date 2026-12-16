@@ -51,6 +51,19 @@ fn generate(out: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
+/// Runs the generator with `args` and `out` appended, expects it to fail
+/// with status 2, and returns what it wrote to stderr.
+fn refused(out: &Path, args: &[&str]) -> String {
+    let output = Command::new(python())
+        .arg(repo_root().join("tools/lab/generate.py"))
+        .args(args)
+        .arg(out)
+        .output()
+        .expect("the generator runs");
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
 /// Every file under `dir`, by its path relative to it (always with forward
 /// slashes), with its text.
 fn files(dir: &Path) -> BTreeMap<String, String> {
@@ -119,7 +132,17 @@ fn a_small_fleet_writes_the_files_its_counts_name() {
     assert_eq!(count("fleet/nodes/"), 1, "{:?}", written.keys());
     let nodes = &written["fleet/nodes/kwok-nodes.yaml"];
     assert_eq!(nodes.matches("type: v1/Node").count(), 5, "{nodes}");
-    assert!(nodes.contains("kwok.x-k8s.io/node: fake"));
+    // KWOK's documented selector reads an annotation, not a label.
+    let annotations = nodes
+        .split("annotations:")
+        .nth(1)
+        .and_then(|rest| rest.split("labels:").next())
+        .expect("a node carries annotations");
+    assert!(annotations.contains("kwok.x-k8s.io/node: fake"), "{nodes}");
+    assert!(
+        annotations.contains("node.alpha.kubernetes.io/ttl: \"0\""),
+        "{nodes}"
+    );
     assert!(nodes.contains("type: cluster"));
     // An endpoint is a host reached over ssh, with the shared types.
     let endpoint = &written["fleet/endpoints/endpoint-1.yaml"];
@@ -275,4 +298,82 @@ fn every_fleet_document_compiles_with_its_real_target() {
         .map(|(_, text)| text)
         .expect("the endpoint compiled to a playbook");
     assert!(playbook.contains("lab-package-"), "{playbook}");
+}
+
+#[test]
+fn a_fleet_is_not_written_over_an_earlier_one() {
+    let out = scratch("lab_fleet_rerun");
+    generate(
+        &out,
+        &[
+            "--fleet",
+            "--ssh-endpoints",
+            "3",
+            "--kwok-nodes",
+            "0",
+            "--cfn-stacks",
+            "0",
+        ],
+    );
+    let err = refused(
+        &out,
+        &[
+            "--fleet",
+            "--ssh-endpoints",
+            "1",
+            "--kwok-nodes",
+            "0",
+            "--cfn-stacks",
+            "0",
+        ],
+    );
+    assert!(err.contains("is not empty"), "{err}");
+    // The earlier fleet is untouched.
+    assert_eq!(files(&out).len(), 3);
+}
+
+#[test]
+fn a_part_written_alone_is_that_part_of_the_full_fleet() {
+    let full = scratch("lab_fleet_part_full");
+    generate(
+        &full,
+        &[
+            "--fleet",
+            "--ssh-endpoints",
+            "4",
+            "--kwok-nodes",
+            "2",
+            "--cfn-stacks",
+            "3",
+        ],
+    );
+    let alone = scratch("lab_fleet_part_alone");
+    generate(
+        &alone,
+        &[
+            "--fleet",
+            "--ssh-endpoints",
+            "0",
+            "--kwok-nodes",
+            "0",
+            "--cfn-stacks",
+            "3",
+        ],
+    );
+    let full = files(&full);
+    for (path, text) in files(&alone) {
+        assert_eq!(full.get(&path), Some(&text), "{path}");
+    }
+}
+
+#[test]
+fn what_the_fleet_cannot_take_is_refused() {
+    let out = scratch("lab_fleet_refused");
+    let err = refused(&out, &["--fleet", "--ssh-endpoints", "64001"]);
+    assert!(err.contains("at most 64000"), "{err}");
+    for flag in ["--endpoints", "--stages"] {
+        let err = refused(&out, &["--fleet", flag, "2"]);
+        assert!(err.contains(flag) && err.contains("project form"), "{err}");
+    }
+    assert!(files(&out).is_empty());
 }

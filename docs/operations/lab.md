@@ -172,13 +172,18 @@ tools/lab/generate.py --fleet --kwok-nodes 50 fleet/    # one part at a time
 | Files | Default | What each document is |
 |---|---|---|
 | `fleet/endpoints/endpoint-<j>.yaml` | 500 | a `ResourceSet` for `ansible`, reached over `ssh` at `10.44.<j/250>.<j%250+1>`, holding a package, its configuration file and the service that reads it |
-| `fleet/nodes/kwok-nodes.yaml` | 5 000 nodes in one document | the cluster, and one `v1/Node` per node, labelled `kwok.x-k8s.io/node: fake` so KWOK brings it up |
+| `fleet/nodes/kwok-nodes.yaml` | 5 000 nodes in one document | the cluster, and one `v1/Node` per node, annotated `kwok.x-k8s.io/node: fake`, which KWOK manages when started with `--manage-nodes-with-annotation-selector=kwok.x-k8s.io/node=fake` |
 | `fleet/stacks/stack-<i>.yaml` | 200 | a CloudFormation document: one stack in `us-east-1`, with an `AWS::S3::Bucket` in it |
 
 A count of `0` leaves that part out, so one substrate can be measured on its own.
+`OUT/fleet` must be empty or absent; the generator refuses to write over an earlier
+fleet. `--ssh-endpoints` is at most 64 000, the addresses of `10.44.0.0/16`.
+`--resources`, `--endpoints` and `--stages` belong to the project form and are
+refused with `--fleet`.
 The same arguments and seed write the same bytes, so two runs of a cell measure
 the same fleet, and each address is the endpoint's own index rather than a
-random one.
+random one. Each part has its own seeded generator, so a part written alone is
+the part of the full fleet.
 
 Each document names its real target, so the fleet compiles with the `ansible`,
 `kubernetes` and `cloudformation` plugins, and
