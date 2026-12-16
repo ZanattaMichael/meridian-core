@@ -605,6 +605,24 @@ pub(crate) enum LabCommand {
         /// in 30m or 2h; 0s destroys every one
         #[arg(long, value_name = "DURATION", value_parser = parse_duration)]
         older_than: Option<Duration>,
+        /// Find resources by the lab's tags as well, for a run whose state
+        /// directory is gone. Needs `--provider`
+        #[arg(long)]
+        by_tag: bool,
+        /// The clouds to ask for tagged resources: aws, azure. Repeat for
+        /// both. Nothing is asked when it is left out, so a local sweep
+        /// never queries a cloud nobody named
+        #[arg(long, value_name = "NAME")]
+        provider: Vec<String>,
+        /// The region to ask, for a cloud that has them. Repeat for more than
+        /// one; the credential's own region by default
+        #[arg(long, value_name = "REGION", conflicts_with = "all_regions")]
+        region: Vec<String>,
+        /// Ask every AWS region this account has enabled, not just the
+        /// credential's own. Needs `--provider aws`, and cannot be combined
+        /// with `--region`
+        #[arg(long)]
+        all_regions: bool,
         #[command(flatten)]
         plugins: PluginDirs,
         #[arg(

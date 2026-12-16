@@ -4,7 +4,8 @@
 use crate::*;
 
 use meridian_test::{
-    CaseResult, CellResult, FileResult, LabFile, Run, Runner, Status, SweepOutcome, TestFile,
+    CaseResult, CellResult, Discovery, FileResult, LabFile, Note, Provider, Run, Runner, Scope,
+    Status, SweepOutcome, TestFile,
 };
 
 use super::testing::{case_json, print_case};
@@ -25,9 +26,26 @@ pub(crate) fn lab(command: LabCommand) -> Result<(), Failure> {
         LabCommand::List { file, state_dir } => list(&file, &state_dir),
         LabCommand::Sweep {
             older_than,
+            by_tag,
+            provider,
+            region,
+            all_regions,
             plugins,
             state_dir,
-        } => sweep(older_than, &plugins, &state_dir),
+        } => {
+            let scope = if by_tag {
+                Some(scope(&provider, &region, all_regions)?)
+            } else if provider.is_empty() && region.is_empty() && !all_regions {
+                None
+            } else {
+                return Err(Failure::Usage(
+                    "--provider, --region and --all-regions need --by-tag: a sweep reads the state \
+                     directory, and `--by-tag` asks the clouds as well"
+                        .to_owned(),
+                ));
+            };
+            sweep(older_than, scope, &plugins, &state_dir)
+        }
         LabCommand::Fault {
             file,
             environment,
@@ -572,8 +590,45 @@ fn list(file: &Path, state_dir: &Path) -> Result<(), Failure> {
     Ok(())
 }
 
+/// The clouds a `--by-tag` sweep asks, or why the command line does not say.
+fn scope(providers: &[String], regions: &[String], all_regions: bool) -> Result<Scope, Failure> {
+    if providers.is_empty() {
+        return Err(Failure::Usage(
+            "--by-tag needs --provider: name the clouds to ask, as in --provider aws, so a \
+             local sweep never queries a cloud nobody named"
+                .to_owned(),
+        ));
+    }
+    let mut scope = Scope {
+        providers: Vec::new(),
+        regions: regions.to_vec(),
+        all_regions,
+    };
+    for name in providers {
+        let provider = Provider::parse(name).ok_or_else(|| {
+            Failure::Usage(format!(
+                "--provider {name}: name aws or azure, the clouds a sweep by tag can ask"
+            ))
+        })?;
+        if !scope.providers.contains(&provider) {
+            scope.providers.push(provider);
+        }
+    }
+    // `--all-regions` widens one cloud's own default; Azure is asked by
+    // subscription, so the flag means nothing there.
+    if all_regions && !scope.providers.contains(&Provider::Aws) {
+        return Err(Failure::Usage(
+            "--all-regions asks every AWS region, so name --provider aws as well: Azure is \
+             asked by subscription, which has no regions to widen"
+                .to_owned(),
+        ));
+    }
+    Ok(scope)
+}
+
 fn sweep(
     older_than: Option<Duration>,
+    by_tag: Option<Scope>,
     plugins: &PluginDirs,
     state_dir: &Path,
 ) -> Result<(), Failure> {
@@ -585,6 +640,7 @@ fn sweep(
     if let Err(e) = registry.close() {
         eprintln!("warning: {e}");
     }
+    let discovery = by_tag.map(|scope| meridian_test::sweep_by_tag(&scope, older_than));
     let destroyed = swept
         .iter()
         .filter(|s| s.outcome == SweepOutcome::Destroyed)
@@ -594,41 +650,98 @@ fn sweep(
         .filter(|s| matches!(s.outcome, SweepOutcome::Failed(_)))
         .count();
     let left = swept.len() - destroyed - failed;
+    let by_tag_destroyed = discovery.as_ref().map_or(0, Discovery::destroyed);
+    let by_tag_failed = discovery
+        .as_ref()
+        .map_or(0, |d| d.failed() + d.provider_failures());
+    let by_tag_not_due = discovery.as_ref().map_or(0, Discovery::not_due);
+    let by_tag_pending = discovery.as_ref().map_or(0, Discovery::pending);
+    let ok = failed == 0 && discovery.as_ref().is_none_or(Discovery::is_ok);
     if json_output() {
-        emit(
-            failed == 0,
-            body([
-                (
-                    "environments",
-                    swept
-                        .iter()
-                        .map(|s| {
-                            let (outcome, error) = match &s.outcome {
-                                SweepOutcome::Destroyed => ("destroyed", None),
-                                SweepOutcome::NotDue => ("not-due", None),
-                                SweepOutcome::Failed(why) => ("failed", Some(why.clone())),
-                            };
-                            serde_json::json!({
-                                "dir": s.dir.display().to_string(),
-                                "name": s.name,
-                                "runId": s.run_id,
-                                "outcome": outcome,
-                                "error": error,
-                            })
+        let mut object = body([
+            (
+                "environments",
+                swept
+                    .iter()
+                    .map(|s| {
+                        let (outcome, error) = match &s.outcome {
+                            SweepOutcome::Destroyed => ("destroyed", None),
+                            SweepOutcome::NotDue => ("not-due", None),
+                            SweepOutcome::Failed(why) => ("failed", Some(why.clone())),
+                        };
+                        serde_json::json!({
+                            "dir": s.dir.display().to_string(),
+                            "name": s.name,
+                            "runId": s.run_id,
+                            "outcome": outcome,
+                            "error": error,
                         })
-                        .collect::<Vec<_>>()
-                        .into(),
-                ),
-                (
-                    "summary",
+                    })
+                    .collect::<Vec<_>>()
+                    .into(),
+            ),
+            (
+                "summary",
+                serde_json::json!({
+                    "destroyed": destroyed,
+                    "failed": failed,
+                    "notDue": left,
+                }),
+            ),
+        ]);
+        if let Some(discovery) = &discovery {
+            object.insert(
+                "discoveredByTag".to_owned(),
+                discovery
+                    .found
+                    .iter()
+                    .map(|s| {
+                        serde_json::json!({
+                            "provider": s.found.provider.name(),
+                            "resourceId": s.found.id,
+                            "kind": s.found.kind,
+                            "runId": s.found.run_id,
+                            "cell": s.found.cell,
+                            "outcome": s.outcome.name(),
+                            "error": s.outcome.error(),
+                        })
+                    })
+                    .collect::<Vec<_>>()
+                    .into(),
+            );
+            object.insert(
+                "providerNotes".to_owned(),
+                discovery
+                    .notes
+                    .iter()
+                    .map(|note| {
+                        let (outcome, reason) = match &note.note {
+                            Note::Skipped(why) => ("skipped", why.clone()),
+                            Note::Failed(why) => ("failed", why.clone()),
+                        };
+                        serde_json::json!({
+                            "provider": note.provider.name(),
+                            "outcome": outcome,
+                            "reason": reason,
+                        })
+                    })
+                    .collect::<Vec<_>>()
+                    .into(),
+            );
+            if let Some(summary) = object.get_mut("summary").and_then(|s| s.as_object_mut()) {
+                summary.insert(
+                    "byTag".to_owned(),
                     serde_json::json!({
-                        "destroyed": destroyed,
-                        "failed": failed,
-                        "notDue": left,
+                        "found": discovery.found.len(),
+                        "destroyed": by_tag_destroyed,
+                        "failed": by_tag_failed,
+                        "pending": by_tag_pending,
+                        "notDue": by_tag_not_due,
                     }),
-                ),
-            ]),
-        );
+                );
+            }
+        }
+        emit(ok, object);
     } else {
         for s in &swept {
             let what = if s.name.is_empty() {
@@ -649,8 +762,48 @@ fn sweep(
             "{}: {destroyed} destroyed, {failed} failed, {left} not due",
             count(swept.len(), "environment")
         );
+        if let Some(discovery) = &discovery {
+            for s in &discovery.found {
+                let what = format!(
+                    "{}:{} ({})",
+                    s.found.provider.name(),
+                    s.found.id,
+                    s.found.run_id
+                );
+                match &s.outcome {
+                    meridian_test::TagOutcome::Destroyed => outln!("destroyed  {what}"),
+                    meridian_test::TagOutcome::NotDue => outln!("not due    {what}"),
+                    meridian_test::TagOutcome::Failed(why) => {
+                        outln!("FAILED     {what}");
+                        outln!("           - {why}");
+                    }
+                    meridian_test::TagOutcome::Pending(why) => {
+                        outln!("PENDING    {what}");
+                        outln!("           - {why}");
+                    }
+                }
+            }
+            for note in &discovery.notes {
+                match &note.note {
+                    Note::Skipped(why) => outln!("skipped    {}: {why}", note.provider.name()),
+                    Note::Failed(why) => {
+                        outln!("FAILED     {}: {why}", note.provider.name());
+                    }
+                }
+            }
+            let pending = if by_tag_pending > 0 {
+                format!(", {by_tag_pending} pending")
+            } else {
+                String::new()
+            };
+            outln!(
+                "by tag: {}: {by_tag_destroyed} destroyed, {by_tag_failed} failed{pending}, \
+                 {by_tag_not_due} not due",
+                count(discovery.found.len(), "resource")
+            );
+        }
     }
-    if failed == 0 {
+    if ok {
         Ok(())
     } else {
         Err(Failure::Reported)

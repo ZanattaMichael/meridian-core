@@ -174,6 +174,58 @@ It exits `1` when a cell failed or could not run after its second attempt, or wh
 leaked an environment. A flaky cell is not a failure: the matrix and the counts both say
 `flaky`, so a job that keeps passing on the second attempt is visible rather than green.
 
+### Finding what a lost state directory left
+
+A replaced runner, a reset machine or a pruned directory takes `environment.json` with it, and
+the resources it named stay up and keep costing. The tags decide instead:
+
+```
+meridian lab sweep --by-tag --provider aws
+meridian lab sweep --by-tag --provider aws --provider azure --region eu-west-1
+meridian lab sweep --by-tag --provider aws --all-regions
+meridian lab sweep --by-tag --provider aws --older-than 0s    # every tagged resource, any runner's
+```
+
+Each cloud named is asked what still carries `meridian-lab-run`. A resource whose
+`meridian-lab-expires` tag has passed is deleted by its cloud id and printed on one line:
+`destroyed`, `not due`, `failed` with the reason, `pending`, or `skipped` for a cloud whose
+credential is unset. Both clouds only start a delete, so each is followed until the cloud says
+it finished: `destroyed` means it did. One still running after 10 minutes is `pending`: it may
+still be up, so it is not counted destroyed, and the sweep exits `1`. Resources are deleted
+in dependency order: instances, functions and databases, then what attaches to a network
+(NAT gateways, network interfaces, volumes), then other types, then subnets, gateways and
+route tables, security groups, and the VPC last; on Azure VMs, then NICs and disks, then
+other types, then public IPs, subnets, security groups and the virtual network. `--provider` is required, so a local sweep never asks a cloud nobody named;
+`--region` (repeatable) asks somewhere other than the credential's own region, and
+`--all-regions` asks every region the account has enabled — EC2's `DescribeRegions` names
+them, and a region the account has not opted into is left out, since a resource cannot
+exist there. The two flags cannot be combined.
+
+| Asked | Deleted how |
+|---|---|
+| AWS, any resource carrying the tag | Cloud Control `DeleteResource`, with the Cloud Formation type name and the identifier its ARN carries, then `GetResourceRequestStatus` until it ends |
+| Azure, any resource carrying the tag | Resource Manager "Delete By Id", with the newest non-preview `api-version` the type's provider registers (read once per provider), then its `Azure-AsyncOperation` or `Location` URL until it ends |
+
+The AWS types this knows how to delete are `AWS::EC2::Instance`, `Volume`, `VPC`, `Subnet`,
+`SecurityGroup`, `InternetGateway`, `NatGateway`, `NetworkInterface` and `RouteTable`,
+`AWS::S3::Bucket`, `AWS::Logs::LogGroup`, `AWS::Lambda::Function`, `AWS::IAM::Role`,
+`AWS::IAM::User` (by name, without the path), `AWS::DynamoDB::Table` and
+`AWS::RDS::DBInstance`. Any other type is reported `failed: no delete for <service>:<word>`
+and the sweep exits `1`, because a leak reported as removed is worse than one reported. An
+Elastic IP is one of these (`ec2:elastic-ip`): Cloud Control names it by its public IP and
+its allocation id, and its ARN carries only the second.
+
+The credential is the one the job already holds in its environment, and Meridian stores
+nothing: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (`AWS_REGION` or
+`AWS_DEFAULT_REGION` for the region), and `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+`AZURE_CLIENT_SECRET`, `AZURE_SUBSCRIPTION_ID`. A cloud whose variables are unset is
+`skipped` with the variable named. `--older-than` reaches a tag-found resource only at `0s`:
+it has no start time on it, so its expiry tag is what decides.
+
+`--older-than 0s` with `--by-tag` deletes every lab-tagged resource in the account or
+subscription and region asked, **including those of runs still going on other runners**,
+not only this machine's. Use it only where no other lab run shares the account.
+
 ## Scale
 
 `tools/lab/generate.py` writes a project of a given size for the fake target, the same for the
@@ -228,10 +280,12 @@ lab/faults/bad-input-reaches-the-tool.yaml (bad-input-reaches-the-tool)
 The proof provisions the lifecycle case, injects the fault, checks that the
 run fails the way the fault expects, and destroys the environment whatever
 came before — as [decision 0063](../decisions/0063-a-fault-is-a-document-the-lab-proves.md)
-describes. `--case NAME` picks the lifecycle case when the file holds more
-than one. A command injection runs on the machine the proof runs on, which is
-the fake target's endpoint and no other, so it is refused for any other target;
-a fault for a real machine injects with a document. `expect.probe` and
+describes. `--keep` leaves the environment and what the fault injected in
+place, and the skipped `destroy` phase's reason gives the directory the state
+is in and the run id. `--case NAME` picks the lifecycle case when the file
+holds more than one. A command injection runs on the machine the proof runs on,
+which is the fake target's endpoint and no other, so it is refused for any other
+target; a fault for a real machine injects with a document. `expect.probe` and
 `expect.knownFailure` are parsed but not asserted
 until the probes ([issue 223](https://github.com/ZanattaMichael/meridian-core/issues/223))
 and the known-failure registry ([issue 225](https://github.com/ZanattaMichael/meridian-core/issues/225))
@@ -240,7 +294,10 @@ phase.
 
 ## What is not here yet
 
-- **A sweep that finds resources by their tags** when the state directory is gone.
+- **A sweep by tag on Google Cloud**: its label query needs an access token made from a
+  service-account key, which is the next part of
+  [issue 236](https://github.com/ZanattaMichael/meridian-core/issues/236); until then a
+  Google Cloud cell still needs its state directory to be swept.
 - **Trends from many runs**: `lab report` reads one run; the `lab-results` store, the flaky
   and scale chart across runs, and the upload to a report server are
   [issue 241](https://github.com/ZanattaMichael/meridian-core/issues/241)'s next parts.
@@ -249,6 +306,9 @@ phase.
 - **Faults on real targets**: the catalogue proves each fault on the fake
   target today; the lab runner brings the real machines
   ([issue 238](https://github.com/ZanattaMichael/meridian-core/issues/238)).
-- **The self-hosted runner and workflow** ([issue 238](https://github.com/ZanattaMichael/meridian-core/issues/238)).
+- **The lab workflow and the registered runner**: `tools/lab/setup-runner.sh` and
+  [the lab runner page](../contributing/lab-runner.md) are in the repository; the
+  workflow needs a token with `workflow` scope and the runner needs the owner's
+  registration token ([issue 238](https://github.com/ZanattaMichael/meridian-core/issues/238)).
 
 See [decision 0054](../decisions/0054-a-lab-is-a-matrix-over-lifecycle-cases-and-sweep-reads-the-state.md).

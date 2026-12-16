@@ -7,6 +7,13 @@
 | Made in | issue 235, part 2 |
 | Where it shows | [Expressions](../reference/dsl/expressions.md#names), [`--run-id`](../reference/cli.md), [Testing](../reference/testing.md#the-run-id) |
 
+## Context
+
+A lifecycle environment names its provision, verify and destroy with one id, and a
+document can put that id into a resource name or a tag so the run finds what it made.
+The orchestrator's run id changes on every run, so it cannot be that one
+(issue 235, part 2).
+
 ## The choice
 
 - **Given, never made up by a run.** `--run-id` or `MERIDIAN_RUN_ID`; unset otherwise, and
