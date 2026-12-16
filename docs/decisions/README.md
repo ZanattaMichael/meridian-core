@@ -102,3 +102,4 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [A document that must compile for every target is refused by `validate --portable`](0069-a-document-that-must-compile-for-every-target-is-refused.md) | Language | proposed |
 | [`diagnose --against` compares a failed run with the last good one](0070-diagnose-against-compares-with-the-last-good-run.md) | Runs | proposed |
 | [A probe is its own call, and it shares `Check`'s result](0071-a-probe-is-its-own-call-and-shares-checks-result.md) | Plugins | proposed |
+| [A sweep by tag deletes by cloud id, and never runs a plugin](0072-a-sweep-by-tag-deletes-by-cloud-id-and-never-runs-a-plugin.md) | Testing | proposed |

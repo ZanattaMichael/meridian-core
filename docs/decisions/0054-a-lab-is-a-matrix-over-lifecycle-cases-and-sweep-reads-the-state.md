@@ -32,7 +32,9 @@ be swept — without a second kind of test document.
   still refuses the author's own.
 - **Tag names are lowercase letters, digits and `-`**, the one form AWS tags, Azure tags and
   Google Cloud labels all take.
-- **A sweep by tags comes later**, for when the state directory is gone.
+- **A sweep by tags** finds what carries the run tag when the state directory is gone, and
+  deletes it by cloud id without running a plugin
+  ([0072](0072-a-sweep-by-tag-deletes-by-cloud-id-and-never-runs-a-plugin.md)).
 
 ## Alternatives
 
