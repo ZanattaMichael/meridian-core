@@ -211,6 +211,41 @@ cargo test --release -p meridian-cli --test scale -- --ignored --nocapture
 
 See [decision 0058](../decisions/0058-a-run-appends-its-events-and-is-held-to-scale-budgets.md).
 
+## The fleet
+
+Tier 2 measures a fleet of real substrates on the lab runner, and the same
+generator writes it:
+
+```
+tools/lab/generate.py --fleet fleet/                    # 500 endpoints, 5 000 nodes, 200 stacks
+tools/lab/generate.py --fleet --kwok-nodes 50 fleet/    # one part at a time
+```
+
+| Files | Default | What each document is |
+|---|---|---|
+| `fleet/endpoints/endpoint-<j>.yaml` | 500 | a `ResourceSet` for `ansible`, reached over `ssh` at `10.44.<j/250>.<j%250+1>`, holding a package, its configuration file and the service that reads it |
+| `fleet/nodes/kwok-nodes.yaml` | 5 000 nodes in one document | the cluster, and one `v1/Node` per node, annotated `kwok.x-k8s.io/node: fake`, which KWOK manages when started with `--manage-nodes-with-annotation-selector=kwok.x-k8s.io/node=fake` |
+| `fleet/stacks/stack-<i>.yaml` | 200 | a CloudFormation document: one stack in `us-east-1`, with an `AWS::S3::Bucket` in it |
+
+A count of `0` leaves that part out, so one substrate can be measured on its own.
+`OUT/fleet` must be empty or absent; the generator refuses to write over an earlier
+fleet. `--ssh-endpoints` is at most 64 000, the addresses of `10.44.0.0/16`.
+`--resources`, `--endpoints` and `--stages` belong to the project form and are
+refused with `--fleet`.
+The same arguments and seed write the same bytes, so two runs of a cell measure
+the same fleet, and each address is the endpoint's own index rather than a
+random one. Each part has its own seeded generator, so a part written alone is
+the part of the full fleet.
+
+Each document names its real target, so the fleet compiles with the `ansible`,
+`kubernetes` and `cloudformation` plugins, and
+`crates/meridian-cli/tests/lab_fleet.rs` does exactly that on every pull
+request — counts, determinism and compilation, with no runner and no emulator.
+Applying the fleet is tier 2's job, which needs the lab runner
+([issue 238](https://github.com/ZanattaMichael/meridian-core/issues/238)) and
+the per-cell result report
+([issue 241](https://github.com/ZanattaMichael/meridian-core/issues/241)).
+
 ## Faults
 
 A [`Fault`](../reference/fault-catalogue.md) document says how to break a provisioned
@@ -250,8 +285,9 @@ phase.
   service-account key, which is the next part of
   [issue 236](https://github.com/ZanattaMichael/meridian-core/issues/236); until then a
   Google Cloud cell still needs its state directory to be swept.
-- **Scale tiers 2 and 3**: a simulated fleet on the lab runner, and real clouds
-  ([issue 240](https://github.com/ZanattaMichael/meridian-core/issues/240)).
+- **Scale tiers 2 and 3 applied**: the fleet generator is here ([the fleet](#the-fleet)),
+  but the job that applies it waits for the lab runner, and tier 3 needs cloud
+  accounts ([issue 240](https://github.com/ZanattaMichael/meridian-core/issues/240)).
 - **Faults on real targets**: the catalogue proves each fault on the fake
   target today; the lab runner brings the real machines
   ([issue 238](https://github.com/ZanattaMichael/meridian-core/issues/238)).
