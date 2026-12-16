@@ -460,6 +460,7 @@ fn sweep(
         .as_ref()
         .map_or(0, |d| d.failed() + d.provider_failures());
     let by_tag_not_due = discovery.as_ref().map_or(0, Discovery::not_due);
+    let by_tag_pending = discovery.as_ref().map_or(0, Discovery::pending);
     let ok = failed == 0 && discovery.as_ref().is_none_or(Discovery::is_ok);
     if json_output() {
         let mut object = body([
@@ -507,10 +508,7 @@ fn sweep(
                             "runId": s.found.run_id,
                             "cell": s.found.cell,
                             "outcome": s.outcome.name(),
-                            "error": match &s.outcome {
-                                meridian_test::TagOutcome::Failed(why) => Some(why.clone()),
-                                _ => None,
-                            },
+                            "error": s.outcome.error(),
                         })
                     })
                     .collect::<Vec<_>>()
@@ -542,6 +540,7 @@ fn sweep(
                         "found": discovery.found.len(),
                         "destroyed": by_tag_destroyed,
                         "failed": by_tag_failed,
+                        "pending": by_tag_pending,
                         "notDue": by_tag_not_due,
                     }),
                 );
@@ -583,6 +582,10 @@ fn sweep(
                         outln!("FAILED     {what}");
                         outln!("           - {why}");
                     }
+                    meridian_test::TagOutcome::Pending(why) => {
+                        outln!("PENDING    {what}");
+                        outln!("           - {why}");
+                    }
                 }
             }
             for note in &discovery.notes {
@@ -593,8 +596,13 @@ fn sweep(
                     }
                 }
             }
+            let pending = if by_tag_pending > 0 {
+                format!(", {by_tag_pending} pending")
+            } else {
+                String::new()
+            };
             outln!(
-                "by tag: {}: {by_tag_destroyed} destroyed, {by_tag_failed} failed, \
+                "by tag: {}: {by_tag_destroyed} destroyed, {by_tag_failed} failed{pending}, \
                  {by_tag_not_due} not due",
                 count(discovery.found.len(), "resource")
             );

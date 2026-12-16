@@ -81,6 +81,10 @@
             "failed": {
               "type": "integer"
             },
+            "pending": {
+              "type": "integer",
+              "description": "Deletes the cloud accepted and had not finished by the deadline; not destroyed"
+            },
             "notDue": {
               "type": "integer"
             }
@@ -90,6 +94,7 @@
             "found",
             "destroyed",
             "failed",
+            "pending",
             "notDue"
           ]
         }
@@ -138,15 +143,17 @@
             "enum": [
               "destroyed",
               "not-due",
-              "failed"
-            ]
+              "failed",
+              "pending"
+            ],
+            "description": "destroyed only once the cloud said the delete finished; pending when it accepted the delete and had not finished it by the deadline"
           },
           "error": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Why it could not be deleted"
+            "description": "Why it could not be deleted, or why it is pending"
           }
         },
         "additionalProperties": false,

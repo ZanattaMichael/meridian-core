@@ -1,5 +1,8 @@
 //! AWS: the Resource Groups Tagging API finds the resources carrying the run
-//! tag, and Cloud Control deletes one by its id.
+//! tag, and Cloud Control deletes one by its id. `DeleteResource` only starts
+//! a delete, so each one is followed with `GetResourceRequestStatus` until it
+//! ends; one still running at the deadline is `pending`, not `destroyed`.
+//! Resources are deleted in dependency order (instances first, the VPC last).
 //!
 //! `--all-regions` is the third call: EC2's `DescribeRegions`, which names the
 //! regions this account has enabled, so a sweep can ask all of them.
@@ -24,6 +27,8 @@ use meridian_sdk::infra::LAB_TAG_RUN;
 const TAGGING_TARGET: &str = "ResourceGroupsTaggingAPI_20170126.GetResources";
 /// The `X-Amz-Target` Cloud Control's `DeleteResource` is called by.
 const CLOUD_CONTROL_TARGET: &str = "CloudControlApi.DeleteResource";
+/// The `X-Amz-Target` that asks how a Cloud Control request is going.
+const CLOUD_CONTROL_STATUS_TARGET: &str = "CloudControlApi.GetResourceRequestStatus";
 /// What the two services' JSON protocols are called.
 const TAGGING_CONTENT_TYPE: &str = "application/x-amz-json-1.1";
 const CLOUD_CONTROL_CONTENT_TYPE: &str = "application/x-amz-json-1.0";
@@ -114,13 +119,12 @@ impl Client {
         older_than: Option<Duration>,
         at: u64,
     ) -> Result<Vec<SweptTag>, String> {
+        let mut found = self.find(region)?;
+        super::in_delete_order(&mut found, |f| delete_rank(&f.kind));
         let mut swept = Vec::new();
-        for found in self.find(region)? {
+        for found in found {
             let outcome = if due(found.expires, older_than, at) {
-                match self.delete(&found, region) {
-                    Ok(()) => TagOutcome::Destroyed,
-                    Err(why) => TagOutcome::Failed(why),
-                }
+                self.delete(&found, region)
             } else {
                 TagOutcome::NotDue
             };
@@ -215,36 +219,73 @@ impl Client {
         ))
     }
 
-    /// Deletes one resource by its ARN, through Cloud Control.
-    pub fn delete(&self, found: &Found, region: &str) -> Result<(), String> {
-        let (type_name, identifier) = cloud_control_target(&found.id)
-            .ok_or_else(|| format!("no delete for {}", found.kind))?;
+    /// Deletes one resource by its ARN, through Cloud Control, and follows
+    /// the delete until it ends or the deadline passes.
+    pub fn delete(&self, found: &Found, region: &str) -> TagOutcome {
+        let Some((type_name, identifier)) = cloud_control_target(&found.id) else {
+            return TagOutcome::Failed(format!("no delete for {}", found.kind));
+        };
         let body = json!({ "TypeName": type_name, "Identifier": identifier }).to_string();
         let agent = http::agent();
         let url = self.cloud_control_endpoint(region);
-        let (status, text) = post_target(
-            &agent,
-            &self.credentials,
-            region,
-            "cloudcontrolapi",
-            &url,
-            CLOUD_CONTROL_TARGET,
-            CLOUD_CONTROL_CONTENT_TYPE,
-            &body,
-            super::now(),
-        )?;
-        if (200..300).contains(&status) {
-            return Ok(());
+        let call = |target: &str, body: &str| {
+            post_target(
+                &agent,
+                &self.credentials,
+                region,
+                "cloudcontrolapi",
+                &url,
+                target,
+                CLOUD_CONTROL_CONTENT_TYPE,
+                body,
+                super::now(),
+            )
+        };
+        let (status, text) = match call(CLOUD_CONTROL_TARGET, &body) {
+            Ok(answer) => answer,
+            Err(why) => return TagOutcome::Failed(why),
+        };
+        if !(200..300).contains(&status) {
+            // A resource that is already gone needs no delete: Cloud Control
+            // says so with a `ResourceNotFoundException` error.
+            if error_code(&text) == Some("ResourceNotFoundException") {
+                return TagOutcome::Destroyed;
+            }
+            return TagOutcome::Failed(format!(
+                "Cloud Control answered {status}: {}",
+                first_line(&text)
+            ));
         }
-        // A resource that is already gone needs no delete: Cloud Control says
-        // so with `ResourceNotFoundException`, and the sweep's job is done.
-        if text.contains("ResourceNotFoundException") || text.contains("ResourceNotFound") {
-            return Ok(());
-        }
-        Err(format!(
-            "Cloud Control answered {status}: {}",
-            first_line(&text)
-        ))
+        // The first look is the delete's own answer; each later one asks
+        // `GetResourceRequestStatus` with the request's token.
+        let mut first = Some(text);
+        let mut token: Option<String> = None;
+        super::wait_for(|| {
+            let text = match first.take() {
+                Some(text) => text,
+                None => {
+                    let token = token
+                        .as_deref()
+                        .ok_or("Cloud Control's progress event has no RequestToken")?;
+                    let (status, text) = call(
+                        CLOUD_CONTROL_STATUS_TARGET,
+                        &json!({ "RequestToken": token }).to_string(),
+                    )?;
+                    if !(200..300).contains(&status) {
+                        return Err(format!(
+                            "GetResourceRequestStatus answered {status}: {}",
+                            first_line(&text)
+                        ));
+                    }
+                    text
+                }
+            };
+            let event = progress_event(&text)?;
+            if let Some(t) = event.get("RequestToken").and_then(Value::as_str) {
+                token = Some(t.to_owned());
+            }
+            progress_of(&event)
+        })
     }
 
     /// Every region this account has enabled, for `--all-regions`, asked of
@@ -290,6 +331,70 @@ impl Client {
             return Err("EC2 DescribeRegions named no region this account has enabled".to_owned());
         }
         Ok(regions)
+    }
+}
+
+/// The `ProgressEvent` of a `DeleteResource` or `GetResourceRequestStatus`
+/// answer.
+fn progress_event(text: &str) -> Result<Value, String> {
+    let answer: Value = serde_json::from_str(text)
+        .map_err(|e| format!("Cloud Control's answer is not JSON: {e}"))?;
+    answer
+        .get("ProgressEvent")
+        .cloned()
+        .ok_or_else(|| "Cloud Control's answer has no ProgressEvent".to_owned())
+}
+
+/// Where a delete stands, from its progress event. `FAILED` with the error
+/// code `NotFound` is a resource that is already gone.
+fn progress_of(event: &Value) -> Result<super::Progress, String> {
+    let field = |name: &str| event.get(name).and_then(Value::as_str);
+    match field("OperationStatus") {
+        Some("SUCCESS") => Ok(super::Progress::Gone),
+        Some("FAILED") if field("ErrorCode") == Some("NotFound") => Ok(super::Progress::Gone),
+        Some("FAILED") | Some("CANCEL_COMPLETE") => Ok(super::Progress::Failed(format!(
+            "Cloud Control's delete {}: {}{}",
+            field("OperationStatus")
+                .unwrap_or_default()
+                .to_ascii_lowercase(),
+            field("ErrorCode")
+                .map(|c| format!("{c}: "))
+                .unwrap_or_default(),
+            first_line(field("StatusMessage").unwrap_or("no message"))
+        ))),
+        Some("PENDING") | Some("IN_PROGRESS") | Some("CANCEL_IN_PROGRESS") => {
+            Ok(super::Progress::Running(None))
+        }
+        Some(other) => Err(format!("Cloud Control answered the status {other:?}")),
+        None => Err("Cloud Control's progress event has no OperationStatus".to_owned()),
+    }
+}
+
+/// The error code of an AWS JSON error body: the `__type` field, without the
+/// namespace before `#` (`com.amazonaws.cloudcontrol#ResourceNotFoundException`).
+fn error_code(text: &str) -> Option<&str> {
+    let start = text.find("\"__type\"")?;
+    let rest = &text[start + "\"__type\"".len()..];
+    let rest = rest
+        .trim_start()
+        .strip_prefix(':')?
+        .trim_start()
+        .strip_prefix('"')?;
+    let value = &rest[..rest.find('"')?];
+    Some(value.rsplit('#').next().unwrap_or(value))
+}
+
+/// When a type is deleted: what runs in a network first, then what attaches
+/// to it, then the network's parts, then the network. A type not named here
+/// goes in the middle.
+fn delete_rank(type_name: &str) -> u8 {
+    match type_name {
+        "AWS::EC2::Instance" | "AWS::Lambda::Function" | "AWS::RDS::DBInstance" => 0,
+        "AWS::EC2::NatGateway" | "AWS::EC2::NetworkInterface" | "AWS::EC2::Volume" => 1,
+        "AWS::EC2::InternetGateway" | "AWS::EC2::RouteTable" | "AWS::EC2::Subnet" => 3,
+        "AWS::EC2::SecurityGroup" => 4,
+        "AWS::EC2::VPC" => 5,
+        _ => 2,
     }
 }
 
@@ -343,7 +448,10 @@ fn kind_of(arn: &str) -> String {
 
 /// The Cloud Control type name and its identifier for a resource ARN, or
 /// `None` when this sweep has no delete for that type. The identifier is the
-/// ARN's own last word, which is the primary identifier of every type here.
+/// ARN's resource id, which is the whole primary identifier of every type
+/// here; an IAM name drops its path. An Elastic IP is left out: its primary
+/// identifier is its public IP and its allocation id, and the ARN holds only
+/// the second.
 fn cloud_control_target(arn: &str) -> Option<(&'static str, String)> {
     let parts: Vec<&str> = arn.splitn(6, ':').collect();
     let ["arn", _partition, service, _region, _account, rest] = parts.as_slice() else {
@@ -359,7 +467,17 @@ fn cloud_control_target(arn: &str) -> Option<(&'static str, String)> {
             None => (rest, rest),
         },
     };
-    let identifier = identifier.to_owned();
+    // An IAM role or user ARN carries its path (`role/path/name`); Cloud
+    // Control names it by `RoleName` or `UserName` alone.
+    let identifier = if *service == "iam" {
+        identifier
+            .rsplit('/')
+            .next()
+            .unwrap_or(identifier)
+            .to_owned()
+    } else {
+        identifier.to_owned()
+    };
     let type_name = match (*service, word) {
         ("s3", _) => "AWS::S3::Bucket",
         ("ec2", "instance") => "AWS::EC2::Instance",
@@ -371,7 +489,6 @@ fn cloud_control_target(arn: &str) -> Option<(&'static str, String)> {
         ("ec2", "natgateway") => "AWS::EC2::NatGateway",
         ("ec2", "network-interface") => "AWS::EC2::NetworkInterface",
         ("ec2", "route-table") => "AWS::EC2::RouteTable",
-        ("ec2", "elastic-ip") => "AWS::EC2::EIP",
         ("logs", "log-group") => "AWS::Logs::LogGroup",
         ("lambda", "function") => "AWS::Lambda::Function",
         ("iam", "role") => "AWS::IAM::Role",
@@ -605,6 +722,134 @@ mod tests {
             cloud_control_target("arn:aws:ec2:eu-west-1:123456789012:security-group/sg-1"),
             Some(("AWS::EC2::SecurityGroup", "sg-1".to_owned()))
         );
+    }
+
+    /// One ARN per type of the table, pinned to the identifier Cloud Control's
+    /// schema names as that type's whole primary identifier.
+    #[test]
+    fn every_type_in_the_table_sends_its_primary_identifier() {
+        let account = "arn:aws:{}:eu-west-1:123456789012:";
+        let cases = [
+            ("arn:aws:s3:::lab-bucket", "AWS::S3::Bucket", "lab-bucket"),
+            ("ec2|instance/i-0abc", "AWS::EC2::Instance", "i-0abc"),
+            ("ec2|volume/vol-1", "AWS::EC2::Volume", "vol-1"),
+            ("ec2|vpc/vpc-1", "AWS::EC2::VPC", "vpc-1"),
+            ("ec2|subnet/subnet-1", "AWS::EC2::Subnet", "subnet-1"),
+            ("ec2|security-group/sg-1", "AWS::EC2::SecurityGroup", "sg-1"),
+            (
+                "ec2|internet-gateway/igw-1",
+                "AWS::EC2::InternetGateway",
+                "igw-1",
+            ),
+            ("ec2|natgateway/nat-1", "AWS::EC2::NatGateway", "nat-1"),
+            (
+                "ec2|network-interface/eni-1",
+                "AWS::EC2::NetworkInterface",
+                "eni-1",
+            ),
+            ("ec2|route-table/rtb-1", "AWS::EC2::RouteTable", "rtb-1"),
+            ("logs|log-group:/aws/lab", "AWS::Logs::LogGroup", "/aws/lab"),
+            (
+                "lambda|function:handler",
+                "AWS::Lambda::Function",
+                "handler",
+            ),
+            ("iam|role/lab-role", "AWS::IAM::Role", "lab-role"),
+            (
+                "iam|role/service/lab/lab-role",
+                "AWS::IAM::Role",
+                "lab-role",
+            ),
+            ("iam|user/ops/lab-user", "AWS::IAM::User", "lab-user"),
+            ("dynamodb|table/lab", "AWS::DynamoDB::Table", "lab"),
+            ("rds|db:lab-db", "AWS::RDS::DBInstance", "lab-db"),
+        ];
+        for (short, type_name, identifier) in cases {
+            let arn = match short.split_once('|') {
+                Some((service, rest)) => format!("{}{rest}", account.replace("{}", service)),
+                None => short.to_owned(),
+            };
+            assert_eq!(
+                cloud_control_target(&arn),
+                Some((type_name, identifier.to_owned())),
+                "{arn}"
+            );
+        }
+        // An Elastic IP's identifier is its public IP and its allocation id;
+        // the ARN holds only the second, so it is not deleted by this table.
+        let eip = "arn:aws:ec2:eu-west-1:123456789012:elastic-ip/eipalloc-1";
+        assert_eq!(cloud_control_target(eip), None);
+        assert_eq!(kind_of(eip), "ec2:elastic-ip");
+    }
+
+    #[test]
+    fn a_progress_event_says_whether_the_delete_finished() {
+        use super::super::Progress;
+        let event = |status: &str, code: Option<&str>| {
+            let mut e = json!({ "OperationStatus": status, "RequestToken": "t" });
+            if let Some(code) = code {
+                e["ErrorCode"] = Value::from(code);
+                e["StatusMessage"] = Value::from("the bucket you tried to delete is not empty");
+            }
+            e
+        };
+        assert_eq!(progress_of(&event("SUCCESS", None)), Ok(Progress::Gone));
+        assert_eq!(
+            progress_of(&event("FAILED", Some("NotFound"))),
+            Ok(Progress::Gone)
+        );
+        assert_eq!(
+            progress_of(&event("IN_PROGRESS", None)),
+            Ok(Progress::Running(None))
+        );
+        assert_eq!(
+            progress_of(&event("PENDING", None)),
+            Ok(Progress::Running(None))
+        );
+        let Ok(Progress::Failed(why)) =
+            progress_of(&event("FAILED", Some("GeneralServiceException")))
+        else {
+            panic!("a failed delete is a failure");
+        };
+        assert!(why.contains("GeneralServiceException"), "{why}");
+        assert!(progress_of(&json!({})).is_err());
+    }
+
+    #[test]
+    fn only_the_error_code_says_a_resource_is_not_found() {
+        assert_eq!(
+            error_code(
+                r#"{"__type":"com.amazonaws.cloudcontrol#ResourceNotFoundException","Message":"gone"}"#
+            ),
+            Some("ResourceNotFoundException")
+        );
+        assert_eq!(
+            error_code(r#"{"__type": "ResourceNotFoundException"}"#),
+            Some("ResourceNotFoundException")
+        );
+        // A message that mentions it is not the code.
+        assert_eq!(
+            error_code(
+                r#"{"__type":"ValidationException","Message":"not a ResourceNotFoundException"}"#
+            ),
+            Some("ValidationException")
+        );
+        assert_eq!(error_code("ResourceNotFoundException"), None);
+    }
+
+    #[test]
+    fn what_runs_in_a_network_is_deleted_before_the_network() {
+        let order = [
+            "AWS::EC2::Instance",
+            "AWS::EC2::NetworkInterface",
+            "AWS::S3::Bucket",
+            "AWS::EC2::Subnet",
+            "AWS::EC2::SecurityGroup",
+            "AWS::EC2::VPC",
+        ];
+        for pair in order.windows(2) {
+            assert!(delete_rank(pair[0]) < delete_rank(pair[1]), "{pair:?}");
+        }
     }
 
     #[test]

@@ -135,13 +135,19 @@ the resources it named stay up and keep costing. The tags decide instead:
 meridian lab sweep --by-tag --provider aws
 meridian lab sweep --by-tag --provider aws --provider azure --region eu-west-1
 meridian lab sweep --by-tag --provider aws --all-regions
-meridian lab sweep --by-tag --provider aws --older-than 0s    # every tagged resource
+meridian lab sweep --by-tag --provider aws --older-than 0s    # every tagged resource, any runner's
 ```
 
 Each cloud named is asked what still carries `meridian-lab-run`. A resource whose
 `meridian-lab-expires` tag has passed is deleted by its cloud id and printed on one line:
-`destroyed`, `not due`, `failed` with the reason, or `skipped` for a cloud whose credential
-is unset. `--provider` is required, so a local sweep never asks a cloud nobody named;
+`destroyed`, `not due`, `failed` with the reason, `pending`, or `skipped` for a cloud whose
+credential is unset. Both clouds only start a delete, so each is followed until the cloud says
+it finished: `destroyed` means it did. One still running after 10 minutes is `pending`: it may
+still be up, so it is not counted destroyed, and the sweep exits `1`. Resources are deleted
+in dependency order: instances, functions and databases, then what attaches to a network
+(NAT gateways, network interfaces, volumes), then other types, then subnets, gateways and
+route tables, security groups, and the VPC last; on Azure VMs, then NICs and disks, then
+other types, then public IPs, subnets, security groups and the virtual network. `--provider` is required, so a local sweep never asks a cloud nobody named;
 `--region` (repeatable) asks somewhere other than the credential's own region, and
 `--all-regions` asks every region the account has enabled — EC2's `DescribeRegions` names
 them, and a region the account has not opted into is left out, since a resource cannot
@@ -149,15 +155,17 @@ exist there. The two flags cannot be combined.
 
 | Asked | Deleted how |
 |---|---|
-| AWS, any resource carrying the tag | Cloud Control `DeleteResource`, with the Cloud Formation type name and the identifier its ARN ends in |
-| Azure, any resource carrying the tag | Resource Manager "Delete By Id", one `api-version` for every type |
+| AWS, any resource carrying the tag | Cloud Control `DeleteResource`, with the Cloud Formation type name and the identifier its ARN carries, then `GetResourceRequestStatus` until it ends |
+| Azure, any resource carrying the tag | Resource Manager "Delete By Id", with the newest non-preview `api-version` the type's provider registers (read once per provider), then its `Azure-AsyncOperation` or `Location` URL until it ends |
 
 The AWS types this knows how to delete are `AWS::EC2::Instance`, `Volume`, `VPC`, `Subnet`,
-`SecurityGroup`, `InternetGateway`, `NatGateway`, `NetworkInterface`, `RouteTable` and `EIP`,
+`SecurityGroup`, `InternetGateway`, `NatGateway`, `NetworkInterface` and `RouteTable`,
 `AWS::S3::Bucket`, `AWS::Logs::LogGroup`, `AWS::Lambda::Function`, `AWS::IAM::Role`,
-`AWS::IAM::User`, `AWS::DynamoDB::Table` and `AWS::RDS::DBInstance`. Any other type is
-reported `failed: no delete for <service>:<word>` and the sweep exits `1`, because a leak
-reported as removed is worse than one reported.
+`AWS::IAM::User` (by name, without the path), `AWS::DynamoDB::Table` and
+`AWS::RDS::DBInstance`. Any other type is reported `failed: no delete for <service>:<word>`
+and the sweep exits `1`, because a leak reported as removed is worse than one reported. An
+Elastic IP is one of these (`ec2:elastic-ip`): Cloud Control names it by its public IP and
+its allocation id, and its ARN carries only the second.
 
 The credential is the one the job already holds in its environment, and Meridian stores
 nothing: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (`AWS_REGION` or
@@ -165,6 +173,10 @@ nothing: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (`AWS
 `AZURE_CLIENT_SECRET`, `AZURE_SUBSCRIPTION_ID`. A cloud whose variables are unset is
 `skipped` with the variable named. `--older-than` reaches a tag-found resource only at `0s`:
 it has no start time on it, so its expiry tag is what decides.
+
+`--older-than 0s` with `--by-tag` deletes every lab-tagged resource in the account or
+subscription and region asked, **including those of runs still going on other runners**,
+not only this machine's. Use it only where no other lab run shares the account.
 
 ## Scale
 

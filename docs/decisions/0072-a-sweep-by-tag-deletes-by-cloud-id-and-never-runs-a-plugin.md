@@ -18,9 +18,16 @@
   plugin's `Destroy` drives its tool from the tool's own state, and that state lived
   in the directory that is gone. AWS is asked through Cloud Control `DeleteResource`
   with the Cloud Formation type name and the identifier the ARN carries; Azure
-  through Resource Manager's "Delete By Id", whose one `api-version` applies to every
-  type. A type this sweep has no delete for is reported `failed: no delete for
-  <type>`, and the sweep exits `1` rather than pretending the leak is gone.
+  through Resource Manager's "Delete By Id", with the newest non-preview
+  `api-version` the type's provider registers. A type this sweep has no delete for
+  (an Elastic IP among them: its identifier is not in its ARN) is reported `failed:
+  no delete for <type>`, and the sweep exits `1` rather than pretending the leak is
+  gone.
+- **`destroyed` means the cloud said the delete finished.** Both clouds only accept
+  a delete, so each is followed (`GetResourceRequestStatus`; `Azure-AsyncOperation`
+  or `Location`) for up to 10 minutes. One still running then is `pending`, which is
+  not destroyed and exits `1`. Deletes run in dependency order: compute, then what
+  attaches to a network, then the network.
 - **The scope is what was named.** `--provider` says which clouds to ask and is
   required with `--by-tag`; `--region` narrows AWS, and the credential's own region
   is the default. `--all-regions` widens AWS to every region the account has
@@ -37,8 +44,8 @@
   lands the four readers that take these variables are the one place that changes.
 - **Expiry decides, and `--older-than 0s` reaches everything.** A resource found by
   tag carries no start time, so a longer `--older-than` does not reach it; its
-  `meridian-lab-expires` tag does. `0s` means every one, as it does for the state
-  directory.
+  `meridian-lab-expires` tag does. `0s` means every one; by tag that is every lab
+  resource in the scope, including those of runs in flight on other runners.
 - **Google Cloud is not in this part.** Its label query needs an access token from a
   service-account key, which is a signing path and a crate choice of its own, so it
   is the next part of issue 236 rather than a query nobody could test.
@@ -52,9 +59,10 @@
   machine where compiling and loading a plugin may itself be what failed, every
   future plugin repository would keep its own copy of three cloud queries, and the
   call would be the first one not tied to a stage.
-- **A per-type `api-version` table for Azure.** Rejected once "Delete By Id" was
-  read: one version deletes any resource by its id, so there is no table to keep
-  true as providers move.
+- **One `api-version` for every Azure type.** Rejected: "Delete By Id" passes the
+  call to the resource's provider, which accepts only that type's versions. A
+  fixed per-type table is rejected too, since it goes stale as providers move; the
+  version is read from the provider's registration instead.
 - **Find and report, delete nothing.** Rejected: the point of the expiry path is
   that a lost runner leaves no bill, and a report leaves the leak for a person to
   delete by hand.

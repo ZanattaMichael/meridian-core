@@ -1,5 +1,11 @@
 //! Azure: Resource Graph finds the resources carrying the run tag, and
-//! Resource Manager deletes one by its id.
+//! Resource Manager deletes one by its id. "Delete By Id" passes the call to
+//! the resource's own provider, which checks `api-version` against the
+//! versions of that type, so the version is read per type from the provider's
+//! registration (newest non-preview) and kept for the run. A `202` delete is
+//! followed through its `Azure-AsyncOperation` or `Location` URL until it
+//! ends; one still running at the deadline is `pending`, not `destroyed`.
+//! Resources are deleted in dependency order (VMs first, the network last).
 //!
 //! The credential is an Entra ID application the job's environment names —
 //! `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_CLIENT_SECRET`, with
@@ -9,6 +15,7 @@
 //!
 //! [decision 0029]: https://github.com/ZanattaMichael/meridian-core/blob/main/docs/decisions/0029-a-cloud-credential-reaches-a-tool-in-its-environment.md
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -19,10 +26,14 @@ use meridian_sdk::infra::LAB_TAG_RUN;
 
 /// The Resource Graph API version this asks.
 const GRAPH_API_VERSION: &str = "2024-04-01";
-/// The Resource Management API version "Delete By Id" takes. It is the
-/// provider operation that deletes any resource by id, so no per-type
-/// api-version table is needed.
-const DELETE_API_VERSION: &str = "2021-04-01";
+/// The `Microsoft.Resources` API version: the one a resource group is deleted
+/// with, and the one a provider's registration is read with.
+const RESOURCES_API_VERSION: &str = "2021-04-01";
+/// The most pages Resource Graph is asked for, so an answer that always
+/// carries a token cannot loop for ever.
+const MAX_PAGES: usize = 1000;
+/// The longest `Retry-After` honoured between two looks at a delete.
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 /// The tests point the client at a local server with these. The login one
 /// replaces the whole token URL, since it carries the tenant.
 const LOGIN_ENDPOINT: &str = "MERIDIAN_LAB_AZURE_LOGIN_ENDPOINT";
@@ -94,11 +105,14 @@ impl Client {
     pub fn sweep(&self, older_than: Option<Duration>, at: u64) -> Result<Vec<SweptTag>, String> {
         let agent = http::agent();
         let token = self.token(&agent)?;
+        let mut found = self.find(&agent, &token)?;
+        super::in_delete_order(&mut found, |f| delete_rank(&f.id));
+        let mut versions = HashMap::new();
         let mut swept = Vec::new();
-        for found in self.find(&agent, &token)? {
+        for found in found {
             let outcome = if due(found.expires, older_than, at) {
-                match self.delete(&agent, &token, &found) {
-                    Ok(()) => TagOutcome::Destroyed,
+                match self.api_version(&agent, &token, &found.id, &mut versions) {
+                    Ok(version) => self.delete(&agent, &token, &found, &version),
                     Err(why) => TagOutcome::Failed(why),
                 }
             } else {
@@ -128,19 +142,22 @@ impl Client {
             )],
             Some(&form),
         )?;
-        let answer: Value = serde_json::from_str(&text)
-            .map_err(|e| format!("the login endpoint's answer is not JSON: {e}"))?;
+        let answer: Option<Value> = serde_json::from_str(&text).ok();
         if !(200..300).contains(&status) {
+            // A proxy's HTML error page is not JSON; the status still says
+            // what happened.
             return Err(format!(
                 "the login endpoint answered {status}: {}",
                 first_line(
                     answer
-                        .get("error_description")
+                        .as_ref()
+                        .and_then(|a| a.get("error_description"))
                         .and_then(Value::as_str)
                         .unwrap_or(&text)
                 )
             ));
         }
+        let answer = answer.ok_or("the login endpoint's answer is not JSON")?;
         answer
             .get("access_token")
             .and_then(Value::as_str)
@@ -154,7 +171,7 @@ impl Client {
     fn find(&self, agent: &ureq::Agent, token: &str) -> Result<Vec<Found>, String> {
         let mut found = Vec::new();
         let mut skip: Option<String> = None;
-        loop {
+        for _ in 0..MAX_PAGES {
             let mut options = serde_json::Map::new();
             // Objects, not the SDK's `columns`/`rows` table: one row per
             // resource, named.
@@ -223,31 +240,229 @@ impl Client {
                 return Ok(found);
             }
         }
+        Err(format!(
+            "Resource Graph kept answering pages past {MAX_PAGES}"
+        ))
+    }
+
+    /// The API version to delete `id` with: the newest non-preview version
+    /// its type's provider registers (a preview one only when there is no
+    /// other), read once per provider namespace and kept in `known`.
+    fn api_version(
+        &self,
+        agent: &ureq::Agent,
+        token: &str,
+        id: &str,
+        known: &mut HashMap<String, Value>,
+    ) -> Result<String, String> {
+        let Some((namespace, resource_type)) = type_of(id) else {
+            // A resource group, which `Microsoft.Resources` itself serves.
+            return Ok(RESOURCES_API_VERSION.to_owned());
+        };
+        let key = namespace.to_ascii_lowercase();
+        if !known.contains_key(&key) {
+            let url = format!(
+                "{}/subscriptions/{}/providers/{namespace}?api-version={RESOURCES_API_VERSION}",
+                self.management_endpoint(),
+                self.credentials.subscription_id
+            );
+            let (status, text) = http::call(
+                agent,
+                "GET",
+                &url,
+                &[("authorization".to_owned(), format!("Bearer {token}"))],
+                None,
+            )?;
+            if !(200..300).contains(&status) {
+                return Err(format!(
+                    "reading the API versions of {namespace}: Resource Manager answered {status}: {}",
+                    first_line(&text)
+                ));
+            }
+            let registration: Value = serde_json::from_str(&text)
+                .map_err(|e| format!("the registration of {namespace} is not JSON: {e}"))?;
+            known.insert(key.clone(), registration);
+        }
+        newest_version(&known[&key], &resource_type).ok_or_else(|| {
+            format!("{namespace} registers no API version for the type {resource_type}")
+        })
     }
 
     /// Deletes one resource by its id, through Resource Manager's
-    /// "Delete By Id".
-    fn delete(&self, agent: &ureq::Agent, token: &str, found: &Found) -> Result<(), String> {
+    /// "Delete By Id", and follows a `202` until the delete ends or the
+    /// deadline passes.
+    fn delete(
+        &self,
+        agent: &ureq::Agent,
+        token: &str,
+        found: &Found,
+        api_version: &str,
+    ) -> TagOutcome {
         let url = format!(
-            "{}{}?api-version={DELETE_API_VERSION}",
+            "{}{}?api-version={api_version}",
             self.management_endpoint(),
             found.id
         );
-        let (status, text) = http::call(
-            agent,
-            "DELETE",
-            &url,
-            &[("authorization".to_owned(), format!("Bearer {token}"))],
-            None,
-        )?;
-        match status {
-            // 204 is "it is not there", which is the sweep's end state too.
-            200 | 202 | 204 => Ok(()),
-            _ => Err(format!(
-                "Resource Manager answered {status}: {}",
-                first_line(&text)
-            )),
+        let bearer = [("authorization".to_owned(), format!("Bearer {token}"))];
+        let answer = match http::call_with_headers(agent, "DELETE", &url, &bearer, None) {
+            Ok(answer) => answer,
+            Err(why) => return TagOutcome::Failed(why),
+        };
+        match answer.status {
+            // 200 is a delete that finished; 204 is "it is not there", the
+            // sweep's end state too.
+            200 | 204 => return TagOutcome::Destroyed,
+            202 => {}
+            status => {
+                return TagOutcome::Failed(format!(
+                    "Resource Manager answered {status}: {}",
+                    first_line(&answer.text)
+                ))
+            }
         }
+        // `Azure-AsyncOperation` answers a status object; `Location` answers
+        // 202 until the delete is done. Either URL must be Resource Manager's
+        // own, since the token goes with it.
+        let (monitor, by_status) = match (
+            answer.header("azure-asyncoperation"),
+            answer.header("location"),
+        ) {
+            (Some(url), _) => (url.to_owned(), true),
+            (None, Some(url)) => (url.to_owned(), false),
+            (None, None) => {
+                return TagOutcome::Pending(
+                    "Resource Manager accepted the delete and named no URL to follow it by"
+                        .to_owned(),
+                )
+            }
+        };
+        if !monitor.starts_with(&format!("{}/", self.management_endpoint())) {
+            return TagOutcome::Pending(format!(
+                "Resource Manager accepted the delete and named {monitor} to follow it, which is not Resource Manager"
+            ));
+        }
+        let mut retry_after = retry_after_of(&answer);
+        let mut first = true;
+        super::wait_for(|| {
+            if std::mem::take(&mut first) {
+                return Ok(super::Progress::Running(retry_after));
+            }
+            let answer = http::call_with_headers(agent, "GET", &monitor, &bearer, None)?;
+            retry_after = retry_after_of(&answer);
+            progress_of(&answer, by_status)
+        })
+    }
+}
+
+/// How long Resource Manager asks to wait before the next look.
+fn retry_after_of(answer: &http::Answer) -> Option<Duration> {
+    answer
+        .header("retry-after")
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .map(Duration::from_secs)
+        .map(|d| d.min(MAX_RETRY_AFTER))
+}
+
+/// Where a delete stands, from one look at its monitor URL.
+fn progress_of(answer: &http::Answer, by_status: bool) -> Result<super::Progress, String> {
+    let wait = retry_after_of(answer);
+    if !by_status {
+        // A `Location` URL: 202 while it runs, 200 or 204 once it is done.
+        return match answer.status {
+            202 => Ok(super::Progress::Running(wait)),
+            200 | 204 => Ok(super::Progress::Gone),
+            status => Ok(super::Progress::Failed(format!(
+                "the delete ended with {status}: {}",
+                first_line(&answer.text)
+            ))),
+        };
+    }
+    if !(200..300).contains(&answer.status) {
+        return Err(format!(
+            "the operation's status answered {}: {}",
+            answer.status,
+            first_line(&answer.text)
+        ));
+    }
+    let operation: Value = serde_json::from_str(&answer.text)
+        .map_err(|e| format!("the operation's status is not JSON: {e}"))?;
+    match operation.get("status").and_then(Value::as_str) {
+        Some(s) if s.eq_ignore_ascii_case("Succeeded") => Ok(super::Progress::Gone),
+        Some(s) if s.eq_ignore_ascii_case("Failed") || s.eq_ignore_ascii_case("Canceled") => {
+            let error = operation.get("error");
+            let field = |name: &str| {
+                error
+                    .and_then(|e| e.get(name))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            Ok(super::Progress::Failed(format!(
+                "the delete {}: {}: {}",
+                s.to_ascii_lowercase(),
+                field("code"),
+                first_line(&field("message"))
+            )))
+        }
+        Some(_) => Ok(super::Progress::Running(wait)),
+        None => Err("the operation's status names no status".to_owned()),
+    }
+}
+
+/// The provider namespace and the resource type of an ARM id, the type
+/// written as the registration does (`virtualNetworks/subnets` for a
+/// subnet). `None` for an id with no provider in it: a resource group.
+fn type_of(id: &str) -> Option<(String, String)> {
+    let (_, rest) = id.rsplit_once("/providers/")?;
+    let mut parts = rest.split('/');
+    let namespace = parts.next()?.to_owned();
+    let words: Vec<&str> = parts.collect();
+    let types: Vec<&str> = words.iter().step_by(2).copied().collect();
+    if namespace.is_empty() || types.is_empty() {
+        return None;
+    }
+    Some((namespace, types.join("/")))
+}
+
+/// The newest non-preview API version a registration names for
+/// `resource_type`, or its newest version when all are previews.
+fn newest_version(registration: &Value, resource_type: &str) -> Option<String> {
+    let versions: Vec<&str> = registration
+        .get("resourceTypes")?
+        .as_array()?
+        .iter()
+        .find(|t| {
+            t.get("resourceType")
+                .and_then(Value::as_str)
+                .is_some_and(|name| name.eq_ignore_ascii_case(resource_type))
+        })?
+        .get("apiVersions")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let stable = versions.iter().filter(|v| !v.contains("preview")).max();
+    stable
+        .or_else(|| versions.iter().max())
+        .map(|v| (*v).to_owned())
+}
+
+/// When a resource is deleted, from its id: compute first, then what attaches
+/// to a network, then the network, then a resource group. A type not named
+/// here goes in the middle.
+fn delete_rank(id: &str) -> u8 {
+    let Some((namespace, resource_type)) = type_of(id) else {
+        return 9;
+    };
+    let name = format!("{namespace}/{resource_type}").to_ascii_lowercase();
+    match name.as_str() {
+        "microsoft.compute/virtualmachines" | "microsoft.compute/virtualmachinescalesets" => 0,
+        "microsoft.network/networkinterfaces" | "microsoft.compute/disks" => 1,
+        "microsoft.network/publicipaddresses" | "microsoft.network/loadbalancers" => 3,
+        "microsoft.network/virtualnetworks/subnets" => 4,
+        "microsoft.network/networksecuritygroups" | "microsoft.network/routetables" => 5,
+        "microsoft.network/virtualnetworks" => 6,
+        _ => 2,
     }
 }
 
@@ -283,6 +498,101 @@ fn first_line(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_id_names_its_provider_and_its_type() {
+        assert_eq!(
+            type_of(
+                "/subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v"
+            ),
+            Some(("Microsoft.Network".to_owned(), "virtualNetworks".to_owned()))
+        );
+        assert_eq!(
+            type_of("/subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v/subnets/a"),
+            Some(("Microsoft.Network".to_owned(), "virtualNetworks/subnets".to_owned()))
+        );
+        assert_eq!(type_of("/subscriptions/s/resourceGroups/g"), None);
+    }
+
+    #[test]
+    fn the_newest_stable_version_of_the_type_is_used() {
+        let registration = json!({
+            "namespace": "Microsoft.Network",
+            "resourceTypes": [
+                { "resourceType": "virtualNetworks",
+                  "apiVersions": ["2024-07-01", "2025-01-01-preview", "2023-11-01"] },
+                { "resourceType": "privateDnsZones",
+                  "apiVersions": ["2024-06-01-preview", "2023-07-01-preview"] }
+            ]
+        });
+        assert_eq!(
+            newest_version(&registration, "VirtualNetworks").as_deref(),
+            Some("2024-07-01")
+        );
+        assert_eq!(
+            newest_version(&registration, "privateDnsZones").as_deref(),
+            Some("2024-06-01-preview")
+        );
+        assert_eq!(newest_version(&registration, "loadBalancers"), None);
+    }
+
+    #[test]
+    fn a_vm_is_deleted_before_its_nic_and_the_network_last() {
+        let id = |t: &str| format!("/subscriptions/s/resourceGroups/g/providers/{t}/x");
+        let order = [
+            id("Microsoft.Compute/virtualMachines"),
+            id("Microsoft.Network/networkInterfaces"),
+            id("Microsoft.Storage/storageAccounts"),
+            id("Microsoft.Network/publicIPAddresses"),
+            id("Microsoft.Network/networkSecurityGroups"),
+            id("Microsoft.Network/virtualNetworks"),
+            "/subscriptions/s/resourceGroups/g".to_owned(),
+        ];
+        for pair in order.windows(2) {
+            assert!(delete_rank(&pair[0]) < delete_rank(&pair[1]), "{pair:?}");
+        }
+    }
+
+    fn answer(status: u16, text: &str) -> http::Answer {
+        http::Answer {
+            status,
+            text: text.to_owned(),
+            headers: vec![("retry-after".to_owned(), "3".to_owned())],
+        }
+    }
+
+    #[test]
+    fn an_async_operation_says_whether_the_delete_finished() {
+        use super::super::Progress;
+        assert_eq!(
+            progress_of(&answer(200, r#"{"status":"Succeeded"}"#), true),
+            Ok(Progress::Gone)
+        );
+        assert_eq!(
+            progress_of(&answer(200, r#"{"status":"InProgress"}"#), true),
+            Ok(Progress::Running(Some(Duration::from_secs(3))))
+        );
+        let Ok(Progress::Failed(why)) = progress_of(
+            &answer(
+                200,
+                r#"{"status":"Failed","error":{"code":"InUseSubnetCannotBeDeleted","message":"in use"}}"#,
+            ),
+            true,
+        ) else {
+            panic!("a failed operation is a failure");
+        };
+        assert!(why.contains("InUseSubnetCannotBeDeleted"), "{why}");
+        // A `Location` URL answers by status alone.
+        assert_eq!(
+            progress_of(&answer(202, ""), false),
+            Ok(Progress::Running(Some(Duration::from_secs(3))))
+        );
+        assert_eq!(progress_of(&answer(204, ""), false), Ok(Progress::Gone));
+        assert!(matches!(
+            progress_of(&answer(409, "conflict"), false),
+            Ok(Progress::Failed(_))
+        ));
+    }
 
     #[test]
     fn a_secret_is_escaped_for_the_form() {

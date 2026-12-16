@@ -24,13 +24,19 @@
 mod aws;
 mod azure;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::sweep::now;
 use meridian_sdk::infra::{LAB_TAG_CELL, LAB_TAG_EXPIRES, LAB_TAG_RUN};
 
 /// The most of a provider's answer this reads.
 const MAX_BODY: u64 = 8 * 1024 * 1024;
+/// How long one accepted delete is watched before it is reported `pending`.
+const DELETE_DEADLINE: Duration = Duration::from_secs(600);
+/// The tests shorten [`DELETE_DEADLINE`] with this, in seconds.
+const DEADLINE_VARIABLE: &str = "MERIDIAN_LAB_SWEEP_WAIT_SECONDS";
+/// The longest wait between two looks at a delete.
+const MAX_POLL_INTERVAL: Duration = Duration::from_secs(15);
 
 /// The cloud a sweep asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,8 +94,12 @@ pub struct Found {
 /// What a sweep did with one resource it found by its tags.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TagOutcome {
-    /// Deleted by its cloud id.
+    /// Deleted by its cloud id, and the cloud said the delete finished.
     Destroyed,
+    /// The cloud accepted the delete and had not finished it by the deadline,
+    /// or could not be asked how it went: it may still be up, so it is not
+    /// counted destroyed and the sweep exits `1`.
+    Pending(String),
     /// Its expiry has not passed.
     NotDue,
     /// It could not be deleted; its cloud said why.
@@ -103,6 +113,15 @@ impl TagOutcome {
             TagOutcome::Destroyed => "destroyed",
             TagOutcome::NotDue => "not-due",
             TagOutcome::Failed(_) => "failed",
+            TagOutcome::Pending(_) => "pending",
+        }
+    }
+
+    /// Why it is not destroyed, when it should have been.
+    pub fn error(&self) -> Option<&str> {
+        match self {
+            TagOutcome::Failed(why) | TagOutcome::Pending(why) => Some(why),
+            _ => None,
         }
     }
 }
@@ -155,6 +174,14 @@ impl Discovery {
             .count()
     }
 
+    /// How many deletes were accepted and not seen to finish.
+    pub fn pending(&self) -> usize {
+        self.found
+            .iter()
+            .filter(|s| matches!(s.outcome, TagOutcome::Pending(_)))
+            .count()
+    }
+
     /// How many providers were asked and errored, so the resources they hold
     /// were never named.
     pub fn provider_failures(&self) -> usize {
@@ -166,13 +193,13 @@ impl Discovery {
 
     /// How many were found and are not due yet.
     pub fn not_due(&self) -> usize {
-        self.found.len() - self.destroyed() - self.failed()
+        self.found.len() - self.destroyed() - self.failed() - self.pending()
     }
 
     /// Whether anything at all went wrong: a resource that could not be
-    /// deleted, or a provider that was asked and errored.
+    /// deleted or was not seen gone, or a provider that was asked and errored.
     pub fn is_ok(&self) -> bool {
-        self.failed() == 0 && self.provider_failures() == 0
+        self.failed() == 0 && self.pending() == 0 && self.provider_failures() == 0
     }
 }
 
@@ -190,6 +217,69 @@ pub(crate) fn tag_value(tags: Option<&serde_json::Value>, key: &str) -> Option<S
         .and_then(serde_json::Value::as_str)
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
+}
+
+/// Where one accepted delete stands, as its cloud answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Progress {
+    /// The resource is gone.
+    Gone,
+    /// The delete ended and the resource is still there.
+    Failed(String),
+    /// Still running; the cloud may say how long to wait.
+    Running(Option<Duration>),
+}
+
+/// How long a delete is watched: [`DELETE_DEADLINE`], or what the tests set.
+fn deadline() -> Duration {
+    std::env::var(DEADLINE_VARIABLE)
+        .ok()
+        .and_then(|seconds| seconds.parse().ok())
+        .map(Duration::from_secs)
+        .unwrap_or(DELETE_DEADLINE)
+}
+
+/// Watches one accepted delete until it ends or the deadline passes, asking
+/// `look` at once, then after 1, 2, 4 ... seconds (at most
+/// [`MAX_POLL_INTERVAL`], or the cloud's own `Retry-After`). Only a delete the
+/// cloud says finished is `Destroyed`.
+pub(crate) fn wait_for(look: impl FnMut() -> Result<Progress, String>) -> TagOutcome {
+    wait_within(deadline(), look)
+}
+
+fn wait_within(
+    deadline: Duration,
+    mut look: impl FnMut() -> Result<Progress, String>,
+) -> TagOutcome {
+    let started = Instant::now();
+    let mut backoff = Duration::from_secs(1);
+    loop {
+        let wait = match look() {
+            Ok(Progress::Gone) => return TagOutcome::Destroyed,
+            Ok(Progress::Failed(why)) => return TagOutcome::Failed(why),
+            Ok(Progress::Running(asked)) => asked.unwrap_or(backoff).min(MAX_POLL_INTERVAL),
+            Err(why) => {
+                return TagOutcome::Pending(format!(
+                    "the delete was accepted, then its progress could not be read: {why}"
+                ))
+            }
+        };
+        let elapsed = started.elapsed();
+        if elapsed + wait > deadline {
+            return TagOutcome::Pending(format!(
+                "the delete was accepted and had not finished after {}s; it may still be up",
+                elapsed.as_secs()
+            ));
+        }
+        std::thread::sleep(wait);
+        backoff = (backoff * 2).min(MAX_POLL_INTERVAL);
+    }
+}
+
+/// Sorts found resources so a resource is deleted before what it sits in:
+/// lower `rank` first, the providers' listing order kept within a rank.
+pub(crate) fn in_delete_order(found: &mut [Found], rank: impl Fn(&Found) -> u8) {
+    found.sort_by_key(|f| rank(f));
 }
 
 /// The run and cell a provider's tag map names, as one [`Found`] holds them.
@@ -293,6 +383,36 @@ pub(crate) mod http {
         headers: &[(String, String)],
         body: Option<&str>,
     ) -> Result<(u16, String), String> {
+        call_with_headers(agent, method, url, headers, body)
+            .map(|answer| (answer.status, answer.text))
+    }
+
+    /// One answer: its status, its body as text, and its headers, named in
+    /// lower case.
+    pub(crate) struct Answer {
+        pub(crate) status: u16,
+        pub(crate) text: String,
+        pub(crate) headers: Vec<(String, String)>,
+    }
+
+    impl Answer {
+        /// A header's value, by its name in any case.
+        pub(crate) fn header(&self, name: &str) -> Option<&str> {
+            self.headers
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v.as_str())
+        }
+    }
+
+    /// [`call`], keeping the answer's headers.
+    pub(crate) fn call_with_headers(
+        agent: &ureq::Agent,
+        method: &str,
+        url: &str,
+        headers: &[(String, String)],
+        body: Option<&str>,
+    ) -> Result<Answer, String> {
         let response = match (method, body) {
             ("GET", None) => {
                 let mut request = agent.get(url);
@@ -326,19 +446,81 @@ pub(crate) mod http {
         };
         let response = response.map_err(|e| format!("{url}: {e}"))?;
         let status = response.status().as_u16();
+        let answer_headers = response
+            .headers()
+            .iter()
+            .filter_map(|(name, value)| {
+                Some((
+                    name.as_str().to_ascii_lowercase(),
+                    value.to_str().ok()?.to_owned(),
+                ))
+            })
+            .collect();
         let text = response
             .into_body()
             .with_config()
             .limit(super::MAX_BODY)
             .read_to_string()
             .map_err(|e| format!("{url}: {e}"))?;
-        Ok((status, text))
+        Ok(Answer {
+            status,
+            text,
+            headers: answer_headers,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_delete_the_cloud_says_finished_is_destroyed() {
+        let mut looks = vec![
+            Ok(Progress::Gone),
+            Ok(Progress::Running(Some(Duration::ZERO))),
+            Ok(Progress::Running(Some(Duration::ZERO))),
+        ];
+        let outcome = wait_within(Duration::from_secs(5), || looks.pop().unwrap());
+        assert_eq!(outcome, TagOutcome::Destroyed);
+        assert!(looks.is_empty());
+
+        let mut looks = vec![
+            Ok(Progress::Failed("the bucket is not empty".to_owned())),
+            Ok(Progress::Running(Some(Duration::ZERO))),
+        ];
+        assert_eq!(
+            wait_within(Duration::from_secs(5), || looks.pop().unwrap()),
+            TagOutcome::Failed("the bucket is not empty".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_delete_still_running_at_the_deadline_is_pending_and_not_ok() {
+        let outcome = wait_within(Duration::ZERO, || Ok(Progress::Running(None)));
+        assert_eq!(outcome.name(), "pending");
+        assert!(outcome.error().unwrap().contains("had not finished"));
+        let outcome = wait_within(Duration::from_secs(5), || Err("timed out".to_owned()));
+        assert_eq!(outcome.name(), "pending");
+        let discovery = Discovery {
+            found: vec![SweptTag {
+                found: Found {
+                    provider: Provider::Aws,
+                    id: "i-1".to_owned(),
+                    kind: "AWS::EC2::Instance".to_owned(),
+                    run_id: "r".to_owned(),
+                    cell: None,
+                    expires: Some(1),
+                },
+                outcome,
+            }],
+            notes: Vec::new(),
+        };
+        assert_eq!(discovery.destroyed(), 0);
+        assert_eq!(discovery.pending(), 1);
+        assert_eq!(discovery.not_due(), 0);
+        assert!(!discovery.is_ok());
+    }
 
     #[test]
     fn a_provider_is_named_the_way_it_is_asked_for() {

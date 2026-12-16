@@ -35,6 +35,8 @@ struct Received {
 
 /// What the fake server answers, by path.
 type Canned = dyn Fn(&str, &str) -> (u16, String) + Send + Sync;
+/// The same, with headers of the answer's own.
+type CannedWithHeaders = dyn Fn(&str, &str) -> (u16, String, Vec<(String, String)>) + Send + Sync;
 
 /// A server on a port of its own, running until the test process ends.
 struct FakeServer {
@@ -44,11 +46,18 @@ struct FakeServer {
 
 impl FakeServer {
     fn start(canned: Box<Canned>) -> FakeServer {
+        FakeServer::start_with_headers(Box::new(move |path, body| {
+            let (status, answer) = canned(path, body);
+            (status, answer, Vec::new())
+        }))
+    }
+
+    fn start_with_headers(canned: Box<CannedWithHeaders>) -> FakeServer {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
         let port = listener.local_addr().expect("an address").port();
         let received = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&received);
-        let canned: Arc<Canned> = Arc::from(canned);
+        let canned: Arc<CannedWithHeaders> = Arc::from(canned);
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { continue };
@@ -76,7 +85,7 @@ impl FakeServer {
 }
 
 /// Answers one connection, request after request, until the client hangs up.
-fn serve(mut stream: TcpStream, canned: &Canned, log: Arc<Mutex<Vec<Received>>>) {
+fn serve(mut stream: TcpStream, canned: &CannedWithHeaders, log: Arc<Mutex<Vec<Received>>>) {
     loop {
         let Some((method, path, body, headers)) = read_request(&mut stream) else {
             return;
@@ -87,11 +96,16 @@ fn serve(mut stream: TcpStream, canned: &Canned, log: Arc<Mutex<Vec<Received>>>)
             body: body.clone(),
             headers,
         });
-        let (status, answer) = canned(&path, &body);
+        let (status, answer, headers) = canned(&path, &body);
+        let extra: String = headers
+            .iter()
+            .map(|(name, value)| format!("{name}: {value}\r\n"))
+            .collect();
         let response = format!(
-            "HTTP/1.1 {status} {}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
+            "HTTP/1.1 {status} {}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n{extra}connection: close\r\n\r\n{answer}",
             match status {
                 200 => "OK",
+                202 => "Accepted",
                 400 => "Bad Request",
                 _ => "No Content",
             },
@@ -154,6 +168,26 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
+/// Cloud Control's answer to a delete that finished at once.
+const SUCCESS: &str = r#"{"ProgressEvent":{"OperationStatus":"SUCCESS","RequestToken":"t-1"}}"#;
+
+/// The tagging API's answer for every ARN given, each carrying the run tag.
+fn tagging_pages(arns: &[&str], expires: u64) -> String {
+    let list: Vec<Json> = arns
+        .iter()
+        .map(|arn| {
+            serde_json::json!({
+                "ResourceARN": arn,
+                "Tags": [
+                    { "Key": "meridian-lab-run", "Value": "nightly-1" },
+                    { "Key": "meridian-lab-expires", "Value": expires.to_string() },
+                ],
+            })
+        })
+        .collect();
+    serde_json::json!({ "PaginationToken": "", "ResourceTagMappingList": list }).to_string()
+}
+
 /// The tagging API's answer for one ARN carrying the run tag.
 fn tagging_page(arn: &str, expires: u64) -> String {
     serde_json::json!({
@@ -204,6 +238,7 @@ fn meridian(dir: &Path, env: &[(&str, &str)], args: &[&str]) -> Output {
         "MERIDIAN_LAB_AWS_EC2_ENDPOINT",
         "MERIDIAN_LAB_AZURE_LOGIN_ENDPOINT",
         "MERIDIAN_LAB_AZURE_MANAGEMENT_ENDPOINT",
+        "MERIDIAN_LAB_SWEEP_WAIT_SECONDS",
     ] {
         command.env_remove(name);
     }
@@ -266,7 +301,7 @@ fn a_resource_past_its_expiry_is_deleted_by_its_id_and_said_so() {
     let arn = "arn:aws:ec2:eu-west-1:123456789012:instance/i-0abc";
     let server = FakeServer::start(Box::new(|path, _body| match path {
         "/tagging" => (200, tagging_page(arn, now() - 60)),
-        "/cloudcontrol" => (200, "{\"ProgressEvent\":{}}".to_owned()),
+        "/cloudcontrol" => (200, SUCCESS.to_owned()),
         other => (404, format!("{other} was not asked for")),
     }));
     let dir = scratch("destroyed");
@@ -341,7 +376,7 @@ fn a_resource_whose_expiry_has_not_passed_is_left_and_told_apart() {
     let arn = "arn:aws:s3:::nightly-bucket";
     let server = FakeServer::start(Box::new(|path, _body| match path {
         "/tagging" => (200, tagging_page(arn, now() + 3600)),
-        "/cloudcontrol" => (200, "{}".to_owned()),
+        "/cloudcontrol" => (200, SUCCESS.to_owned()),
         other => (404, format!("{other} was not asked for")),
     }));
     let dir = scratch("not-due");
@@ -378,7 +413,7 @@ fn a_type_the_sweep_has_no_delete_for_fails_and_names_the_type() {
     let arn = "arn:aws:ecs:eu-west-1:123456789012:service/lab/web";
     let server = FakeServer::start(Box::new(|path, _body| match path {
         "/tagging" => (200, tagging_page(arn, now() - 60)),
-        "/cloudcontrol" => (200, "{}".to_owned()),
+        "/cloudcontrol" => (200, SUCCESS.to_owned()),
         other => (404, format!("{other} was not asked for")),
     }));
     let dir = scratch("no-delete");
@@ -462,7 +497,7 @@ fn the_text_output_gives_one_line_per_resource_and_says_how_many() {
     let arn = "arn:aws:ec2:eu-west-1:123456789012:instance/i-0abc";
     let server = FakeServer::start(Box::new(|path, _body| match path {
         "/tagging" => (200, tagging_page(arn, now() - 60)),
-        "/cloudcontrol" => (200, "{}".to_owned()),
+        "/cloudcontrol" => (200, SUCCESS.to_owned()),
         other => (404, format!("{other} was not asked for")),
     }));
     let dir = scratch("text");
@@ -516,14 +551,19 @@ fn a_region_on_its_own_needs_by_tag() {
     assert!(text(&out).contains("need --by-tag"), "{}", text(&out));
 }
 
-#[test]
-fn an_azure_resource_is_found_by_tag_and_deleted_by_its_id() {
-    let id = "/subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/web";
-    let server = FakeServer::start(Box::new(move |path, _body| {
+/// Azure's answers for one VM carrying the run tag: the login, Resource
+/// Graph, `Microsoft.Compute`'s registration, and a delete Resource Manager
+/// accepts with `202` and then reports `finished` as `Succeeded` or `Failed`.
+fn azure_server(id: &'static str, finished: &'static str) -> FakeServer {
+    // The operation's URL is the server's own, known once it has a port.
+    let base = Arc::new(Mutex::new(String::new()));
+    let own = Arc::clone(&base);
+    let server = FakeServer::start_with_headers(Box::new(move |path, _body| {
         if path.starts_with("/login") {
             (
                 200,
                 "{\"access_token\":\"token\",\"expires_in\":3599}".to_owned(),
+                Vec::new(),
             )
         } else if path.starts_with("/management/providers/Microsoft.ResourceGraph/resources") {
             (
@@ -543,15 +583,46 @@ fn an_azure_resource_is_found_by_tag_and_deleted_by_its_id() {
                     "resultTruncated": "false",
                 })
                 .to_string(),
+                Vec::new(),
             )
-        } else if path.starts_with("/management/subscriptions/") {
-            (202, String::new())
+        } else if path.starts_with("/management/subscriptions/s/providers/Microsoft.Compute?") {
+            (
+                200,
+                serde_json::json!({
+                    "namespace": "Microsoft.Compute",
+                    "resourceTypes": [
+                        { "resourceType": "availabilitySets", "apiVersions": ["2019-03-01"] },
+                        { "resourceType": "virtualMachines",
+                          "apiVersions": ["2025-04-01-preview", "2024-11-01", "2024-07-01"] },
+                    ],
+                })
+                .to_string(),
+                Vec::new(),
+            )
+        } else if path.starts_with("/management/subscriptions/s/resourceGroups/") {
+            (
+                202,
+                String::new(),
+                vec![
+                    (
+                        "Azure-AsyncOperation".to_owned(),
+                        format!("{}/management/operations/1", own.lock().expect("the base")),
+                    ),
+                    ("Retry-After".to_owned(), "0".to_owned()),
+                ],
+            )
+        } else if path.starts_with("/management/operations/1") {
+            (200, finished.to_owned(), Vec::new())
         } else {
-            (404, format!("{path} was not asked for"))
+            (404, format!("{path} was not asked for"), Vec::new())
         }
     }));
-    let dir = scratch("azure");
-    let env = BTreeMap::from([
+    *base.lock().expect("the base") = server.endpoint.clone();
+    server
+}
+
+fn azure_env(server: &FakeServer) -> BTreeMap<&'static str, String> {
+    BTreeMap::from([
         ("AZURE_CLIENT_ID", "client".to_owned()),
         ("AZURE_TENANT_ID", "tenant".to_owned()),
         ("AZURE_CLIENT_SECRET", "secret".to_owned()),
@@ -564,7 +635,15 @@ fn an_azure_resource_is_found_by_tag_and_deleted_by_its_id() {
             "MERIDIAN_LAB_AZURE_MANAGEMENT_ENDPOINT",
             format!("{}/management", server.endpoint),
         ),
-    ]);
+    ])
+}
+
+#[test]
+fn an_azure_resource_is_found_by_tag_and_deleted_by_its_id() {
+    let id = "/subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/web";
+    let server = azure_server(id, r#"{"status":"Succeeded"}"#);
+    let dir = scratch("azure");
+    let env = azure_env(&server);
     let out = meridian(
         &dir,
         &pairs(&env),
@@ -626,11 +705,216 @@ fn an_azure_resource_is_found_by_tag_and_deleted_by_its_id() {
         .find(|r| r.method == "DELETE")
         .expect("the resource was deleted");
     assert!(delete.path.contains(id), "{}", delete.path);
+    // The version is the type's own newest stable one, read from its
+    // provider's registration: "Delete By Id" checks it against the type.
     assert!(
-        delete.path.contains("api-version=2021-04-01"),
+        delete.path.ends_with("?api-version=2024-11-01"),
         "{}",
         delete.path
     );
+    // The delete was accepted, and followed to `Succeeded`.
+    assert!(
+        requests
+            .iter()
+            .any(|r| r.method == "GET" && r.path == "/management/operations/1"),
+        "{requests:?}"
+    );
+}
+
+#[test]
+fn an_azure_delete_accepted_then_failed_is_a_failure_not_destroyed() {
+    let id = "/subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/web";
+    let server = azure_server(
+        id,
+        r#"{"status":"Failed","error":{"code":"OperationNotAllowed","message":"the VM is locked"}}"#,
+    );
+    let dir = scratch("azure-failed");
+    let env = azure_env(&server);
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "azure",
+            "--output",
+            "json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    let found = &result["discoveredByTag"][0];
+    assert_eq!(found["outcome"], "failed", "{result:#}");
+    assert!(
+        found["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("OperationNotAllowed"),
+        "{result:#}"
+    );
+    assert_eq!(result["summary"]["byTag"]["destroyed"], 0, "{result:#}");
+}
+
+/// Cloud Control's answer to a delete still running, then `then` on the
+/// first `GetResourceRequestStatus`.
+fn in_progress_then(arn: &'static str, then: &'static str) -> FakeServer {
+    FakeServer::start(Box::new(move |path, body| match path {
+        "/tagging" => (200, tagging_page(arn, now() - 60)),
+        "/cloudcontrol" if body.contains("RequestToken") => (200, then.to_owned()),
+        "/cloudcontrol" => (
+            200,
+            r#"{"ProgressEvent":{"OperationStatus":"IN_PROGRESS","RequestToken":"t-1"}}"#
+                .to_owned(),
+        ),
+        other => (404, format!("{other} was not asked for")),
+    }))
+}
+
+#[test]
+fn an_aws_delete_accepted_then_failed_is_a_failure_not_destroyed() {
+    let arn = "arn:aws:s3:::nightly-bucket";
+    let server = in_progress_then(
+        arn,
+        r#"{"ProgressEvent":{"OperationStatus":"FAILED","RequestToken":"t-1","ErrorCode":"GeneralServiceException","StatusMessage":"The bucket you tried to delete is not empty"}}"#,
+    );
+    let dir = scratch("aws-failed");
+    let env = aws_env(&server);
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "aws",
+            "--output",
+            "json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    let found = &result["discoveredByTag"][0];
+    assert_eq!(found["outcome"], "failed", "{result:#}");
+    assert!(
+        found["error"].as_str().unwrap_or("").contains("not empty"),
+        "{result:#}"
+    );
+    let status = server
+        .requests_to("/cloudcontrol")
+        .into_iter()
+        .find(|r| r.body.contains("RequestToken"))
+        .expect("the delete was followed");
+    assert_eq!(
+        status.headers.get("x-amz-target").map(String::as_str),
+        Some("CloudControlApi.GetResourceRequestStatus")
+    );
+    assert!(status.body.contains("\"t-1\""), "{}", status.body);
+}
+
+#[test]
+fn an_aws_delete_followed_to_not_found_is_destroyed() {
+    let arn = "arn:aws:s3:::nightly-bucket";
+    let server = in_progress_then(
+        arn,
+        r#"{"ProgressEvent":{"OperationStatus":"FAILED","RequestToken":"t-1","ErrorCode":"NotFound"}}"#,
+    );
+    let dir = scratch("aws-not-found");
+    let env = aws_env(&server);
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "aws",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    assert_eq!(
+        result["discoveredByTag"][0]["outcome"], "destroyed",
+        "{result:#}"
+    );
+}
+
+#[test]
+fn a_delete_still_running_at_the_deadline_is_pending_and_fails_the_sweep() {
+    let arn = "arn:aws:s3:::nightly-bucket";
+    let server = in_progress_then(
+        arn,
+        r#"{"ProgressEvent":{"OperationStatus":"IN_PROGRESS","RequestToken":"t-1"}}"#,
+    );
+    let dir = scratch("aws-pending");
+    let mut env = aws_env(&server);
+    env.insert("MERIDIAN_LAB_SWEEP_WAIT_SECONDS", "0".to_owned());
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "aws",
+            "--output",
+            "json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    assert_eq!(
+        result["discoveredByTag"][0]["outcome"], "pending",
+        "{result:#}"
+    );
+    assert_eq!(result["summary"]["byTag"]["pending"], 1, "{result:#}");
+    assert_eq!(result["summary"]["byTag"]["destroyed"], 0, "{result:#}");
+    let printed = text(&meridian(
+        &dir,
+        &pairs(&env),
+        &["lab", "sweep", "--by-tag", "--provider", "aws"],
+    ));
+    assert!(
+        printed.contains(&format!("PENDING    aws:{arn}")),
+        "{printed}"
+    );
+    assert!(printed.contains("1 pending"), "{printed}");
+}
+
+#[test]
+fn what_sits_in_a_network_is_deleted_before_the_network() {
+    let vpc = "arn:aws:ec2:eu-west-1:123456789012:vpc/vpc-1";
+    let subnet = "arn:aws:ec2:eu-west-1:123456789012:subnet/subnet-1";
+    let instance = "arn:aws:ec2:eu-west-1:123456789012:instance/i-1";
+    let server = FakeServer::start(Box::new(move |path, _body| match path {
+        // Listed network first, as an API may list them.
+        "/tagging" => (200, tagging_pages(&[vpc, subnet, instance], now() - 60)),
+        "/cloudcontrol" => (200, SUCCESS.to_owned()),
+        other => (404, format!("{other} was not asked for")),
+    }));
+    let dir = scratch("order");
+    let env = aws_env(&server);
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &["lab", "sweep", "--by-tag", "--provider", "aws"],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let deleted: Vec<String> = server
+        .requests_to("/cloudcontrol")
+        .iter()
+        .map(|r| {
+            let body: Json = serde_json::from_str(&r.body).unwrap();
+            body["Identifier"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    assert_eq!(deleted, ["i-1", "subnet-1", "vpc-1"]);
 }
 
 /// EC2's `DescribeRegions` answer: two regions this account may use and one
@@ -666,7 +950,7 @@ fn all_regions_asks_every_enabled_region_and_skips_one_not_opted_into() {
                 ),
             )
         }
-        "/cloudcontrol" => (200, "{}".to_owned()),
+        "/cloudcontrol" => (200, SUCCESS.to_owned()),
         other => (404, format!("{other} was not asked for")),
     }));
     let dir = scratch("all-regions");
