@@ -669,3 +669,15 @@ fn both_tasks_of_an_absent_mount_carry_its_runtime_condition() {
         "{playbook}"
     );
 }
+
+/// Only a task that carries `notify:` triggers its handler. On a rerun the
+/// device is often already unmounted and only the fstab edit changes, so both
+/// halves of an absent mount carry the resource's notifications.
+#[test]
+fn both_tasks_of_an_absent_mount_notify_its_handlers() {
+    let emitted = compile("    - id: data\n      type: mount\n      state: absent\n      params:\n        path: /srv/data\n      notifies:\n        - resource: web\n          action: restart\n    - id: web\n      type: service\n      params:\n        name: nginx\n").unwrap_or_else(|e| panic!("{e}"));
+    let playbook = &emitted.artifact.files["playbook.yml"];
+    let tasks = playbook.split("handlers:").next().unwrap();
+    assert_eq!(tasks.matches("notify:").count(), 2, "{playbook}");
+    assert_eq!(tasks.matches("- restart web").count(), 2, "{playbook}");
+}

@@ -335,12 +335,13 @@ pub(crate) fn transform(graph: &ResourceGraph) -> Result<Playbook, CompileError>
             ..e
         })?;
         let mut emitted = tasks_for(resource, &resource.state)?;
-        // A notification is one edge on the resource, so the first task
-        // carries it; a mount in `absent` is two tasks and a handler fires
-        // once when either of them changed.
+        // Only a task that carries `notify:` triggers its handler, so every
+        // task of the resource carries the list: a mount in `absent` is two
+        // tasks, and on a rerun only the fstab edit may change. Ansible runs
+        // a notified handler once per flush however many tasks notify it.
         if let Some(notify) = notify.remove(&resource.id) {
-            if let Some(first) = emitted.first_mut() {
-                first.notify = notify;
+            for task in &mut emitted {
+                task.notify = notify.clone();
             }
         }
         tasks.extend(emitted);
