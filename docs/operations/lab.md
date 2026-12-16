@@ -101,7 +101,12 @@ Each cell provisions, verifies and destroys, as `meridian test` does, under
 that failed or could not run is run once more, so a flake is told apart from a failure: one
 that passes the second time is **flaky** — counted on its own, and not a failure of the run.
 The run exits `1` if any cell failed or could not run, after its second attempt. `--keep`
-leaves every cell's environment.
+leaves every cell's environment, and no cell is rerun under it. A cell whose destroy did not
+finish is not rerun either: its environment is still up, and `lab sweep` removes it. A rerun
+uses the cell's run id again, so it recreates the names the first attempt destroyed; a
+provider that holds a name after deletion (Key Vault soft delete, a Secrets Manager recovery
+window, an S3 bucket name) can fail the rerun. `--junit` writes a flaky cell as its passing
+second attempt, and `lab list` shows it as `flaky`.
 
 The run keeps what it came to in `<state>/lab/<lab>/<run>/results.json`, with each cell's
 phases, why it failed and its second attempt. `meridian lab report` reads it back.
@@ -139,7 +144,7 @@ scheduled lab run. What it found of a lab run is kept beside that run's results,
 $ meridian lab report --lab nightly
 # Lab report: nightly, run l0c3d51ee
 
-4 cells, 2 passed, 1 failed, 1 flaky, 1 swept; not a pass.
+4 cells, 2 passed, 1 failed, 1 flaky, 1 leaked; not a pass.
 
 | environment | provider=aws, target=terraform | provider=aws, target=opentofu | provider=gcp, target=terraform | provider=gcp, target=opentofu |
 | --- | --- | --- | --- | --- |
@@ -163,7 +168,7 @@ for a job summary; `--output json` prints the same object `results.json` holds, 
 | The matrix | An environment per row, a combination of the axes per column, and how each cell ended: `pass`, `fail`, `error`, `skip` or `flaky` |
 | By phase | What each cell's `provision`, `verify` and `destroy` came to, so a cell that provisioned and failed to verify says which |
 | Why | Every cell that did not pass, its failures, and its second attempt |
-| Swept | Every environment `lab sweep` found of the run: `swept` is a leak, `not due` was left on purpose |
+| Swept | Every environment `lab sweep` found of the run: `swept` (removed) and `fail` (still up) are leaks, `not due` was left on purpose |
 
 It exits `1` when a cell failed or could not run after its second attempt, or when the run
 leaked an environment. A flaky cell is not a failure: the matrix and the counts both say

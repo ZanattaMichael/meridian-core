@@ -31,8 +31,8 @@ pub use document::{
 pub use fault::{load_fault, Applies, ExpectRun, FaultExpect, FaultFile, Inject, FAULT_KIND};
 pub use junit::junit;
 pub use lab::{
-    cells, load_lab, new_lab_run_id, run_lab, Cell, CellResult, LabFile, DEFAULT_EXPIRY, LAB_KIND,
-    LAST_RUN_FILE,
+    cell_dir, cells, load_lab, new_lab_run_id, run_lab, Cell, CellResult, LabFile, DEFAULT_EXPIRY,
+    LAB_KIND, LAST_RUN_FILE,
 };
 pub use run::{
     run_fault, run_file, CaseResult, FaultResult, FileResult, PhaseResult, Resolver, Runner,

@@ -293,19 +293,11 @@ fn run(
     let failed = results.iter().filter(|r| settled(r) == "failed").count();
     let errors = results.iter().filter(|r| settled(r) == "error").count();
     let ok = failed == 0 && errors == 0;
-    remember(state_dir, &lab, &run, &results);
+    remember(state_dir, &lab, &run, &results, settled);
     keep_results(state_dir, &lab, &run, &results, &reruns);
     let mut junit_problem = None;
     if let Some(path) = junit {
-        let suites: Vec<FileResult> = results
-            .iter()
-            .map(|r| FileResult {
-                path: lab.path.clone(),
-                name: r.cell.name.clone(),
-                cases: vec![r.result.clone()],
-            })
-            .collect();
-        match std::fs::write(path, meridian_test::junit(&suites)) {
+        match std::fs::write(path, junit_of(&lab.path, &results, &reruns)) {
             Ok(()) => eprintln!("report: wrote junit to {}", path.display()),
             Err(e) => junit_problem = Some(format!("cannot write {}: {e}", path.display())),
         }
@@ -366,6 +358,30 @@ fn run(
     }
 }
 
+/// The run as JUnit, a suite per cell. A flaky cell is written as its second
+/// attempt, which passed, so a test-report action agrees with the exit code.
+fn junit_of(
+    lab: &Path,
+    results: &[CellResult],
+    reruns: &std::collections::BTreeMap<usize, CaseResult>,
+) -> String {
+    let suites: Vec<FileResult> = results
+        .iter()
+        .map(|r| {
+            let case = match reruns.get(&r.cell.number) {
+                Some(again) if again.status == Status::Passed => again.clone(),
+                _ => r.result.clone(),
+            };
+            FileResult {
+                path: lab.to_path_buf(),
+                name: r.cell.name.clone(),
+                cases: vec![case],
+            }
+        })
+        .collect();
+    meridian_test::junit(&suites)
+}
+
 fn cell_json(r: &CellResult, rerun: Option<&CaseResult>) -> serde_json::Value {
     let mut json = case_json(&r.result);
     if let Some(map) = json.as_object_mut() {
@@ -392,7 +408,9 @@ fn cell_json(r: &CellResult, rerun: Option<&CaseResult>) -> serde_json::Value {
 
 /// A cell that failed is run once more, so a flake is told apart from a
 /// failure: the second results, by cell number. An empty map when nothing
-/// failed.
+/// failed. A cell whose directory is still there (`--keep`, or its destroy
+/// did not finish) is not rerun: its environment is still up, and a second
+/// attempt would only report that.
 fn rerun_failed(
     lab: &LabFile,
     tests: &[TestFile],
@@ -401,12 +419,23 @@ fn rerun_failed(
     runner: &Runner<'_>,
     run: &str,
 ) -> std::collections::BTreeMap<usize, CaseResult> {
-    let again: Vec<meridian_test::Cell> = cells
-        .iter()
-        .zip(results)
-        .filter(|(_, r)| matches!(r.result.status, Status::Failed | Status::Error))
-        .map(|(cell, _)| cell.clone())
-        .collect();
+    let base = runner.state_dir.join("lab").join(&lab.name).join(run);
+    let mut again: Vec<meridian_test::Cell> = Vec::new();
+    for (cell, r) in cells.iter().zip(results) {
+        if !matches!(r.result.status, Status::Failed | Status::Error) {
+            continue;
+        }
+        if runner.keep {
+            eprintln!("not rerunning {}: --keep keeps its environment", cell.name);
+        } else if meridian_test::cell_dir(&base, tests, cell).exists() {
+            eprintln!(
+                "not rerunning {}: its environment was not destroyed; `meridian lab sweep` removes it",
+                cell.name
+            );
+        } else {
+            again.push(cell.clone());
+        }
+    }
     if again.is_empty() {
         return Default::default();
     }
@@ -451,15 +480,22 @@ fn keep_results(
     }
 }
 
-/// Keeps how each cell of this run ended, for `meridian lab list`. A
-/// problem writing it is a warning: the run itself is reported.
-fn remember(state_dir: &Path, lab: &LabFile, run: &str, results: &[CellResult]) {
+/// Keeps how each cell of this run ended, after its rerun (`flaky` for one
+/// that passed on the second attempt), for `meridian lab list`. A problem
+/// writing it is a warning: the run itself is reported.
+fn remember<'a>(
+    state_dir: &Path,
+    lab: &LabFile,
+    run: &str,
+    results: &'a [CellResult],
+    settled: impl Fn(&'a CellResult) -> &'a str,
+) {
     let dir = state_dir.join("lab").join(&lab.name);
     let record = serde_json::json!({
         "run": run,
         "cells": results.iter().map(|r| serde_json::json!({
             "name": r.cell.name,
-            "status": r.result.status.as_str(),
+            "status": settled(r),
             "runId": r.result.run_id,
         })).collect::<Vec<_>>(),
     });
@@ -618,5 +654,72 @@ fn sweep(
         Ok(())
     } else {
         Err(Failure::Reported)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use meridian_test::PhaseResult;
+
+    fn case(status: Status) -> CaseResult {
+        CaseResult {
+            name: "network".to_owned(),
+            run: Run::Lifecycle,
+            status,
+            failures: if status == Status::Passed {
+                Vec::new()
+            } else {
+                vec!["verify: the address did not answer".to_owned()]
+            },
+            stages: Vec::new(),
+            run_id: "l0000beef-1".to_owned(),
+            phases: vec![PhaseResult {
+                name: "verify",
+                status,
+                failures: Vec::new(),
+                millis: 1,
+            }],
+            millis: 1,
+        }
+    }
+
+    /// A flaky cell is written as the attempt that passed, so a test-report
+    /// action reading the JUnit agrees with the run's exit code; a cell that
+    /// failed twice stays a failure.
+    #[test]
+    fn junit_writes_a_flaky_cell_as_its_passing_rerun() {
+        let lab = Path::new("nightly.lab.yaml");
+        let cell = |number: usize| meridian_test::Cell {
+            number,
+            test: 0,
+            case: 0,
+            values: Default::default(),
+            name: format!("site: network [{number}]"),
+        };
+        let results = vec![
+            CellResult {
+                cell: cell(1),
+                result: case(Status::Failed),
+            },
+            CellResult {
+                cell: cell(2),
+                result: case(Status::Failed),
+            },
+        ];
+        let reruns = [(1, case(Status::Passed)), (2, case(Status::Failed))]
+            .into_iter()
+            .collect();
+        let xml = junit_of(lab, &results, &reruns);
+        assert!(
+            xml.contains("tests=\"2\" failures=\"1\" errors=\"0\""),
+            "{xml}"
+        );
+        let flaky = xml
+            .split("<testsuite name=\"site: network [1]\"")
+            .nth(1)
+            .and_then(|rest| rest.split("</testsuite>").next())
+            .unwrap();
+        assert!(!flaky.contains("<failure"), "{xml}");
     }
 }

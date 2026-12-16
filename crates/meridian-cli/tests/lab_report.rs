@@ -203,6 +203,61 @@ fn a_resource_the_sweep_removed_fails_the_report_and_names_the_cell() {
     );
 }
 
+/// An environment the sweep could not destroy is still up: a leak, as much
+/// as one it removed.
+#[test]
+fn an_environment_the_sweep_could_not_destroy_is_a_leak() {
+    let swept = r#"{
+  "environments": [
+    {
+      "dir": ".meridian/lab/nightly/l0000beef/1-network",
+      "name": "site: network [size=small]",
+      "runId": "l0000beef-1",
+      "outcome": "failed",
+      "error": "destroy: the bucket is not empty"
+    }
+  ]
+}"#;
+    let dir = run_dir("leak_failed", &one_cell(PASSED_CELL), Some(swept));
+    let out = meridian(&dir, &["lab", "report", ".", "--output", "json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    let report = valid(&out, "lab-report.schema.json");
+    assert_eq!(report["summary"]["leaks"], 1);
+    assert_eq!(report["ok"], false);
+    let page = meridian(&dir, &["lab", "report", "."]);
+    let said = String::from_utf8_lossy(&page.stdout).into_owned();
+    assert!(
+        said.contains("1 cell, 1 passed, 1 leaked; not a pass."),
+        "{said}"
+    );
+    assert!(
+        said.contains("  - destroy: the bucket is not empty\n"),
+        "{said}"
+    );
+}
+
+/// A `|` in a value or a name stays inside its table cell, and a failure
+/// over two lines stays inside its list item.
+#[test]
+fn table_cells_and_list_items_hold_what_would_break_them() {
+    let cell = FAILED_THEN_PASSED
+        .replace("\"size\": \"small\"", "\"size\": \"a|b\"")
+        .replace("site: network [size=small]", "site: network [size=a|b]")
+        .replace(
+            "\"failures\": [\"verify: the address is 10.0.0.6, not 10.0.0.5\"]",
+            "\"failures\": [\"verify: first line\\nsecond line\"]",
+        );
+    let dir = run_dir("escape", &one_cell(&cell), None);
+    let page = meridian(&dir, &["lab", "report", "."]);
+    let said = String::from_utf8_lossy(&page.stdout).into_owned();
+    assert!(said.contains("| environment | size=a\\|b |\n"), "{said}");
+    assert!(said.contains("| site: network [size=a\\|b] |"), "{said}");
+    assert!(
+        said.contains("  - verify: first line\n    second line\n"),
+        "{said}"
+    );
+}
+
 #[test]
 fn a_run_that_was_never_kept_says_how_to_make_one() {
     let dir = run_dir("empty", &one_cell(FAILED_THEN_PASSED), None);

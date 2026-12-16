@@ -566,7 +566,7 @@ a cell that failed) and a `summary` of `cells`, `passed`, `failed`, `errors` and
 Schema: `schemas/output/lab-run.schema.json`.
 
 `lab list`: `lab`, `lastRun` (or `null`) and `cells`, each with `cell`, `name`, `values` and
-`last` (`passed`, `failed`, `error` or `not-run`). Schema: `schemas/output/lab-list.schema.json`.
+`last` (`passed`, `failed`, `error`, `flaky` or `not-run`; a cell's outcome after its rerun). Schema: `schemas/output/lab-list.schema.json`.
 
 `lab sweep`: `environments`, each with `dir`, `name`, `runId`, `outcome` (`destroyed`,
 `not-due` or `failed`) and `error`, then a `summary` of `destroyed`, `failed` and `notDue`.

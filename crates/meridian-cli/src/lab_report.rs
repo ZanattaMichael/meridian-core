@@ -121,12 +121,14 @@ impl Report {
         counts
     }
 
-    /// The environments the sweep removed, which the run should have
-    /// destroyed itself: a leak. A `not-due` environment was left on purpose.
+    /// The environments the sweep found that the run should have destroyed
+    /// itself: a leak, whether the sweep removed it (`destroyed`) or could
+    /// not (`failed`, and it is still up). A `not-due` environment was left
+    /// on purpose.
     pub fn leaks(&self) -> Vec<&SweptEntry> {
         self.swept
             .iter()
-            .filter(|s| s.outcome == "destroyed")
+            .filter(|s| s.outcome != "not-due")
             .collect()
     }
 
@@ -542,7 +544,7 @@ pub fn markdown(report: &Report) -> String {
         }
     }
     if leaks > 0 {
-        summary.push_str(&format!(", {leaks} swept"));
+        summary.push_str(&format!(", {leaks} leaked"));
     }
     out.push_str(&summary);
     out.push_str(if report.ok() {
@@ -554,10 +556,17 @@ pub fn markdown(report: &Report) -> String {
     let environments = unique(report.cells.iter().map(|c| c.environment.clone()));
     let combinations = unique(report.cells.iter().map(Cell::combination));
     if !report.cells.is_empty() {
-        out.push_str(&format!("| environment | {} |\n", combinations.join(" | ")));
+        out.push_str(&format!(
+            "| environment | {} |\n",
+            combinations
+                .iter()
+                .map(|c| cell_text(c))
+                .collect::<Vec<_>>()
+                .join(" | ")
+        ));
         out.push_str(&separator(1 + combinations.len()));
         for environment in &environments {
-            let mut row = format!("| {environment} |");
+            let mut row = format!("| {} |", cell_text(environment));
             for combination in &combinations {
                 let cell = report
                     .cells
@@ -579,10 +588,17 @@ pub fn markdown(report: &Report) -> String {
     );
     if !phases.is_empty() {
         out.push_str("## By phase\n\n");
-        out.push_str(&format!("| cell | {} |\n", phases.join(" | ")));
+        out.push_str(&format!(
+            "| cell | {} |\n",
+            phases
+                .iter()
+                .map(|p| cell_text(p))
+                .collect::<Vec<_>>()
+                .join(" | ")
+        ));
         out.push_str(&separator(1 + phases.len()));
         for cell in &report.cells {
-            let mut row = format!("| {} |", cell.name);
+            let mut row = format!("| {} |", cell_text(&cell.name));
             for phase in &phases {
                 let said = cell
                     .phases
@@ -605,14 +621,18 @@ pub fn markdown(report: &Report) -> String {
     if !why.is_empty() {
         out.push_str("## Why\n\n");
         for cell in why {
-            out.push_str(&format!("- **{}**: {}\n", cell.name, word(cell.outcome())));
+            out.push_str(&format!(
+                "- **{}**: {}\n",
+                item_text(&cell.name, 2),
+                word(cell.outcome())
+            ));
             for failure in &cell.failures {
-                out.push_str(&format!("  - {failure}\n"));
+                out.push_str(&format!("  - {}\n", item_text(failure, 4)));
             }
             if let Some(rerun) = &cell.rerun {
                 out.push_str(&format!("  - rerun: {}\n", word(&rerun.status)));
                 for failure in &rerun.failures {
-                    out.push_str(&format!("    - {failure}\n"));
+                    out.push_str(&format!("    - {}\n", item_text(failure, 6)));
                 }
             }
         }
@@ -627,17 +647,33 @@ pub fn markdown(report: &Report) -> String {
                 None => entry.run_id.clone(),
             };
             out.push_str(&format!(
-                "- **{}**: {who} — {}\n",
+                "- **{}**: {} — {}\n",
                 word(&entry.outcome),
-                entry.dir
+                item_text(&who, 2),
+                item_text(&entry.dir, 2)
             ));
             if let Some(error) = &entry.error {
-                out.push_str(&format!("  - {error}\n"));
+                out.push_str(&format!("  - {}\n", item_text(error, 4)));
             }
         }
         out.push('\n');
     }
     out
+}
+
+/// Text for a table cell: a `|` would end the cell and a line break the row.
+fn cell_text(text: &str) -> String {
+    text.replace('|', "\\|")
+        .replace("\r\n", " ")
+        .replace(['\n', '\r'], " ")
+}
+
+/// Text for a list item: each further line is indented `indent` spaces, so
+/// it stays inside the item.
+fn item_text(text: &str, indent: usize) -> String {
+    text.lines()
+        .collect::<Vec<_>>()
+        .join(&format!("\n{}", " ".repeat(indent)))
 }
 
 /// `| --- | --- |`, one column per cell of the row.

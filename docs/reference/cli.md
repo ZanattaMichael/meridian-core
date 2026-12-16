@@ -655,7 +655,7 @@ the lab's last run, or the one `--run ID` names.
 $ meridian lab report --lab nightly
 # Lab report: nightly, run l0c3d51ee
 
-4 cells, 2 passed, 1 failed, 1 flaky, 1 swept; not a pass.
+4 cells, 2 passed, 1 failed, 1 flaky, 1 leaked; not a pass.
 ```
 
 Markdown is the default, for a job summary: the matrix (an environment per row, a combination
@@ -664,8 +664,8 @@ did not pass, and what `lab sweep` found of the run. `--output json` prints the 
 `results.json` holds.
 
 A cell that failed and passed when rerun is `flaky`: counted on its own, and not a failure of
-the run. An environment the sweep removed of the run is a leak, and fails the report, naming
-the cell that made it. It exits `1` when a cell failed or could not run, or the run leaked.
+the run. An environment of the run the sweep found due, removed or not, is a leak, and fails
+the report, naming the cell that made it. It exits `1` when a cell failed or could not run, or the run leaked.
 See [reading a run back](../operations/lab.md#reading-a-run-back).
 
 ### `fmt`

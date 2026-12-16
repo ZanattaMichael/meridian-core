@@ -1,6 +1,6 @@
 # Lab report: nightly, run l0000abcd
 
-4 cells, 2 passed, 1 failed, 1 flaky, 1 swept; not a pass.
+4 cells, 2 passed, 1 failed, 1 flaky, 1 leaked; not a pass.
 
 | environment | provider=aws, target=terraform | provider=aws, target=opentofu | provider=gcp, target=terraform | provider=gcp, target=opentofu |
 | --- | --- | --- | --- | --- |

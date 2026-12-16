@@ -315,11 +315,7 @@ pub fn run_lab(
         lab_values.insert("cell".to_owned(), Value::Uint(cell.number as u64));
         lab_values.insert("expires".to_owned(), Value::Uint(expires));
         let place = Place {
-            scratch: base.join(format!(
-                "{}-{}",
-                cell.number,
-                slug(&test.cases[cell.case].name)
-            )),
+            scratch: cell_dir(&base, tests, cell),
             run_id: format!("{run}-{}", cell.number),
             lab: Value::Map(lab_values),
             expires: Some(expires),
@@ -332,6 +328,17 @@ pub fn run_lab(
         .zip(results)
         .map(|(cell, result)| CellResult { cell, result })
         .collect()
+}
+
+/// A cell's own state directory under its run's directory `base`
+/// (`<state>/lab/<lab>/<run>`): `<number>-<case>`. It is removed when the
+/// cell's destroy succeeds.
+pub fn cell_dir(base: &Path, tests: &[TestFile], cell: &Cell) -> PathBuf {
+    base.join(format!(
+        "{}-{}",
+        cell.number,
+        slug(&tests[cell.test].cases[cell.case].name)
+    ))
 }
 
 /// Calls `work` on every item, at most `limit` at a time, and gives the

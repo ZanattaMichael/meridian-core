@@ -141,10 +141,29 @@ fn every_cell_runs_and_one_failing_does_not_stop_the_others() {
     let dir = scratch("matrix", "1h");
     let out = meridian(
         &dir,
-        &["lab", "run", "nightly.lab.yaml", "--output", "json"],
+        &[
+            "lab",
+            "run",
+            "nightly.lab.yaml",
+            "--output",
+            "json",
+            "--junit",
+            "lab.xml",
+        ],
     );
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
     let result = valid(&out, "lab-run.schema.json");
+    // A cell that failed again on its rerun is a failure in the JUnit too.
+    let xml = fs::read_to_string(dir.join("lab.xml")).unwrap();
+    assert!(
+        xml.contains("<testsuite name=\"site: network [size=FAIL, zone=a]\""),
+        "{xml}"
+    );
+    assert!(
+        xml.contains("<testsuites name=\"meridian test\" tests=\"15\" failures=\""),
+        "{xml}"
+    );
+    assert!(xml.matches("<failure").count() >= 2, "{xml}");
     let run = result["run"].as_str().unwrap().to_owned();
     let cells: Vec<(String, String, String)> = result["cells"]
         .as_array()
@@ -422,4 +441,41 @@ fn a_lab_with_a_mistake_is_refused_before_anything_runs() {
         assert!(text(&out).contains(said), "{}", text(&out));
         assert!(!dir.join(".meridian/lab").exists());
     }
+}
+
+#[test]
+fn a_kept_cell_that_failed_is_not_rerun() {
+    let dir = scratch("keep_no_rerun", "1h");
+    let out = meridian(
+        &dir,
+        &[
+            "lab",
+            "run",
+            "nightly.lab.yaml",
+            "--filter",
+            "size=FAIL",
+            "--filter",
+            "zone=a",
+            "--keep",
+            "--output",
+            "json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    let result = valid(&out, "lab-run.schema.json");
+    // Its environment is still there, so a second attempt could only
+    // report that; the run says why it did not make one.
+    assert!(
+        text(&out).contains(
+            "not rerunning site: network [size=FAIL, zone=a]: --keep keeps its environment"
+        ),
+        "{}",
+        text(&out)
+    );
+    assert!(
+        !text(&out).contains("rerunning 1 cell once"),
+        "{}",
+        text(&out)
+    );
+    assert_eq!(result["cells"][0]["rerun"], Json::Null);
 }
