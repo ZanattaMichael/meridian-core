@@ -39,23 +39,19 @@ pub fn workspace(files: &[(&str, &str)]) -> Workspace {
 
 /// Checks one file against the real plugins.
 pub fn check(text: &str) -> Vec<Diagnostic> {
-    let registry = registry();
-    let catalog = Catalog::from_registry(&registry);
-    let ws = workspace(&[("doc.yaml", text)]);
-    meridian_tooling::check::check(
-        &ws,
-        &Env {
-            registry: Some(&registry),
-            catalog: &catalog,
-            data: None,
-        },
-    )
+    check_inner(text, None)
 }
 
 /// Checks one file against the real plugins, with the values a `when`
 /// condition reads. This is the CI shape: data is given, so a reference the
 /// data does not carry is a mistake rather than something to assume away.
 pub fn check_with_data(text: &str, data: &meridian_sdk::Data) -> Vec<Diagnostic> {
+    check_inner(text, Some(data))
+}
+
+/// The check both take: the data is the only thing that differs, so a field
+/// `Env` gains is set here once rather than in two copies that can drift.
+fn check_inner(text: &str, data: Option<&meridian_sdk::Data>) -> Vec<Diagnostic> {
     let registry = registry();
     let catalog = Catalog::from_registry(&registry);
     let ws = workspace(&[("doc.yaml", text)]);
@@ -64,7 +60,7 @@ pub fn check_with_data(text: &str, data: &meridian_sdk::Data) -> Vec<Diagnostic>
         &Env {
             registry: Some(&registry),
             catalog: &catalog,
-            data: Some(data),
+            data,
         },
     )
 }
