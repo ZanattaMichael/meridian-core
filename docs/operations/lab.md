@@ -180,10 +180,12 @@ lab/faults/bad-input-reaches-the-tool.yaml (bad-input-reaches-the-tool)
 The proof provisions the lifecycle case, injects the fault, checks that the
 run fails the way the fault expects, and destroys the environment whatever
 came before — as [decision 0063](../decisions/0063-a-fault-is-a-document-the-lab-proves.md)
-describes. `--case NAME` picks the lifecycle case when the file holds more
-than one. A command injection runs on the machine the proof runs on, which is
-the fake target's endpoint and no other, so it is refused for any other target;
-a fault for a real machine injects with a document. `expect.probe` and
+describes. `--keep` leaves the environment and what the fault injected in
+place, and the skipped `destroy` phase's reason gives the directory the state
+is in and the run id. `--case NAME` picks the lifecycle case when the file
+holds more than one. A command injection runs on the machine the proof runs on,
+which is the fake target's endpoint and no other, so it is refused for any other
+target; a fault for a real machine injects with a document. `expect.probe` and
 `expect.knownFailure` are parsed but not asserted
 until the probes ([issue 223](https://github.com/ZanattaMichael/meridian-core/issues/223))
 and the known-failure registry ([issue 225](https://github.com/ZanattaMichael/meridian-core/issues/225))
@@ -198,6 +200,9 @@ phase.
 - **Faults on real targets**: the catalogue proves each fault on the fake
   target today; the lab runner brings the real machines
   ([issue 238](https://github.com/ZanattaMichael/meridian-core/issues/238)).
-- **The self-hosted runner and workflow** ([issue 238](https://github.com/ZanattaMichael/meridian-core/issues/238)).
+- **The lab workflow and the registered runner**: `tools/lab/setup-runner.sh` and
+  [the lab runner page](../contributing/lab-runner.md) are in the repository; the
+  workflow needs a token with `workflow` scope and the runner needs the owner's
+  registration token ([issue 238](https://github.com/ZanattaMichael/meridian-core/issues/238)).
 
 See [decision 0054](../decisions/0054-a-lab-is-a-matrix-over-lifecycle-cases-and-sweep-reads-the-state.md).

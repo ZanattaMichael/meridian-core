@@ -83,6 +83,22 @@ environment, with a provenance attestation) for a separate
 `meridian-schemas` repository. Creating that repository, its `schemas`
 environment and its signing key is the owner's to do.
 
+### Consequences
+
+- A fresh clone runs `meridian schema sync --locked .` and gets the cache
+  the committer had, with no tool installed and nothing asked of a vendor.
+- A bad or tampered bundle is refused before anything is written, when
+  signatures are required and the publisher's key is trusted.
+- A bundle describes what its seed made the tool list. A private provider, a
+  cluster's custom resources or a collection outside the catalogue is not
+  in it, and the sync goes to the tool for that target; a team can publish
+  its own bundles to a second registry (`spec.schemas.registries`) with the
+  same `pack` and `push`.
+- Revisit when: a target's plugin can say which versions its documents pin,
+  or a vendor publishes its own signed schema artifact (Bicep's planned
+  `mcr.microsoft.com/bicep/providers/az`), which an exporter can then read
+  directly.
+
 ## Alternatives
 
 - **A bespoke HTTPS endpoint.** Rejected in issue 165: a second
@@ -104,19 +120,3 @@ environment and its signing key is the owner's to do.
 - **Default to requiring signatures.** Not done, to match modules; a project
   that names the global registry is shown `signatures: require` in the
   documentation's first example.
-
-## Consequences
-
-- A fresh clone runs `meridian schema sync --locked .` and gets the cache
-  the committer had, with no tool installed and nothing asked of a vendor.
-- A bad or tampered bundle is refused before anything is written, when
-  signatures are required and the publisher's key is trusted.
-- A bundle describes what its seed made the tool list. A private provider, a
-  cluster's custom resources or a collection outside the catalogue is not
-  in it, and the sync goes to the tool for that target; a team can publish
-  its own bundles to a second registry (`spec.schemas.registries`) with the
-  same `pack` and `push`.
-- Revisit when: a target's plugin can say which versions its documents pin,
-  or a vendor publishes its own signed schema artifact (Bicep's planned
-  `mcr.microsoft.com/bicep/providers/az`), which an exporter can then read
-  directly.

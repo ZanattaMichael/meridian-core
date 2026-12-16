@@ -7,6 +7,14 @@
 | Made in | the pull request for issue 265, part 2 |
 | Where it shows | [Lint rules](../reference/lint.md#non-portable-runtime-condition), [`native-type`](../reference/lint.md#native-type), [the `validate` command](../reference/cli.md#validate), [Conditions](../reference/dsl/conditions.md#runtimewhen) |
 
+## Context
+
+`runtimeWhen` is text in the tool's own language: `ansible`, `chef`, `dsc` and `salt`
+read it, and every other target refuses the document. A document carrying one
+therefore compiles for those four only, and nothing said so before an apply was
+attempted. Issue 265, part 2, asks `validate` to answer whether a document can be
+applied anywhere at all.
+
 ## The choice
 
 - **`meridian validate --portable`** refuses a document that would compile for
@@ -49,13 +57,19 @@
 - **The exit status is 1**, as for any other document `validate` refuses, so a
   pipeline gate needs no new status.
 
-## What it does not decide
+### What it does not decide
 
 `runtimeWhen` stays the escape hatch at apply time, and `facts.*` in a `when` is
 untouched by this: the facts call (issue 265, part 1) reads a fixed set of facts
 per endpoint, and deciding `when` over them per endpoint is the next part of
 that issue.
 
-## Status
+## Alternatives
 
-Proposed.
+- **Refuse a `runtimeWhen` in `validate` without the flag.** Rejected: four
+  targets read one, so the document is valid for them, and a plain `validate`
+  answers validity — it keeps answering the question it always answered.
+- **Declare it in `meridian_sdk::rules`.** Rejected: that registry's generated
+  page lists the mistakes a target refuses at compile time, and nothing here
+  refuses to compile; the document compiles on the targets that read the
+  condition, and the finding is about the rest.

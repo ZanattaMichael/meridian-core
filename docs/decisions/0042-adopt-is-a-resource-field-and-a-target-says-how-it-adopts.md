@@ -35,6 +35,11 @@ one. It names the field `spec.adopt`.
   in the summary.
 - **`adopt` with `state: absent` is refused** at validation.
 
+### Not yet decided
+
+The field name and place (the issue said `spec.adopt`), whether CloudFormation is the
+next target, and whether `converge` should warn or stay silent.
+
 ## Alternatives
 
 - `spec.adopt` as a list of `{resource, id}`. Rejected for the reasons above.
@@ -45,9 +50,3 @@ one. It names the field `spec.adopt`.
 - CloudFormation now. Left out: it needs a resource-import change set and
   `DeletionPolicy: Retain` in the runner, and real-AWS testing this pull
   request cannot do. It refuses `adopt` until then.
-
-## Status
-
-Proposed. Open to the owner: the field name and place (the issue said
-`spec.adopt`), whether CloudFormation is the next target, and whether
-`converge` should warn or stay silent.

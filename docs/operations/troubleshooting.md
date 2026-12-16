@@ -75,7 +75,7 @@ web  ansible  203.0.113.10  resource-failed
   nginx_conf  template: 'nginx_port' is undefined  site.yaml:42
   next: meridian logs 2026-11-18T09-14-03Z-0cc7 --step web
 
-against 2026-11-17T08-02-41Z-4f10, the last good run:
+against 2026-11-17T08-02-41Z-4f10, the last run in which these steps succeeded:
   ansible tool version 2.16.1 -> 2.17.0 (a different tool can explain this on its own)
   web  ansible
     artifact sha256:41d0... -> sha256:9b87...
@@ -88,7 +88,7 @@ Read it in this order:
 | What it says | What it means |
 |---|---|
 | a tool or plugin version changed | the same document and the same values ran under a different tool: suspect the upgrade before the document |
-| `files/...: changed` | the artifact that failed differs from the one that worked; the named files are where to look |
+| `<path>: changed`, `<path>: added` or `<path>: removed` | the artifact that failed differs from the one that worked; the named files are where to look, and the word says whether that file's content changed, is new, or is gone |
 | `inputs ... -> ...` | the values the step hands its tool changed: a data file, `--set`, or an output another document produces |
 | `endpoint ... -> ...` | the step now runs on another machine |
 | the same artifact, values and versions | nothing in the document changed: the cause is outside it — the machine, the credential, or the tool's own environment |

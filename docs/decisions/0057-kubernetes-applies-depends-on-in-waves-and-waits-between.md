@@ -7,7 +7,20 @@
 | Made in | the pull requests for issue 263: part 1 (Kubernetes), part 2 (Helm) |
 | Where it shows | [kubernetes: Ordering](../targets/kubernetes.md#ordering), [helm: Ordered releases](../targets/helm.md#ordered-releases), [Dependencies and notifications](../concepts/dependencies.md), [plugin settings](../reference/plugin-settings.md#kubernetes) |
 
-## Kubernetes (part 1)
+## Context
+
+`kubectl apply` takes the manifests in one go and returns before anything is ready, so a
+`dependsOn` between two objects was only the order of the file, and a Helm release
+installed everything at once. Issue 263 asks for ordering the tools can honour: waves
+that each wait.
+
+
+## The choice
+
+Two tools, one shape: waves the compile writes, applied in order, each waited for before
+the next. Kubernetes's waves are objects; Helm's are releases.
+
+### Kubernetes (part 1)
 
 - **Waves by depth**: an object goes one wave after the latest object it depends on. Only
   with a `dependsOn`; otherwise one `kubectl apply` as before.
@@ -24,7 +37,7 @@
 - **Plan and destroy are unchanged**: one server-side dry run, one `kubectl delete`.
 - The compile warning that `kubectl` does not wait is gone.
 
-## Helm (part 2)
+### Helm (part 2)
 
 - **Opt in on the release**: `ordering: releases` (default `kind`, Helm's own order). A
   release param, not a plugin setting, as it changes what the compile writes.
@@ -37,3 +50,8 @@
 - **Refused**: a document still installed as one release (moving objects needs adopt,
   #269); a notify between two releases (the checksum reads a template of the same chart);
   a Kustomize overlay.
+
+## Alternatives
+
+- **One `kubectl apply` and let the API server order the objects.** Rejected: nothing
+  waits for the first object to be ready, which is the ordering `dependsOn` promises.

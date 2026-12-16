@@ -642,7 +642,9 @@ than `fake`: the command would run on this machine, not on the endpoint.
 `expect.probe` and `expect.knownFailure` are not asserted yet, and the proof
 reports a skipped `probe`/`knownFailure` phase for each one the fault names.
 `--case NAME` picks the lifecycle case (name or 1-based place; the first when
-not given). Exits `1` unless the proof passes.
+not given). `--keep` leaves the environment and what the injection document made
+in place, and the skipped `destroy` phase's reason gives the directory the state
+is in and the run id. Exits `1` unless the proof passes.
 
 ### `fmt`
 

@@ -21,6 +21,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The lab host's setup script is shell and no cargo test runs it; its own
+      # test needs no root, no network and a second, so it rides here (see
+      # docs/contributing/lab-runner.md).
+      - name: Test the lab setup script
+        run: tools/lab/test-setup-runner.sh
+
       - uses: ./.github/actions/setup-rust
 
       - name: Check formatting
