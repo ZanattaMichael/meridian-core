@@ -7,6 +7,13 @@
 | Made in | issue 235, the lifecycle level of `meridian test` |
 | Where it shows | [Testing documents and modules](../reference/testing.md#lifecycle-cases), [`meridian test`](../reference/cli.md#test), [Machine-readable output](../reference/cli-json.md#test) |
 
+## Context
+
+`meridian test` had two levels, which compile a document and plan it; neither runs a
+tool against a machine, so nothing proved that an apply works or that what it made can
+be removed. Issue 235 adds a third level that provisions, checks and destroys a real
+environment.
+
 ## The choice
 
 - **A third level, `run: lifecycle`**, in the same `Test` document: `provision` (apply),

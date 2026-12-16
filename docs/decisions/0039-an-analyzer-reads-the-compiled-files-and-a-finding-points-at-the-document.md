@@ -32,6 +32,11 @@ format, and Meridian's output is that format. Nothing ran them. A scanner report
 - **Checkov's failed checks without a severity count as `high`**, matching Checkov's own
   behaviour. `default-severity` changes it.
 
+### What the owner may change
+
+The `--fail-on` default, keeping the message in the record, the baseline shape, analyzing on
+`compile`, and the severity of Checkov's unrated checks.
+
 ## Alternatives
 
 - **Emitters write a source map.** All eighteen emitters would need changing, and resource
@@ -41,8 +46,3 @@ format, and Meridian's output is that format. Nothing ran them. A scanner report
 - **Findings as counts only.** Then a finding cannot be shown on a pull request line.
 - **Fail on nothing by default.** That would make `--analyze` on `apply` decorative.
 - **Ship baselines per analyzer.** None were measured, so none ship.
-
-## What the owner may change
-
-The `--fail-on` default, keeping the message in the record, the baseline shape, analyzing on
-`compile`, and the severity of Checkov's unrated checks.

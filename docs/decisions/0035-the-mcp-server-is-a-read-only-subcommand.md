@@ -55,6 +55,12 @@ that list accepted values do so in their text today; when the rule registry
 Every example is compiled by the test suite, so what the model is handed
 compiles.
 
+### Not yet decided
+
+Whether `plan` belongs in the first version at all; whether the server should also
+ship as a separate binary; and the model test set's results, which need model access
+and are recorded on the page once run.
+
 ## Alternatives
 
 - A target plugin. Rejected: a plugin declares a category and compiles
@@ -69,10 +75,3 @@ compiles.
   environment without a person deciding to.
 - Offering `apply` behind a flag. Rejected: the owner's words were that a
   person applies, and a flag is a thing a model can ask a person to set.
-
-## Status
-
-Proposed. Open to the owner: whether `plan` belongs in the first version at
-all; whether the server should also ship as a separate binary; and the
-model test set's results, which need model access and are recorded on the
-page once run.

@@ -70,6 +70,16 @@ The reference page [Refusal rules](../reference/refusal-rules.md) is
 generated from the registry and the plugins, like the capability and
 conformance matrices, so a rule cannot exist in the code without being on it.
 
+### Consequences
+
+Renaming a rule is a visible change, which is why it is done before the first
+release of the plugin protocol is relied on. A name on this page is now a
+compatibility surface: it is not reused for another meaning, and a rule that
+stops being produced stays reserved, as [error codes](0026-error-codes-are-fixed-words-and-never-reused.md)
+do. A plugin outside this repository that refuses with a name the registry
+does not know still compiles against an older SDK, and its refusal is shown as
+it sends it.
+
 ## Alternatives
 
 - **Keep strings and add a test that lists the allowed names.** Nothing stops
@@ -82,13 +92,3 @@ conformance matrices, so a rule cannot exist in the code without being on it.
 - **Keep the fine-grained `duplicate-*` names.** They told a reader *what* was
   duplicated, but the message already says that, and a consumer wanting "a
   second one of something" had twenty-four names to match.
-
-## Consequences
-
-Renaming a rule is a visible change, which is why it is done before the first
-release of the plugin protocol is relied on. A name on this page is now a
-compatibility surface: it is not reused for another meaning, and a rule that
-stops being produced stays reserved, as [error codes](0026-error-codes-are-fixed-words-and-never-reused.md)
-do. A plugin outside this repository that refuses with a name the registry
-does not know still compiles against an older SDK, and its refusal is shown as
-it sends it.
