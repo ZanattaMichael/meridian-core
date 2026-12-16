@@ -7,6 +7,13 @@
 | Made in | the pull request "Name the resource, machine and cause of a failure" (issue 213, part 1) |
 | Where it shows | [resource failures](../reference/state.md#resource-failures), [failure causes](../reference/failure-causes.md), [the `apply` output](../reference/cli.md#apply), each target's "Reading a failure" |
 
+## Context
+
+A failed step used to keep one word: the run recorded that it failed and the tool's own
+output sat in a log, with nothing joining the failure to a resource, a machine or a
+cause. A pipeline cannot act on that and a person has to read the log. Issue 213 asks
+the plugin, which is the only side that sees the tool's output, to name each failure.
+
 ## The choice
 
 - **The plugin reads its tool's structured output** (Terraform's `-json`
@@ -43,6 +50,11 @@
 - **Shared causes come from the message** (`Cause::from_message`): a refused
   login, a failed connection, a timeout, a reboot.
 
-## Status
+## Alternatives
 
-Proposed.
+- **Failures on `PlanResult` and `ApplyResult`, as the issue sketched.** Rejected: a
+  failure exists only when the call failed, so `RunError` is where every operation
+  carries them the same way.
+- **Keep the tool's own words in the run record.** Rejected: they carry paths, values
+  and sometimes secrets, so the record gets the resource, the machine and the cause
+  word, and the words stay on the machine that ran.

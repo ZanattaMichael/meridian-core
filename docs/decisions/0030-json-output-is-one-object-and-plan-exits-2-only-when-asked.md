@@ -27,6 +27,13 @@ command's output against. A command that fails before it has a result prints
 an error object with the same two fields, so a reader never has to fall back
 to standard error, and the error is still on standard error for the person.
 
+Three commands are exempt, because each prints a document rather than a
+result: `meridian schema` prints the language's JSON Schema, `import` without
+`--out` prints the document it would write, and `lsp` speaks the language
+server protocol over standard input and output. None of them carries
+`command` or `ok`, and a reader knows which shape to expect from the command
+it ran ([what does not change](../reference/cli-json.md#what-does-not-change)).
+
 The objects are built in the CLI from the same values the text printer
 reads, not from new serialisation in the core crates: the orchestrator's
 types stay plain, and the text and the object cannot disagree about what

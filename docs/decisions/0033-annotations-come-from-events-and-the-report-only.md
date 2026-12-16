@@ -53,6 +53,13 @@ for Buildkite's pseudo-terminal; `off` turns it off. The engine's name is
 not an option: one variable per engine is detection enough, and a wrong
 guess costs a few lines in a log.
 
+### Not yet decided
+
+Whether an engine with no annotation syntax of its own (GitLab CI, Jenkins) should get
+the problems as a plain `meridian:` line block in the log instead of nothing, and
+whether the Azure summary should go through `task.addattachment` as well, so it shows
+on the run's summary tab under its own name.
+
 ## Alternatives
 
 - A second formatter in the command, reading the stage reports. Rejected:
@@ -65,11 +72,3 @@ guess costs a few lines in a log.
 - An `--engine NAME` option instead of detection. Rejected as the primary
   switch: every engine already says which it is; `--annotations on|off` is
   enough to override.
-
-## Status
-
-Proposed. Open to the owner: whether an engine with no annotation syntax of
-its own (GitLab CI, Jenkins) should get the problems as a plain
-`meridian:` line block in the log instead of nothing, and whether the
-Azure summary should go through `task.addattachment` as well, so it shows
-on the run's summary tab under its own name.

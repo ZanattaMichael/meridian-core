@@ -628,7 +628,13 @@ nightly.lab.yaml (nightly, run l3f9a2c1d)
 `lab list FILE` shows each cell and how it ended in the last run. `lab sweep` destroys every
 environment under `lab/` and `tests/` in the state directory whose expiry has passed, or, with
 `--older-than DURATION`, that was made that long ago (`0s`: all); it exits `1` if one could
-not be destroyed.
+not be destroyed. With `--by-tag --provider NAME` (repeatable: `aws`, `azure`) it also asks
+those clouds what still carries the lab's run tags and deletes, by cloud id, what its expiry
+has passed, for a run whose state directory is gone; `--region NAME` (repeatable) narrows AWS,
+and `--all-regions` asks every region the account has enabled (they cannot be combined).
+A cloud whose credential is unset is reported `skipped`, not failed. A delete the cloud
+accepted and had not finished after 10 minutes is `pending`, not destroyed, and exits `1`.
+`--older-than 0s` with `--by-tag` reaches every runner's lab resources in that scope.
 
 #### `lab fault`
 
@@ -642,7 +648,9 @@ than `fake`: the command would run on this machine, not on the endpoint.
 `expect.probe` and `expect.knownFailure` are not asserted yet, and the proof
 reports a skipped `probe`/`knownFailure` phase for each one the fault names.
 `--case NAME` picks the lifecycle case (name or 1-based place; the first when
-not given). Exits `1` unless the proof passes.
+not given). `--keep` leaves the environment and what the injection document made
+in place, and the skipped `destroy` phase's reason gives the directory the state
+is in and the run id. Exits `1` unless the proof passes.
 
 ### `fmt`
 

@@ -21,6 +21,12 @@ A design choice made in a pull request gets a record in the same pull request:
 copy the shape of any file here, number it after the last, and link it from the
 page it affects. The pull request template asks for it.
 
+The three sections are not a convention:
+`crates/meridian-cli/tests/docs_claims.rs` reads this table and fails when a
+record it lists carries any `##` section other than **Context**, **The choice**
+and **Alternatives**. Anything else it has to say — what is still open, what
+the parts are, what it costs — goes under one of the three as a `###`.
+
 ## Records
 
 | Record | Area | Status |
@@ -95,3 +101,5 @@ page it affects. The pull request template asks for it.
 | [A dependency or a notify can name another document](0068-a-dependency-or-notify-can-name-another-document.md) | Language | proposed |
 | [A document that must compile for every target is refused by `validate --portable`](0069-a-document-that-must-compile-for-every-target-is-refused.md) | Language | proposed |
 | [`diagnose --against` compares a failed run with the last good one](0070-diagnose-against-compares-with-the-last-good-run.md) | Runs | proposed |
+| [A probe is its own call, and it shares `Check`'s result](0071-a-probe-is-its-own-call-and-shares-checks-result.md) | Plugins | proposed |
+| [A sweep by tag deletes by cloud id, and never runs a plugin](0072-a-sweep-by-tag-deletes-by-cloud-id-and-never-runs-a-plugin.md) | Testing | proposed |

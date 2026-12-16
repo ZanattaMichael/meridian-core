@@ -33,6 +33,11 @@ Issue 214 asks to keep it.
   record, the events, the kept logs, `meridian version` and the run's
   plugins as `meridian plugins --output json` lists them. It sends nothing.
 
+### Not yet decided
+
+Tool versions in the bundle (recorded by issue 217), and the per-resource failures of
+issue 213, which the bundle should carry once they exist.
+
 ## Alternatives
 
 - Putting the logs in the backend. Rejected: masking catches only the
@@ -42,9 +47,3 @@ Issue 214 asks to keep it.
   the end of the output is where a tool says why it failed.
 - Off by default. Rejected: the run worth reading is the one nobody expected
   to fail.
-
-## Status
-
-Proposed. Open: tool versions in the bundle (recorded by issue 217), and the
-per-resource failures of issue 213, which the bundle should carry once they
-exist.

@@ -246,7 +246,7 @@ jobs:
           for file in dist/packaging/winget/*.yaml; do
             ruby -ryaml -e 'YAML.safe_load(File.read(ARGV[0])) or abort("empty")' "$file"
           done
-          shellcheck packaging/install/install.sh tools/release/send_tree.sh
+          shellcheck packaging/install/install.sh tools/release/send_tree.sh tools/lab/setup-runner.sh tools/lab/test-setup-runner.sh
           sh -n packaging/install/install.sh
 
       # What a release is made from: every crate in Cargo.lock, by version.

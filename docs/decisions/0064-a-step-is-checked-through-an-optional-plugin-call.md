@@ -7,6 +7,13 @@
 | Made in | the pull requests for issue 218: part 1 (the call), part 2 (the `meridian doctor` command) |
 | Where it shows | [Writing a plugin](../contributing/writing-a-plugin.md) |
 
+## Context
+
+A plugin that will not start, a credential nobody issued and an endpoint that does not
+answer all end as one failed step after a run has begun. Issue 218 asks for a check of a
+step's tool, endpoint and credential, run on demand, that changes nothing and names a
+fix.
+
 ## The choice
 
 - **An optional `Runner.Check` call**, declared by `Describe.checks` (protocol 2,
@@ -44,6 +51,12 @@
 - **`meridian doctor` exits 1 on any `fail`** and prints `ok`, `warn` and `fail` lines
   with the fix. A `warn` is not a failure; a `skipped` check is named, not hidden.
 
-## Status
+## Alternatives
 
-Proposed.
+- **Ask every plugin, and read a plugin that does not answer as a failed check.**
+  Rejected: a plugin built before `Describe.checks` exists would be reported as
+  broken, so a host asks only a plugin that declares the call, and one that cannot
+  check reports its checks `skipped`.
+- **Let the plugin report its own status word for a check it did not give.** Rejected:
+  a missing status reads `warn`, never `ok`, so a command cannot exit 0 on a check
+  that never passed.

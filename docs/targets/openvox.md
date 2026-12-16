@@ -493,6 +493,11 @@ document asked for, after the same check that refuses a `puppet` which is not Op
 ([decision 0061](../decisions/0061-a-configuration-management-target-destroys-by-applying-the-inverse.md)):
 the same inverse and the same table, with OpenVox's `puppet` and OpenBolt in place of Puppet's.
 
+`apply` also stores the inverse beside the source as a teardown document, and `destroy` compiles
+that file instead of deriving the manifest again, so a hand adjustment persists — the same
+mechanism as [the Puppet target](puppet.md#destroy)
+([destroying what was applied](../operations/destroying.md#which-targets-destroy), [decision 0062](../decisions/0062-a-configuration-management-document-stores-its-teardown-beside-it-and-destroy-runs-it.md)).
+
 ## Editor schemas
 
 As on [Puppet](puppet.md#editor-schemas), using `MERIDIAN_OPENVOX` and

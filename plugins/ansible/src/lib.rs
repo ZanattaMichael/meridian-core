@@ -43,6 +43,9 @@ pub use transform::{supported_resource_types, NATIVE_PATTERN};
 /// The target name a document selects with `spec.target`.
 pub const NAME: &str = "ansible";
 
+/// The module a `mount` compiles to, forward and in the destroy-time inverse.
+pub(crate) const MOUNT_MODULE: &str = "ansible.posix.mount";
+
 /// What every variable a secret is handed over as starts with.
 pub const SECRET_VARIABLE_PREFIX: &str = "meridian_secret_";
 

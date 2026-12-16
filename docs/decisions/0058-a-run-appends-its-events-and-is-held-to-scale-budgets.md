@@ -7,6 +7,13 @@
 | Made in | issue 240, scale tests (part 1) |
 | Where it shows | [Running a lab of environments](../operations/lab.md#scale), [State, runs and backends](../reference/state.md#events) |
 
+## Context
+
+Tier 1 scale (issue 240) plans and applies a generated project of hundreds of stages and a
+thousand endpoints, and on it a run's own bookkeeping dominated: rewriting the whole
+event log at every stage start and end made plan and apply grow with the square of the
+stage count.
+
 ## The choice
 
 - **`events.jsonl` is appended, not rewritten**, at each flush, and each event is serialised
