@@ -601,6 +601,48 @@ fn a_destroy_runs_the_inverse_play_beside_the_forward_one() {
     assert_eq!(changes.len(), 2);
 }
 
+/// A compiled play for a document that declares `state: absent`: the pair the
+/// transform writes for it. Destroying that document must not write the pair
+/// twice — an inverse of the `unmounted` half is the pair, and an inverse of
+/// the `absent_from_fstab` half is nothing.
+#[test]
+fn a_destroy_of_an_absent_mount_writes_the_pair_once() {
+    let dir = scratch(TMP, "destroy-mount-absent");
+    let artifact = artifact(&[
+        (
+            "playbook.yml",
+            "---\n\
+             - name: web\n  \
+             hosts: web01\n  \
+             tasks:\n    \
+             - name: data\n      \
+             ansible.posix.mount:\n        \
+             path: /srv/data\n        \
+             state: unmounted\n    \
+             - name: data\n      \
+             ansible.posix.mount:\n        \
+             path: /srv/data\n        \
+             state: absent_from_fstab\n",
+        ),
+        ("inventory.ini", "[meridian]\nweb01\n"),
+    ]);
+    runner(&dir, TWO_CHANGES)
+        .destroy(&context(&dir), &artifact, &KeptLog::default())
+        .unwrap();
+    let cwd = fs::read_to_string(dir.join("cwd")).unwrap();
+    let work = Path::new(cwd.trim());
+    let destroy = fs::read_to_string(work.join("playbook.destroy.yml")).unwrap();
+    assert_eq!(
+        destroy.matches("ansible.posix.mount").count(),
+        2,
+        "{destroy}"
+    );
+    assert!(destroy.contains("state: unmounted"), "{destroy}");
+    assert!(destroy.contains("state: absent_from_fstab"), "{destroy}");
+    assert!(!destroy.contains("state: absent\n"), "{destroy}");
+    assert_eq!(destroy.matches("/srv/data").count(), 2, "{destroy}");
+}
+
 #[test]
 fn a_plan_destroy_is_a_check_run_of_the_inverse() {
     let dir = scratch(TMP, "plan-destroy");

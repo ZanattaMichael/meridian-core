@@ -75,6 +75,13 @@ spec:
       type: service
       params:
         name: nginx
+    - id: data
+      type: mount
+      params:
+        path: /srv/data
+        device: UUID=3e6be9de-8139-4a1b-9106-a43f08d823a6
+        fstype: ext4
+        options: defaults,noatime
 "#
     )
 }
@@ -175,6 +182,51 @@ fn the_stored_apt_teardown_names_the_line_the_forward_state_wrote() {
         "the teardown names another line than the forward state wrote"
     );
     assert!(wrote.ends_with(" main contrib"), "{wrote}");
+}
+
+/// The `state:` of every `ansible.posix.mount` task in a playbook, in order.
+fn mount_states(playbook: &str) -> Vec<String> {
+    let mut states = Vec::new();
+    let mut in_mount = false;
+    for line in playbook.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("- name:") {
+            in_mount = false;
+        }
+        if trimmed == "ansible.posix.mount:" {
+            in_mount = true;
+        } else if in_mount {
+            if let Some(state) = trimmed.strip_prefix("state: ") {
+                states.push(state.to_owned());
+            }
+        }
+    }
+    states
+}
+
+#[test]
+fn the_stored_teardown_of_a_mount_keeps_the_mount_point() {
+    // The generator names a `mount` as `absent`, because the shared type has
+    // no state that means "out of /etc/fstab, mount point kept" (#340). The
+    // Ansible plugin compiles that `absent` to the pair its own inverse
+    // writes, so a document destroyed from its stored teardown reaches the
+    // same end state as one destroyed through the target's own inverse — and
+    // the mount point is not removed.
+    let inverse = stored_for(&source(YUM), "ansible");
+    assert!(
+        inverse.contains("state: absent"),
+        "the generator names the mount absent: {inverse}"
+    );
+    let artifact = artifact_of(&inverse, "ansible");
+    let playbook = &artifact.files["playbook.yml"];
+    // The mount is unmounted and then taken out of /etc/fstab, and nothing
+    // names `state: absent` for it, which would remove `/srv/data` as well.
+    assert_eq!(
+        mount_states(playbook),
+        ["unmounted", "absent_from_fstab"],
+        "{playbook}"
+    );
+    assert_eq!(playbook.matches("path: /srv/data").count(), 2, "{playbook}");
 }
 
 #[test]
