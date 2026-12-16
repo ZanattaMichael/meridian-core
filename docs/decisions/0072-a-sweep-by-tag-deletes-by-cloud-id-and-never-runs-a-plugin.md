@@ -7,6 +7,16 @@
 | Made in | issue 236, `meridian lab` (part 3) |
 | Where it shows | [Sweeping](../operations/lab.md#sweeping), [`meridian lab`](../reference/cli.md#lab), [Machine-readable output](../reference/cli-json.md#lab-run-lab-list-lab-sweep) |
 
+## Context
+
+`lab sweep` destroys what a lab run left by reading `environment.json` under the
+state directory. A replaced runner, a reset machine or a pruned directory takes that
+file with it, and the resources it named stay up and keep costing. Every resource a
+cell makes carries the lab's run, cell and expiry tags
+([0054](0054-a-lab-is-a-matrix-over-lifecycle-cases-and-sweep-reads-the-state.md)),
+so the clouds can be asked instead. The owner chose B A A on issue 236: a
+Meridian-side REST client, scoped to the named provider, region and subscription.
+
 ## The choice
 
 - **The tags are the second half of the expiry path.** `lab sweep` reads
