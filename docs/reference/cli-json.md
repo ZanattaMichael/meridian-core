@@ -575,7 +575,8 @@ lab's run tag with `provider`, `resourceId`, `kind`, `runId`, `cell`, `outcome` 
 once the cloud said the delete finished, `not-due`, `failed`, or `pending` for a delete still
 running at the deadline) and `error`; `providerNotes`, each cloud that was `skipped` (its
 credential is unset) or `failed` with a `reason`; and `summary.byTag`, `found`, `destroyed`,
-`failed`, `pending` and `notDue` for what the tags found.
+`failed`, `pending` and `notDue` for what the tags found; and `runsUnmatched`, each `--run`
+no resource carried.
 Schema: `schemas/output/lab-sweep.schema.json`.
 
 `lab report`: `lab`, `run`, `cells` (each with `cell`, `name`, `environment`, `values`,

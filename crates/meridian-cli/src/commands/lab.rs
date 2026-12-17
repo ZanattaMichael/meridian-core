@@ -39,7 +39,7 @@ pub(crate) fn lab(command: LabCommand) -> Result<(), Failure> {
                     return Err(Failure::Usage(
                         "--by-tag with --older-than 0s needs --run: by tag, 0s reaches every lab \
                          resource in the account, other runners' runs in flight included, so name \
-                         the runs to sweep, as in --run nightly-l0c3d51ee"
+                         the runs to sweep, as in --run l0c3d51ee"
                             .to_owned(),
                     ));
                 }
@@ -748,6 +748,10 @@ fn sweep(
                     .collect::<Vec<_>>()
                     .into(),
             );
+            object.insert(
+                "runsUnmatched".to_owned(),
+                discovery.runs_unmatched.clone().into(),
+            );
             if let Some(summary) = object.get_mut("summary").and_then(|s| s.as_object_mut()) {
                 summary.insert(
                     "byTag".to_owned(),
@@ -810,6 +814,12 @@ fn sweep(
                         outln!("FAILED     {}: {why}", note.provider.name());
                     }
                 }
+            }
+            for run in &discovery.runs_unmatched {
+                outln!(
+                    "no match   --run {run}: no resource carries this run's tag; give the lab run \
+                     id `lab list` shows, not a cell's"
+                );
             }
             let pending = if by_tag_pending > 0 {
                 format!(", {by_tag_pending} pending")

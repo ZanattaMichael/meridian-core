@@ -183,8 +183,8 @@ the resources it named stay up and keep costing. The tags decide instead:
 meridian lab sweep --by-tag --provider aws
 meridian lab sweep --by-tag --provider aws --provider azure --region eu-west-1
 meridian lab sweep --by-tag --provider aws --all-regions
-meridian lab sweep --by-tag --provider aws --run nightly-l0c3d51ee   # only that run's resources
-meridian lab sweep --by-tag --provider aws --older-than 0s --run nightly-l0c3d51ee
+meridian lab sweep --by-tag --provider aws --run l0c3d51ee   # only that run's resources
+meridian lab sweep --by-tag --provider aws --older-than 0s --run l0c3d51ee
 ```
 
 Each cloud named is asked what still carries `meridian-lab-run`. A resource whose
@@ -224,7 +224,9 @@ nothing: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (`AWS
 it has no start time on it, so its expiry tag is what decides.
 
 `--run RUN` (repeatable) limits a by-tag sweep to the resources of those lab runs: a run
-tag of `RUN` or `RUN-<cell>`. It is required with `--older-than 0s`, which would otherwise
+tag of `RUN` or `RUN-<cell>`. `RUN` is the lab run id `lab list` shows (`l` and 8 hex
+digits), not a cell's. A `--run` no resource carries is printed as `no match` and listed
+in `runsUnmatched`. It is required with `--older-than 0s`, which would otherwise
 delete every lab-tagged resource in the account, including runs in flight on other runners.
 
 ## Scale

@@ -168,6 +168,13 @@
         ]
       }
     },
+    "runsUnmatched": {
+      "type": "array",
+      "description": "Present only with `--by-tag`: each `--run` that no resource in the scopes asked carried (a typo, a cell's run id, or a run already gone)",
+      "items": {
+        "type": "string"
+      }
+    },
     "providerNotes": {
       "type": "array",
       "description": "Present only with `--by-tag`: a cloud that was not asked because its credential is unset (`skipped`), or was asked and errored (`failed`)",

@@ -1233,6 +1233,65 @@ fn a_run_limits_the_sweep_to_that_runs_resources() {
     let deletes = server.requests_to("/cloudcontrol");
     assert_eq!(deletes.len(), 1, "{:?}", server.requests());
     assert!(deletes[0].body.contains("\"mine\""), "{}", deletes[0].body);
+    assert_eq!(result["runsUnmatched"], serde_json::json!([]), "{result:#}");
+}
+
+#[test]
+fn a_run_that_matches_nothing_is_reported() {
+    let server = FakeServer::start(Box::new(|path, _body| match path {
+        "/tagging" => (
+            200,
+            serde_json::json!({
+                "PaginationToken": "",
+                "ResourceTagMappingList": [
+                    {
+                        "ResourceARN": "arn:aws:s3:::mine",
+                        "Tags": [
+                            { "Key": "meridian-lab-run", "Value": "l0c3d51ee-1" },
+                            { "Key": "meridian-lab-expires", "Value": (now() + 3600).to_string() },
+                        ],
+                    },
+                ],
+            })
+            .to_string(),
+        ),
+        "/cloudcontrol" => (200, SUCCESS.to_owned()),
+        other => (404, format!("{other} was not asked for")),
+    }));
+    let dir = scratch("run-unmatched");
+    let env = aws_env(&server);
+    let args = |output: &'static str| {
+        vec![
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "aws",
+            "--older-than",
+            "0s",
+            "--run",
+            "l0c3d51ee",
+            "--run",
+            "l0c3d51ee-1",
+            "--run",
+            "l0000beef",
+            "--output",
+            output,
+        ]
+    };
+    let out = meridian(&dir, &pairs(&env), &args("json"));
+    assert!(out.status.success(), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    assert_eq!(
+        result["runsUnmatched"],
+        serde_json::json!(["l0000beef"]),
+        "{result:#}"
+    );
+    let out = meridian(&dir, &pairs(&env), &args("text"));
+    assert!(out.status.success(), "{}", text(&out));
+    let shown = text(&out);
+    assert!(shown.contains("no match   --run l0000beef"), "{shown}");
+    assert!(!shown.contains("--run l0c3d51ee:"), "{shown}");
 }
 
 #[test]

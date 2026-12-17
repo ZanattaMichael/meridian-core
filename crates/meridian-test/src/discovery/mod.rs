@@ -158,6 +158,9 @@ pub struct ProviderNote {
 pub struct Discovery {
     pub found: Vec<SweptTag>,
     pub notes: Vec<ProviderNote>,
+    /// Each `--run` no resource in any scope asked carried: a typo, a
+    /// cell's run id, or a run already gone.
+    pub runs_unmatched: Vec<String>,
 }
 
 impl Discovery {
@@ -337,6 +340,17 @@ pub fn sweep(scope: &Scope, older_than: Option<Duration>) -> Discovery {
             }),
         }
     }
+    discovery.runs_unmatched = scope
+        .runs
+        .iter()
+        .filter(|run| {
+            !discovery
+                .found
+                .iter()
+                .any(|s| in_runs(&s.found.run_id, std::slice::from_ref(*run)))
+        })
+        .cloned()
+        .collect();
     discovery
 }
 
@@ -537,6 +551,7 @@ mod tests {
                 outcome,
             }],
             notes: Vec::new(),
+            runs_unmatched: Vec::new(),
         };
         assert_eq!(discovery.destroyed(), 0);
         assert_eq!(discovery.pending(), 1);
@@ -653,6 +668,7 @@ mod tests {
                 provider: Provider::Azure,
                 note: Note::Skipped("AZURE_CLIENT_ID is unset".to_owned()),
             }],
+            runs_unmatched: Vec::new(),
         };
         assert_eq!(discovery.destroyed(), 1);
         assert_eq!(discovery.failed(), 1);
@@ -669,6 +685,7 @@ mod tests {
                 provider: Provider::Aws,
                 note: Note::Failed("eu-west-1: the tagging API answered 403".to_owned()),
             }],
+            runs_unmatched: Vec::new(),
         };
         assert_eq!(discovery.failed(), 0, "no resource was found to fail");
         assert_eq!(discovery.not_due(), 0);
@@ -684,6 +701,7 @@ mod tests {
                 provider: Provider::Aws,
                 note: Note::Skipped("AWS_ACCESS_KEY_ID is unset".to_owned()),
             }],
+            runs_unmatched: Vec::new(),
         };
         assert_eq!(discovery.failed(), 0);
         assert!(discovery.is_ok());

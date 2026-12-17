@@ -52,7 +52,7 @@ Meridian-side REST client, scoped to the named provider, region and subscription
   unset is `skipped` with the variable named, never failed. [0047](0047-credentials-come-from-providers-and-passwords-only-on-request.md)'s
   provider mechanism is not built yet, so the environment is the only channel; when it
   lands the four readers that take these variables are the one place that changes.
-- **Expiry decides, and `--older-than 0s` reaches everything.** A resource found by
+- **Expiry decides; `0s` by tag needs `--run`.** A resource found by
   tag carries no start time, so a longer `--older-than` does not reach it; its
   `meridian-lab-expires` tag does. By tag, `0s` would reach every lab resource in
   the scope, other runners' runs in flight included, so it requires `--run RUN`
