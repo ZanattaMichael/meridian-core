@@ -623,6 +623,12 @@ pub(crate) enum LabCommand {
         /// with `--region`
         #[arg(long)]
         all_regions: bool,
+        /// Only the resources of this lab run (its run tag is RUN or
+        /// RUN-<cell>). Repeat for more than one. Needs `--by-tag`, and is
+        /// required with `--older-than 0s`, which would otherwise reach every
+        /// runner's resources in the account
+        #[arg(long, value_name = "RUN")]
+        run: Vec<String>,
         #[command(flatten)]
         plugins: PluginDirs,
         #[arg(

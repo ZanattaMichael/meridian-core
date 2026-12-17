@@ -634,7 +634,8 @@ has passed, for a run whose state directory is gone; `--region NAME` (repeatable
 and `--all-regions` asks every region the account has enabled (they cannot be combined).
 A cloud whose credential is unset is reported `skipped`, not failed. A delete the cloud
 accepted and had not finished after 10 minutes is `pending`, not destroyed, and exits `1`.
-`--older-than 0s` with `--by-tag` reaches every runner's lab resources in that scope.
+`--run RUN` (repeatable) limits it to those lab runs' resources, and is required with
+`--older-than 0s`, so that never reaches another runner's run.
 
 #### `lab fault`
 

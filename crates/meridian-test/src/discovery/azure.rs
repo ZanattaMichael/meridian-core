@@ -102,10 +102,16 @@ impl Client {
 
     /// Every resource in the subscription carrying the run tag, and what the
     /// sweep did with it.
-    pub fn sweep(&self, older_than: Option<Duration>, at: u64) -> Result<Vec<SweptTag>, String> {
+    pub fn sweep(
+        &self,
+        runs: &[String],
+        older_than: Option<Duration>,
+        at: u64,
+    ) -> Result<Vec<SweptTag>, String> {
         let agent = http::agent();
         let token = self.token(&agent)?;
         let mut found = self.find(&agent, &token)?;
+        found.retain(|f| super::in_runs(&f.run_id, runs));
         super::in_delete_order(&mut found, |f| delete_rank(&f.id));
         let mut versions = HashMap::new();
         let mut swept = Vec::new();

@@ -1144,3 +1144,101 @@ fn a_region_list_with_nothing_in_it_is_a_failure_not_an_empty_sweep() {
         server.requests()
     );
 }
+
+#[test]
+fn by_tag_at_zero_seconds_needs_a_run_and_asks_no_cloud() {
+    let server = FakeServer::start(Box::new(|path, _body| match path {
+        "/tagging" => (200, tagging_page("arn:aws:s3:::other-runner", now() + 3600)),
+        "/cloudcontrol" => (200, SUCCESS.to_owned()),
+        other => (404, format!("{other} was not asked for")),
+    }));
+    let dir = scratch("zero-needs-run");
+    let env = aws_env(&server);
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "aws",
+            "--older-than",
+            "0s",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    assert!(
+        text(&out).contains("--by-tag with --older-than 0s needs --run"),
+        "{}",
+        text(&out)
+    );
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+}
+
+#[test]
+fn a_run_limits_the_sweep_to_that_runs_resources() {
+    let server = FakeServer::start(Box::new(|path, _body| match path {
+        "/tagging" => (
+            200,
+            serde_json::json!({
+                "PaginationToken": "",
+                "ResourceTagMappingList": [
+                    {
+                        "ResourceARN": "arn:aws:s3:::mine",
+                        "Tags": [
+                            { "Key": "meridian-lab-run", "Value": "nightly-a1-2" },
+                            { "Key": "meridian-lab-expires", "Value": (now() + 3600).to_string() },
+                        ],
+                    },
+                    {
+                        "ResourceARN": "arn:aws:s3:::another-runners",
+                        "Tags": [
+                            { "Key": "meridian-lab-run", "Value": "nightly-b2-1" },
+                            { "Key": "meridian-lab-expires", "Value": (now() + 3600).to_string() },
+                        ],
+                    },
+                ],
+            })
+            .to_string(),
+        ),
+        "/cloudcontrol" => (200, SUCCESS.to_owned()),
+        other => (404, format!("{other} was not asked for")),
+    }));
+    let dir = scratch("run-filter");
+    let env = aws_env(&server);
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "aws",
+            "--older-than",
+            "0s",
+            "--run",
+            "nightly-a1",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    let found = result["discoveredByTag"].as_array().expect("the list");
+    assert_eq!(found.len(), 1, "{result:#}");
+    assert_eq!(found[0]["resourceId"], "arn:aws:s3:::mine");
+    assert_eq!(found[0]["outcome"], "destroyed");
+    let deletes = server.requests_to("/cloudcontrol");
+    assert_eq!(deletes.len(), 1, "{:?}", server.requests());
+    assert!(deletes[0].body.contains("\"mine\""), "{}", deletes[0].body);
+}
+
+#[test]
+fn a_run_on_its_own_needs_by_tag() {
+    let dir = scratch("run-alone");
+    let out = meridian(&dir, &[], &["lab", "sweep", "--run", "nightly-a1"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    assert!(text(&out).contains("need --by-tag"), "{}", text(&out));
+}
