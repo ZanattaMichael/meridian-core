@@ -75,6 +75,9 @@ pub struct Scope {
     /// Ask every region the credential's account has enabled, instead of the
     /// one `regions` names. AWS only: Azure is asked by subscription.
     pub all_regions: bool,
+    /// The lab runs to sweep (`--run`). Empty: every run the tags name. A
+    /// resource belongs to run `R` when its run tag is `R` or `R-<cell>`.
+    pub runs: Vec<String>,
 }
 
 /// One resource a provider found carrying the run tag.
@@ -155,6 +158,9 @@ pub struct ProviderNote {
 pub struct Discovery {
     pub found: Vec<SweptTag>,
     pub notes: Vec<ProviderNote>,
+    /// Each `--run` no resource in any scope asked carried: a typo, a
+    /// cell's run id, or a run already gone.
+    pub runs_unmatched: Vec<String>,
 }
 
 impl Discovery {
@@ -282,6 +288,21 @@ pub(crate) fn in_delete_order(found: &mut [Found], rank: impl Fn(&Found) -> u8) 
     found.sort_by_key(|f| rank(f));
 }
 
+/// Whether a resource's run tag is one of `runs` (`R`, or `R-<cell>` for a
+/// lab run `R`). Empty `runs` takes every one.
+pub(crate) fn in_runs(run_id: &str, runs: &[String]) -> bool {
+    runs.is_empty()
+        || runs.iter().any(|run| {
+            run_id == run
+                || run_id
+                    .strip_prefix(run.as_str())
+                    .and_then(|rest| rest.strip_prefix('-'))
+                    .is_some_and(|cell| {
+                        !cell.is_empty() && cell.bytes().all(|b| b.is_ascii_digit())
+                    })
+        })
+}
+
 /// The run and cell a provider's tag map names, as one [`Found`] holds them.
 pub(crate) fn tags_to_found(
     provider: Provider,
@@ -309,7 +330,7 @@ pub fn sweep(scope: &Scope, older_than: Option<Duration>) -> Discovery {
     for provider in &scope.providers {
         let swept = match provider {
             Provider::Aws => ask_aws(scope, older_than, at, &mut discovery.notes),
-            Provider::Azure => ask_azure(older_than, at),
+            Provider::Azure => ask_azure(&scope.runs, older_than, at),
         };
         match swept {
             Ok(mut found) => discovery.found.append(&mut found),
@@ -319,6 +340,17 @@ pub fn sweep(scope: &Scope, older_than: Option<Duration>) -> Discovery {
             }),
         }
     }
+    discovery.runs_unmatched = scope
+        .runs
+        .iter()
+        .filter(|run| {
+            !discovery
+                .found
+                .iter()
+                .any(|s| in_runs(&s.found.run_id, std::slice::from_ref(*run)))
+        })
+        .cloned()
+        .collect();
     discovery
 }
 
@@ -340,7 +372,7 @@ fn ask_aws(
     };
     let mut swept = Vec::new();
     for region in &regions {
-        match client.sweep_region(region, older_than, at) {
+        match client.sweep_region(region, &scope.runs, older_than, at) {
             Ok(mut found) => swept.append(&mut found),
             Err(why) => notes.push(ProviderNote {
                 provider: Provider::Aws,
@@ -351,9 +383,13 @@ fn ask_aws(
     Ok(swept)
 }
 
-fn ask_azure(older_than: Option<Duration>, at: u64) -> Result<Vec<SweptTag>, Note> {
+fn ask_azure(
+    runs: &[String],
+    older_than: Option<Duration>,
+    at: u64,
+) -> Result<Vec<SweptTag>, Note> {
     let client = azure::Client::from_env().map_err(Note::Skipped)?;
-    client.sweep(older_than, at).map_err(Note::Failed)
+    client.sweep(runs, older_than, at).map_err(Note::Failed)
 }
 
 /// A tiny HTTP client over `ureq`, shared by the providers. Each provider's
@@ -515,11 +551,24 @@ mod tests {
                 outcome,
             }],
             notes: Vec::new(),
+            runs_unmatched: Vec::new(),
         };
         assert_eq!(discovery.destroyed(), 0);
         assert_eq!(discovery.pending(), 1);
         assert_eq!(discovery.not_due(), 0);
         assert!(!discovery.is_ok());
+    }
+
+    #[test]
+    fn a_run_names_its_own_cells_and_no_other_run() {
+        let runs = ["nightly-l0c3".to_owned()];
+        assert!(in_runs("nightly-l0c3", &runs));
+        assert!(in_runs("nightly-l0c3-12", &runs));
+        assert!(!in_runs("nightly-l0c3d-1", &runs));
+        assert!(!in_runs("nightly-l0c3-", &runs));
+        assert!(!in_runs("nightly-l0c3-x", &runs));
+        assert!(!in_runs("other-1", &runs));
+        assert!(in_runs("anything", &[]));
     }
 
     #[test]
@@ -619,6 +668,7 @@ mod tests {
                 provider: Provider::Azure,
                 note: Note::Skipped("AZURE_CLIENT_ID is unset".to_owned()),
             }],
+            runs_unmatched: Vec::new(),
         };
         assert_eq!(discovery.destroyed(), 1);
         assert_eq!(discovery.failed(), 1);
@@ -635,6 +685,7 @@ mod tests {
                 provider: Provider::Aws,
                 note: Note::Failed("eu-west-1: the tagging API answered 403".to_owned()),
             }],
+            runs_unmatched: Vec::new(),
         };
         assert_eq!(discovery.failed(), 0, "no resource was found to fail");
         assert_eq!(discovery.not_due(), 0);
@@ -650,6 +701,7 @@ mod tests {
                 provider: Provider::Aws,
                 note: Note::Skipped("AWS_ACCESS_KEY_ID is unset".to_owned()),
             }],
+            runs_unmatched: Vec::new(),
         };
         assert_eq!(discovery.failed(), 0);
         assert!(discovery.is_ok());

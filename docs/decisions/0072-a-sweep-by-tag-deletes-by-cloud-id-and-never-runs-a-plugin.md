@@ -52,10 +52,12 @@ Meridian-side REST client, scoped to the named provider, region and subscription
   unset is `skipped` with the variable named, never failed. [0047](0047-credentials-come-from-providers-and-passwords-only-on-request.md)'s
   provider mechanism is not built yet, so the environment is the only channel; when it
   lands the four readers that take these variables are the one place that changes.
-- **Expiry decides, and `--older-than 0s` reaches everything.** A resource found by
+- **Expiry decides; `0s` by tag needs `--run`.** A resource found by
   tag carries no start time, so a longer `--older-than` does not reach it; its
-  `meridian-lab-expires` tag does. `0s` means every one; by tag that is every lab
-  resource in the scope, including those of runs in flight on other runners.
+  `meridian-lab-expires` tag does. By tag, `0s` would reach every lab resource in
+  the scope, other runners' runs in flight included, so it requires `--run RUN`
+  (owner, 2026-12-16), which limits the sweep to the resources tagged `RUN` or
+  `RUN-<cell>`.
 - **Google Cloud is not in this part.** Its label query needs an access token from a
   service-account key, which is a signing path and a crate choice of its own, so it
   is the next part of issue 236 rather than a query nobody could test.

@@ -30,16 +30,25 @@ pub(crate) fn lab(command: LabCommand) -> Result<(), Failure> {
             provider,
             region,
             all_regions,
+            run,
             plugins,
             state_dir,
         } => {
             let scope = if by_tag {
-                Some(scope(&provider, &region, all_regions)?)
-            } else if provider.is_empty() && region.is_empty() && !all_regions {
+                if older_than.is_some_and(|age| age.is_zero()) && run.is_empty() {
+                    return Err(Failure::Usage(
+                        "--by-tag with --older-than 0s needs --run: by tag, 0s reaches every lab \
+                         resource in the account, other runners' runs in flight included, so name \
+                         the runs to sweep, as in --run l0c3d51ee"
+                            .to_owned(),
+                    ));
+                }
+                Some(scope(&provider, &region, all_regions, &run)?)
+            } else if provider.is_empty() && region.is_empty() && !all_regions && run.is_empty() {
                 None
             } else {
                 return Err(Failure::Usage(
-                    "--provider, --region and --all-regions need --by-tag: a sweep reads the state \
+                    "--provider, --region, --all-regions and --run need --by-tag: a sweep reads the state \
                      directory, and `--by-tag` asks the clouds as well"
                         .to_owned(),
                 ));
@@ -591,7 +600,17 @@ fn list(file: &Path, state_dir: &Path) -> Result<(), Failure> {
 }
 
 /// The clouds a `--by-tag` sweep asks, or why the command line does not say.
-fn scope(providers: &[String], regions: &[String], all_regions: bool) -> Result<Scope, Failure> {
+fn scope(
+    providers: &[String],
+    regions: &[String],
+    all_regions: bool,
+    runs: &[String],
+) -> Result<Scope, Failure> {
+    if let Some(empty) = runs.iter().find(|run| run.trim().is_empty()) {
+        return Err(Failure::Usage(format!(
+            "--run {empty:?}: name a lab run id, as `lab list` or the run's tags show it"
+        )));
+    }
     if providers.is_empty() {
         return Err(Failure::Usage(
             "--by-tag needs --provider: name the clouds to ask, as in --provider aws, so a \
@@ -603,6 +622,7 @@ fn scope(providers: &[String], regions: &[String], all_regions: bool) -> Result<
         providers: Vec::new(),
         regions: regions.to_vec(),
         all_regions,
+        runs: runs.to_vec(),
     };
     for name in providers {
         let provider = Provider::parse(name).ok_or_else(|| {
@@ -728,6 +748,10 @@ fn sweep(
                     .collect::<Vec<_>>()
                     .into(),
             );
+            object.insert(
+                "runsUnmatched".to_owned(),
+                discovery.runs_unmatched.clone().into(),
+            );
             if let Some(summary) = object.get_mut("summary").and_then(|s| s.as_object_mut()) {
                 summary.insert(
                     "byTag".to_owned(),
@@ -790,6 +814,12 @@ fn sweep(
                         outln!("FAILED     {}: {why}", note.provider.name());
                     }
                 }
+            }
+            for run in &discovery.runs_unmatched {
+                outln!(
+                    "no match   --run {run}: no resource carries this run's tag; give the lab run \
+                     id `lab list` shows, not a cell's"
+                );
             }
             let pending = if by_tag_pending > 0 {
                 format!(", {by_tag_pending} pending")

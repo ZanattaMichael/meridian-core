@@ -116,10 +116,12 @@ impl Client {
     pub fn sweep_region(
         &self,
         region: &str,
+        runs: &[String],
         older_than: Option<Duration>,
         at: u64,
     ) -> Result<Vec<SweptTag>, String> {
         let mut found = self.find(region)?;
+        found.retain(|f| super::in_runs(&f.run_id, runs));
         super::in_delete_order(&mut found, |f| delete_rank(&f.kind));
         let mut swept = Vec::new();
         for found in found {
