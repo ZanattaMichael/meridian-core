@@ -306,6 +306,13 @@ fn a_when_the_given_data_cannot_compare_is_reported_on_its_resource() {
     assert_eq!(found[0].file, "doc.yaml");
     assert_eq!(found[0].source, "meridian");
     assert_eq!(marked(&text, &found[0]), "id");
+    // As in the test above, the message names the resource the condition
+    // belongs to: that is what tells an author which `when` to look at.
+    assert!(
+        found[0].message.contains("nginx_pkg"),
+        "{}",
+        found[0].message
+    );
     assert!(
         found[0]
             .message
