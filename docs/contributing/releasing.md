@@ -34,7 +34,10 @@ you publish it.
 | `publish` | signatures, attestations, the pushed image, the draft release | runs only in a release |
 
 Targets: `x86_64` and `aarch64` for `unknown-linux-musl` (static), `apple-darwin` and
-`pc-windows-msvc`. x86-64 macOS and arm64 Windows are cross-compiled and not run in CI.
+`pc-windows-msvc`. arm64 Windows is cross-compiled and not run in CI. x86-64 macOS is built
+natively on the Intel macOS runner (`macos-26-intel`) and is not run either — the arm64
+macOS pool is the scarcest one GitHub hosts, and asking it for both Apple targets is what
+loses a nightly ([below](#when-a-hosted-runner-does-not-appear)).
 Profile `dist` (stripped, thin LTO), no build cache.
 
 ## How the plugins are signed
@@ -123,6 +126,35 @@ workflow in the Actions tab.
 Real-tool tests are not repeated nightly: they run on every push to `main` that touches what
 they test ([testing](testing.md)).
 
+### When a hosted runner does not appear
+
+The macOS arm64 pool is the scarcest one GitHub hosts, and a job the scheduler cannot place
+is cancelled after about fifteen minutes **having run no step at all**: the job's annotation
+reads `The job was not acquired by Runner of type hosted even after multiple attempts`. That
+is platform capacity, not the build — nothing in the job ran, so nothing in the diff caused
+it. Left alone it costs a night: on 2026-12-16 the second macOS build was created at
+14:18:11, cancelled at 14:33:12 having run no step at all, and the night only went green
+when it was rerun by hand the next morning — fourteen hours and twelve minutes after the
+cancel, where it then got a machine in three seconds.
+
+Three things keep a night from being lost to it.
+
+| Defence | Where it lives |
+|---|---|
+| The Intel macOS target asks the Intel pool, so one nightly makes two requests on `macos-latest` (the arm64 build and the macOS install test) instead of three | `release.yml`, the `build` matrix |
+| `nightly-retry.yml` reruns a nightly whose failed jobs *all* never got a runner, and runs nothing else | `.github/workflows/nightly-retry.yml` |
+| Every job has a `timeout-minutes`, so a build that hangs fails in the night it started rather than at the six-hour ceiling | both workflows |
+
+A mixed run — one starved job beside a job that failed for its own reason — is deliberately
+left alone, and says so in a warning: `gh run rerun --failed` would retry both, and a flaky
+pass on the second attempt then hides the real break. The attempt cap (`run_attempt < 3`)
+means a permanently starved pool cannot loop.
+
+A `timeout-minutes` bounds a job once a runner has it; it does not bound the queue, which is
+why the pool split and the retry are the other two halves. To re-run by hand the owner uses
+the Actions tab: a fine-grained token without `actions: write` cannot, and neither can the
+`gh` login this repository's contributors use.
+
 ## Package managers
 
 A release carries the manifests in
@@ -183,6 +215,7 @@ the browser warnings; see [Known limits](#known-limits).
 
 - **No macOS notarisation.** Browser downloads are blocked by Gatekeeper.
 - **No Windows code signing.** SmartScreen may warn. SignPath Foundation signs open-source projects for free, if that ever matters.
+- **A nightly can wait hours for a macOS runner**, and a starved job is cancelled outright after fifteen minutes. The pool split, the retry and the job timeouts that absorb it are [above](#when-a-hosted-runner-does-not-appear).
 - **Actions are pinned by tag**, not commit.
 - **One key per platform build**, so plugins cannot ship separately yet.
 
