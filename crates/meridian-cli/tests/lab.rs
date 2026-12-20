@@ -76,7 +76,14 @@ fn scratch(test: &str, expiry: &str) -> PathBuf {
 }
 
 fn meridian(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_meridian"))
+    meridian_with(dir, args, &[])
+}
+
+/// The same, with the environment a test needs on top: the fake target's
+/// switches are read from the process environment it inherits.
+fn meridian_with(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_meridian"));
+    command
         .env("MERIDIAN_ANNOTATIONS", "off")
         .env("FAKE_TAGS", "on")
         .env(
@@ -87,9 +94,11 @@ fn meridian(dir: &Path, args: &[&str]) -> Output {
         .env_remove("MERIDIAN_RUN_ID")
         .stdin(Stdio::null())
         .args(args)
-        .current_dir(dir)
-        .output()
-        .expect("meridian runs")
+        .current_dir(dir);
+    for (name, value) in env {
+        command.env(name, value);
+    }
+    command.output().expect("meridian runs")
 }
 
 fn text(output: &Output) -> String {
@@ -478,4 +487,72 @@ fn a_kept_cell_that_failed_is_not_rerun() {
         text(&out)
     );
     assert_eq!(result["cells"][0]["rerun"], Json::Null);
+}
+
+/// The lab with one cell: a rerun of it belongs to one attempt, and not to a
+/// neighbour that would share the marker the first apply leaves.
+fn one_cell_lab() -> String {
+    r#"apiVersion: meridian/v1
+kind: Lab
+metadata:
+  name: nightly
+spec:
+  environments: [site.test.yaml]
+  matrix:
+    size: [small]
+    zone: [a]
+  concurrency: 1
+  expiry: 1h
+"#
+    .to_owned()
+}
+
+#[test]
+fn a_cell_that_fails_once_and_passes_on_its_rerun_is_flaky_and_the_run_passes() {
+    let dir = scratch("flaky", "1h");
+    fs::write(dir.join("nightly.lab.yaml"), one_cell_lab()).unwrap();
+    // The fake target fails the first apply and writes this marker, so the
+    // second attempt of the same document passes.
+    let marker = dir.join("first-attempt");
+    let out = meridian_with(
+        &dir,
+        &[
+            "lab",
+            "run",
+            "nightly.lab.yaml",
+            "--junit",
+            "lab.xml",
+            "--output",
+            "json",
+        ],
+        &[("FAKE_FAIL_ONCE", marker.to_str().unwrap())],
+    );
+    // A flake is not a failure of the run.
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+    assert!(marker.exists(), "the first apply writes its marker");
+    assert!(
+        text(&out).contains("rerunning 1 cell once"),
+        "{}",
+        text(&out)
+    );
+    let result = valid(&out, "lab-run.schema.json");
+    // The cell's own result is the first attempt's, and its rerun is carried
+    // beside it; the settled count is the one the run is judged by.
+    assert_eq!(result["cells"][0]["status"], "failed");
+    assert_eq!(result["cells"][0]["rerun"]["status"], "passed");
+    assert_eq!(result["summary"]["passed"], 0);
+    assert_eq!(result["summary"]["failed"], 0);
+    assert_eq!(result["summary"]["flaky"], 1);
+    // The JUnit agrees with the exit code: the rerun's pass, and no failure.
+    let xml = fs::read_to_string(dir.join("lab.xml")).unwrap();
+    assert!(!xml.contains("<failure"), "{xml}");
+    assert!(xml.contains(r#"failures="0""#), "{xml}");
+    // `lab list` reports what the cell settled at, not its first attempt.
+    let list = meridian(&dir, &["lab", "list", "nightly.lab.yaml"]);
+    assert_eq!(list.status.code(), Some(0), "{}", text(&list));
+    assert!(
+        text(&list).contains("flaky") && text(&list).contains("site: network [size=small, zone=a]"),
+        "{}",
+        text(&list)
+    );
 }
