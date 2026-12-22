@@ -139,7 +139,7 @@ Four things keep a night from being lost to it.
 | Defence | Where it lives |
 |---|---|
 | The Intel macOS target asks the Intel pool, so one nightly makes two requests on `macos-latest` (the arm64 build and the macOS install test) instead of three | `release.yml`, the `build` matrix |
-| `nightly-retry.yml` reruns a nightly whose failed jobs *all* never got a runner, and runs nothing else | `.github/workflows/nightly-retry.yml` |
+| `nightly-retry.yml` reruns, once and after ten minutes, a nightly whose failed jobs *all* never got a runner, and runs nothing else | `.github/workflows/nightly-retry.yml` |
 | Every job has a `timeout-minutes`, so a build that hangs fails in the night it started rather than at the six-hour ceiling | both workflows |
 | The `musl-tools` install is retried three times, so an `apt-get` exit 100 on a mirror flake does not cost a night | `release.yml`, the `build` job |
 
@@ -149,8 +149,9 @@ The timeouts are `plan` 10, `build` 90, `assemble` 30, `install` 30, `cargo-inst
 
 A mixed run — one starved job beside a job that failed for its own reason — is deliberately
 left alone, and says so in a warning: `gh run rerun --failed` would retry both, and a flaky
-pass on the second attempt then hides the real break. The attempt cap (`run_attempt < 3`)
-means a permanently starved pool cannot loop.
+pass on the second attempt then hides the real break. The retry reruns once
+(`run_attempt < 2`), ten minutes after the failure so the pool can recover; a night starved
+twice stays red, so a permanently starved pool cannot loop.
 
 A `timeout-minutes` bounds a job once a runner has it; it does not bound the queue. To re-run
 by hand, use the Actions tab: rerunning a run needs `actions: write`.

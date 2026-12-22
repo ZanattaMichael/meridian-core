@@ -8,8 +8,10 @@ name: nightly retry
 #
 # A run where any job failed for its own reason is left alone with a warning:
 # rerunning its failed jobs would retry that one too, and a flaky pass would
-# hide the break. At most two reruns (run_attempt < 3), so a pool that stays
-# starved cannot loop. docs/contributing/releasing.md#when-a-hosted-runner-does-not-appear
+# hide the break. One rerun (run_attempt < 2), ten minutes after the
+# failure so the pool has time to recover: the rerun is started with
+# GITHUB_TOKEN, whose events may not start this workflow again, so a second
+# rerun could not be relied on. docs/contributing/releasing.md#when-a-hosted-runner-does-not-appear
 
 on:
   workflow_run:
@@ -26,9 +28,9 @@ jobs:
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.event != 'pull_request' &&
       github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.run_attempt < 3
+      github.event.workflow_run.run_attempt < 2
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       actions: write # rerun the nightly's failed jobs
     env:
@@ -53,7 +55,8 @@ jobs:
           if [ "$n_failed" -eq 0 ]; then
             echo "no failed job in attempt $ATTEMPT; nothing to rerun"
           elif [ "$n_failed" -eq "$n_starved" ]; then
-            echo "every failure never got a runner; rerunning the failed jobs of run $RUN_ID"
+            echo "every failure never got a runner; rerunning the failed jobs of run $RUN_ID in 10 minutes"
+            sleep 600
             gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"
           else
             echo "::warning::nightly run $RUN_ID has $((n_failed - n_starved)) job(s) that failed on their own; not rerun"
