@@ -12,6 +12,13 @@
 //! is a shell), `PANIC` panics the runner, and
 //! `EXIT` kills the whole plugin process mid-run.
 //!
+//! `FAKE_FAIL_ONCE=<file>` fails the first apply that finds `<file>` missing,
+//! and creates it; every later apply that sees the same variable passes,
+//! whichever document it is. One marker serves the whole run, so use it with
+//! one cell and one document. `meridian lab run` reruns a cell that failed
+//! once, so this is how a test reaches a flaky cell through the real command
+//! rather than a canned result.
+//!
 //! It takes secrets, as a real target does. A secret in a param is compiled
 //! as the reference `<<secret NAME>>`, which its tool would resolve when it
 //! runs; when it runs, the values are handed to the tool in a private file,
@@ -720,6 +727,19 @@ impl Runner for FakeRunner {
         artifact: &Artifact,
         log: &dyn Log,
     ) -> Result<Applied, RunError> {
+        // The first apply that finds the marker missing fails and creates it,
+        // so the next apply (of any document) passes.
+        if let Some(marker) = std::env::var_os("FAKE_FAIL_ONCE") {
+            let marker = PathBuf::from(marker);
+            if !marker.exists() {
+                fs::write(&marker, b"the first apply failed\n")
+                    .map_err(|e| RunError::new(format!("writing {}: {e}", marker.display())))?;
+                return Err(RunError::new(format!(
+                    "the first apply was told to fail, and wrote {}",
+                    marker.display()
+                )));
+            }
+        }
         let mut state = read_state(&context.work_dir)?;
         let _secrets = hand_over_secrets(context, log)?;
         let _credential = hand_over_credential(context, log)?;
