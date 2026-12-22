@@ -1,11 +1,11 @@
-# A configuration management target takes its tool's own types beside the six, and a native name a shared type has taken is written `native/<name>`
+# A configuration management target takes its tool's own types beside the shared types, and a native name a shared type has taken is written `native/<name>`
 
 | | |
 |---|---|
 | Area | Targets |
 | Status | **proposed**: made during the work and merged, not yet accepted or changed by the owner |
 | Made in | `meridian_sdk::TypeName`, read first by every configuration management compiler; the `native-type` lint rule |
-| Where it shows | [The configuration management flavour](../reference/dsl/configuration-management.md#native-types-beside-the-six), each target's page under "beside the six", the [conformance matrix](../reference/conformance-matrix.md) |
+| Where it shows | [The configuration management flavour](../reference/dsl/configuration-management.md#native-types-beside-the-shared-types), each target's page's native-type section, the [conformance matrix](../reference/conformance-matrix.md) |
 
 ## Context
 
@@ -61,8 +61,11 @@ always dotted, refuses it with `file.managed`; cloud-init, whose modules are
 `packages` and `write_files` and not `package` and `file`, refuses it too,
 and refuses those five keys as types, so that the shared type and a module
 never write one key. The prefix is accepted only
-for the six names a shared type has taken: `native/cron` on Puppet is refused
-with `cron` as what to write, so there is one way to write each type.
+for a name a shared type has taken, and only where the tool has a bare type of
+that name: Puppet, OpenVox and Chef take `native/cron`, while Ansible, Salt and
+cloud-init refuse it as `unsupported-resource-type` and name what to write
+instead (`ansible.builtin.cron`, a dotted state such as `cron.present`, or a
+cloud-config module key).
 
 The `native-type` lint rule (info) marks every resource whose type is the
 tool's own: from that resource on, the document compiles for one target.
@@ -78,7 +81,7 @@ reason for passthrough on Puppet and Chef unmet.
 **The native name wins and the shared type is reached some other way.** A
 document that compiled for six tools would change meaning on two of them,
 and the shared dialect is the one place the language is "write once". The
-shared six are the portable vocabulary; the tool's own types are the
+shared types are the portable vocabulary; the tool's own types are the
 exception that the document opts into.
 
 **A target-named prefix, such as `puppet/file` or `chef:package`.** It says

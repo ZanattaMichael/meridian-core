@@ -53,7 +53,7 @@ What `type` and `params` mean depends on the target's category.
 The same resource compiles for any of them. `cloud-init` applies them once, on first boot
 ([its page](../targets/cloud-init.md)). These targets also take the tool's own types
 (`ansible.builtin.lineinfile`), which compile for that target only
-([native types](../reference/dsl/configuration-management.md#native-types-beside-the-six)).
+([native types](../reference/dsl/configuration-management.md#native-types-beside-the-shared-types)).
 
 **Every other target is native passthrough.** `type` is the tool's own type and
 `params` are its arguments, as the tool documents them:
