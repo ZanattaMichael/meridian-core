@@ -23,7 +23,12 @@ every environment with a teardown, and a rollback of a first apply had nothing t
   whose output names its host, and that output is still readable.
 - **A target that cannot destroy is kept, not failed.** Configuration management tools keep
   no record of what they made; their host goes with the Infrastructure that made it. A
-  stage never applied is kept too.
+  stage never applied is kept too. That example no longer covers the configuration
+  management targets: [decision
+  0061](0061-a-configuration-management-target-destroys-by-applying-the-inverse.md) gave the
+  six of them a destroy that applies the inverse of their own artifact, and [decision
+  0062](0062-a-configuration-management-document-stores-its-teardown-beside-it-and-destroy-runs-it.md)
+  made each of those documents store that teardown beside itself, for `destroy` to run.
 - **Forgotten on success.** The stage's run-state entry is removed, so `drift` reports it
   never applied. On failure it stays, so `destroy` can be run again.
 - **Asked for.** A terminal prompt, or `--yes`; refused with no terminal or with JSON output.

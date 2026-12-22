@@ -28,12 +28,15 @@ assertions written in the one expression language, over a value `stages`
 that holds what each document came to. There is no `run` block that applies,
 no hook that runs a command, and no way to change a document from a test.
 
-Two levels are built. A **compile** case is `meridian compile` with the
+Two levels were built here. A **compile** case is `meridian compile` with the
 case's data; a **plan** case is `meridian plan` in a scratch state directory
 of the case's own, emptied first, so a plan never sees what another case or
-the project itself applied. An **apply** case is not built: it needs a
-`destroy` operation and somewhere disposable to apply to, and both are
-tracked elsewhere.
+the project itself applied. [Decision
+0050](0050-a-lifecycle-case-provisions-verifies-and-always-destroys.md) added
+a third level since: a `run: lifecycle` case provisions, verifies and always
+destroys. An apply-level case of its own is still not built, and it is not
+what that case is: a case runs no hook of its own and cannot change a
+document kept, because a test keeps no record and holds no lock.
 
 The command reads every test file before running any case, and refuses a
 case that checks nothing, an assertion that reads a name it cannot read, and
