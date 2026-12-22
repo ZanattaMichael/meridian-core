@@ -58,6 +58,7 @@ jobs:
   plan:
     name: decide what this run is
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.plan.outputs.version }}
       publish: ${{ steps.plan.outputs.publish }}
@@ -103,6 +104,7 @@ jobs:
     name: build ${{ matrix.target }}
     needs: plan
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -112,7 +114,9 @@ jobs:
           - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, run: true }
           - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, run: true }
           - { target: aarch64-apple-darwin, os: macos-latest, run: true }
-          - { target: x86_64-apple-darwin, os: macos-latest, run: false }
+          # Intel macOS is built natively on the Intel pool: asking the
+          # arm64 pool for both Apple targets is what lost nightlies (#375).
+          - { target: x86_64-apple-darwin, os: macos-26-intel, run: false }
           - { target: x86_64-pc-windows-msvc, os: windows-latest, run: true }
           - { target: aarch64-pc-windows-msvc, os: windows-latest, run: false }
     env:
@@ -139,7 +143,14 @@ jobs:
       # static Linux build compiles that with the musl C compiler.
       - name: Install the musl C compiler
         if: contains(matrix.target, 'linux-musl')
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+        # Three attempts: an apt-get exit 100 is usually a mirror flake.
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools && exit 0
+            echo "::warning::musl-tools install failed (attempt $attempt of 3)"
+            sleep $((attempt * 15))
+          done
+          exit 1
 
       # A rehearsal may reuse an earlier build. A release never does: what it
       # ships is compiled from the tagged source and nothing else.
@@ -217,6 +228,7 @@ jobs:
     name: checksums, manifests and SBOMs
     needs: [plan, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
@@ -295,6 +307,7 @@ jobs:
     name: install on ${{ matrix.os }}
     needs: [plan, assemble]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -360,6 +373,7 @@ jobs:
   cargo-install:
     name: cargo install from source
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
@@ -382,6 +396,7 @@ jobs:
     name: container image
     needs: [plan, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     env:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
@@ -426,6 +441,7 @@ jobs:
     needs: [plan, assemble, install, cargo-install, image]
     if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     # An environment, so the owner can require an approval before this job
     # runs (Settings, Environments, release, Required reviewers).
     environment: release

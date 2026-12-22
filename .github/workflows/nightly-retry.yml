@@ -1,0 +1,60 @@
+name: nightly retry
+
+# Reruns a failed nightly when every job that failed is one that never got a
+# runner: cancelled with no step run, which is how GitHub ends a job its
+# hosted pool cannot place (about fifteen minutes, annotation "The job was not
+# acquired by Runner of type hosted even after multiple attempts"). Nothing in
+# such a job ran, so a rerun repeats nothing that was tried.
+#
+# A run where any job failed for its own reason is left alone with a warning:
+# rerunning its failed jobs would retry that one too, and a flaky pass would
+# hide the break. At most two reruns (run_attempt < 3), so a pool that stays
+# starved cannot loop. docs/contributing/releasing.md#when-a-hosted-runner-does-not-appear
+
+on:
+  workflow_run:
+    workflows: [nightly]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  retry:
+    name: rerun a nightly lost to a missing runner
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write # rerun the nightly's failed jobs
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      - name: Rerun if every failure is a job that never started
+        run: |
+          jobs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs')"
+          # Failed = did not succeed and was not skipped (a job skipped
+          # because what it needs failed is not a failure of its own).
+          failed="$(jq '[.[] | select(.conclusion != "success" and .conclusion != "skipped")]' <<< "$jobs")"
+          starved="$(jq '[.[] | select(.conclusion == "cancelled" and ((.steps // []) | length) == 0)]' <<< "$failed")"
+          n_failed="$(jq length <<< "$failed")"
+          n_starved="$(jq length <<< "$starved")"
+          {
+            echo "Nightly run $RUN_ID, attempt $ATTEMPT: $n_failed failed, $n_starved never got a runner."
+            jq -r '.[] | "- \(.name): \(.conclusion), \((.steps // []) | length) steps"' <<< "$failed"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$n_failed" -eq 0 ]; then
+            echo "no failed job in attempt $ATTEMPT; nothing to rerun"
+          elif [ "$n_failed" -eq "$n_starved" ]; then
+            echo "every failure never got a runner; rerunning the failed jobs of run $RUN_ID"
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"
+          else
+            echo "::warning::nightly run $RUN_ID has $((n_failed - n_starved)) job(s) that failed on their own; not rerun"
+          fi
