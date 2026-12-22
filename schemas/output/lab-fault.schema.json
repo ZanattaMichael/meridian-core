@@ -1,0 +1,147 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/ZanattaMichael/meridian-core/schemas/output/lab-fault.schema.json",
+  "title": "lab fault",
+  "description": "One fault proved against the environment a lifecycle case provisions: the fault, the case it broke, and the result of the proof.",
+  "type": "object",
+  "properties": {
+    "command": {
+      "type": "string",
+      "const": "lab fault",
+      "description": "The subcommand as it is typed"
+    },
+    "ok": {
+      "type": "boolean",
+      "description": "Whether the command did what was asked: false means it exited 1, or 130 when interrupted"
+    },
+    "fault": {
+      "type": "string",
+      "description": "The fault's name, from its metadata"
+    },
+    "environment": {
+      "type": "string",
+      "description": "The Test file the case came from, by its metadata name"
+    },
+    "run": {
+      "type": "string",
+      "description": "The run id the proof ran under; empty when it could not run"
+    },
+    "result": {
+      "type": "object",
+      "description": "The proof as a test case: what the case did and what the run reported",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The fault's name"
+        },
+        "run": {
+          "type": "string",
+          "enum": [
+            "lifecycle"
+          ],
+          "description": "A fault always breaks a lifecycle case"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "failed",
+            "error"
+          ],
+          "description": "passed: the fault surfaced as it was expected to; failed: it did not; error: the case could not run"
+        },
+        "runId": {
+          "type": "string",
+          "description": "What the case's documents read as meridian.run.id; empty when it could not run"
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Why the proof failed or could not run, one line each; empty when it passed"
+        },
+        "documents": {
+          "type": "array",
+          "description": "The documents the case applied, each with name, target and outcome; empty for a fault, which runs the case's own lifecycle",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "phases": {
+          "type": "array",
+          "description": "Each phase the proof ran, in order",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "passed",
+                  "failed",
+                  "error"
+                ]
+              },
+              "failures": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "millis": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "name",
+              "status",
+              "failures",
+              "millis"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "millis": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How long the proof took"
+        }
+      },
+      "required": [
+        "name",
+        "run",
+        "status",
+        "runId",
+        "failures",
+        "documents",
+        "phases",
+        "millis"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "command",
+    "ok",
+    "fault",
+    "environment",
+    "run",
+    "result"
+  ],
+  "additionalProperties": false
+}

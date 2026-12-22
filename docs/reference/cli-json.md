@@ -587,6 +587,19 @@ with `dir`, `name`, `runId`, `outcome` and `error`; `destroyed` is a leak) and a
 failed or could not run, or the run leaked. The same object, without `command` and `ok`, is
 `results.json` in the run directory. Schema: `schemas/output/lab-report.schema.json`.
 
+### `lab fault`
+
+`lab fault`: `fault` (its name), `environment` (the Test file the case came from, by its
+metadata name), `run` (the run id, empty when the proof could not run) and `result`, the proof
+as [a test case](#test) with `name`, `run` (`lifecycle` — a fault always breaks a case),
+`status` (`passed` when the fault surfaced as it was expected to, `failed` when it did not,
+`error` when the case could not run), `runId`, `failures`, `documents` (empty: a fault runs
+the case's own lifecycle), `phases` and `millis`. `ok` is false when the proof failed or could
+not run. A fault that is refused before it runs — an unknown `--case`, a Test file with no
+lifecycle case — prints the shared error object instead (see
+[when the command fails before it has a result](#when-the-command-fails-before-it-has-a-result)).
+Schema: `schemas/output/lab-fault.schema.json`.
+
 ## In a pipeline
 
 A pull request job that fails only on error:

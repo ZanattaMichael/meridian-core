@@ -557,3 +557,132 @@ fn a_cell_that_fails_once_and_passes_on_its_rerun_is_flaky_and_the_run_passes() 
         text(&list)
     );
 }
+
+// `meridian lab fault --output json` is one object, declared by a schema.
+
+/// The document a fault breaks: its content comes from a data file the
+/// injection rewrites, so a fault that rewrites it makes the apply fail.
+const FAULT_SITE: &str = r#"apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: site
+spec:
+  target: fake
+  resources:
+    - id: motd
+      type: file
+      params:
+        content: "${{ data.text }}"
+"#;
+
+/// The environment one fault case provisions and destroys.
+const FAULT_TEST: &str = r#"apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: env
+spec:
+  documents: [site.yaml]
+  data: [site.data.yaml]
+  cases:
+    - name: fresh
+      run: lifecycle
+"#;
+
+/// A fault that rewrites the data file and expects the apply to fail because
+/// of it. The injection names the data file by absolute path: it runs from the
+/// proof's own working directory, not the fixture's.
+fn fault_file(dir: &Path) -> String {
+    let data = dir.join("site.data.yaml").display().to_string();
+    format!(
+        "\
+apiVersion: meridian/v1
+kind: Fault
+metadata:
+  name: content-turns-fail
+spec:
+  applies: {{ category: infrastructure }}
+  inject:
+    command: [sh, -c, \"printf 'text: FAIL\\n' > {data}\"]
+  expect:
+    run: failed
+    cause: resource-failed
+    resource: data.json
+    diagnose: {{ first: data.json }}
+"
+    )
+}
+
+fn fault_scratch(test: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("lab-fault")
+        .join(test);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("site.yaml"), FAULT_SITE).unwrap();
+    fs::write(dir.join("site.test.yaml"), FAULT_TEST).unwrap();
+    fs::write(dir.join("site.data.yaml"), "text: welcome\n").unwrap();
+    fs::write(dir.join("content-turns-fail.fault.yaml"), fault_file(&dir)).unwrap();
+    dir
+}
+
+#[test]
+fn a_fault_proof_prints_one_object_matching_its_schema() {
+    let dir = fault_scratch("proven");
+    let out = meridian(
+        &dir,
+        &[
+            "lab",
+            "fault",
+            "content-turns-fail.fault.yaml",
+            "--environment",
+            "site.test.yaml",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let object = valid(&out, "lab-fault.schema.json");
+    assert_eq!(object["command"], "lab fault");
+    assert_eq!(object["ok"], true);
+    assert_eq!(object["fault"], "content-turns-fail");
+    assert_eq!(object["environment"], "env");
+    assert_eq!(object["result"]["run"], "lifecycle");
+    assert_eq!(object["result"]["status"], "passed");
+    assert!(object["result"]["runId"].is_string());
+    // The proof destroyed its environment, so the case's own directory is gone.
+    assert!(!dir
+        .join(".meridian/faults/content-turns-fail/env/fresh")
+        .exists());
+}
+
+#[test]
+fn a_refused_fault_prints_the_shared_error_object() {
+    let dir = fault_scratch("refused");
+    let out = meridian(
+        &dir,
+        &[
+            "lab",
+            "fault",
+            "content-turns-fail.fault.yaml",
+            "--environment",
+            "site.test.yaml",
+            "--case",
+            "none",
+            "--output",
+            "json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    // A fault that never ran has no result, so it prints the object every
+    // command prints when it failed before it had one.
+    let object = valid(&out, "error.schema.json");
+    assert_eq!(object["command"], "lab fault");
+    assert_eq!(object["ok"], false);
+    assert!(
+        object["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("--case none"),
+        "{object}"
+    );
+}
