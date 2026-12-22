@@ -540,6 +540,7 @@ fn a_cell_that_fails_once_and_passes_on_its_rerun_is_flaky_and_the_run_passes() 
     // beside it; the settled count is the one the run is judged by.
     assert_eq!(result["cells"][0]["status"], "failed");
     assert_eq!(result["cells"][0]["rerun"]["status"], "passed");
+    // A flaky cell is counted under `flaky` only, not also under `passed`.
     assert_eq!(result["summary"]["passed"], 0);
     assert_eq!(result["summary"]["failed"], 0);
     assert_eq!(result["summary"]["flaky"], 1);

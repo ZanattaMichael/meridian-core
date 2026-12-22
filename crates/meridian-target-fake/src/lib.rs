@@ -12,10 +12,12 @@
 //! is a shell), `PANIC` panics the runner, and
 //! `EXIT` kills the whole plugin process mid-run.
 //!
-//! `FAKE_FAIL_ONCE=<file>` fails the first apply of a document and writes
-//! that file, so applying the same document again passes. `meridian lab run`
-//! reruns a cell that failed once, so this is how a test reaches a flaky cell
-//! through the real command rather than a canned result.
+//! `FAKE_FAIL_ONCE=<file>` fails the first apply that finds `<file>` missing,
+//! and creates it; every later apply that sees the same variable passes,
+//! whichever document it is. One marker serves the whole run, so use it with
+//! one cell and one document. `meridian lab run` reruns a cell that failed
+//! once, so this is how a test reaches a flaky cell through the real command
+//! rather than a canned result.
 //!
 //! It takes secrets, as a real target does. A secret in a param is compiled
 //! as the reference `<<secret NAME>>`, which its tool would resolve when it
@@ -725,8 +727,8 @@ impl Runner for FakeRunner {
         artifact: &Artifact,
         log: &dyn Log,
     ) -> Result<Applied, RunError> {
-        // A document whose first apply was told to fail, so a rerun of it can
-        // pass: the marker file is what makes the second attempt different.
+        // The first apply that finds the marker missing fails and creates it,
+        // so the next apply (of any document) passes.
         if let Some(marker) = std::env::var_os("FAKE_FAIL_ONCE") {
             let marker = PathBuf::from(marker);
             if !marker.exists() {
