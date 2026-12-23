@@ -2,7 +2,7 @@
 
 `ansible`, `puppet`, `openvox`, `chef`, `salt` and `cloud-init` share nine types. Puppet notes
 hold for `openvox`. Anything outside the tables is refused. For more, use the
-tool's own type ([native types](dsl/configuration-management.md#native-types-beside-the-six)).
+tool's own type ([native types](dsl/configuration-management.md#native-types-beside-the-shared-types)).
 
 Param kinds are checked once, the same on every target: text for names (`name`, `path`, `mode`,
 `shell`), booleans for flags (`enabled`, `system`, `append`), integers for `uid` and `gid`,

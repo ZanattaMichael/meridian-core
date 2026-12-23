@@ -14,7 +14,7 @@ Rules of [`meridian lint`](../tooling/linter.md), also shown by the
 | [`unguarded-exec`](#unguarded-exec) | info | | an `exec` that runs on every apply |
 | [`unreferenceable-id`](#unreferenceable-id) | warning | | a resource id that cannot be used in a `${...}` reference |
 | [`unsafe-document-name`](#unsafe-document-name) | warning | | a `metadata.name` with characters that do not belong in a file name |
-| [`native-type`](#native-type) | info | | a resource using the tool's own type on a target that shares the six types |
+| [`native-type`](#native-type) | info | | a resource using the tool's own type on a target that shares the nine types |
 | [`non-portable-runtime-condition`](#non-portable-runtime-condition) | warning | | a `runtimeWhen`, which only some targets read |
 | [`unused-resource-set-host`](#unused-resource-set-host) | info | | `targetHost` fields its `from` does not read |
 
@@ -164,7 +164,7 @@ Use letters, digits, `.`, `_` and `-`. `meridian validate` refuses others.
 ## `native-type`
 
 **Info.** A resource uses the tool's own type on a target that shares the
-six configuration management types.
+nine configuration management types.
 
 ```yaml
 - id: workers
@@ -176,7 +176,7 @@ six configuration management types.
 ```
 
 A type such as `ansible.builtin.lineinfile` or `native/file`
-([native types](dsl/configuration-management.md#native-types-beside-the-six)) ties the
+([native types](dsl/configuration-management.md#native-types-beside-the-shared-types)) ties the
 document to one target. Marks where it stops being portable, and names the shared type that
 does the same when there is one (`ansible.builtin.apt` → `package`, `pkg.installed` →
 `package`, `native/file` → `file`). `meridian validate --portable` refuses it outright.

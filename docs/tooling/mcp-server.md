@@ -152,7 +152,9 @@ See [decision 0035](../decisions/0035-the-mcp-server-is-a-read-only-subcommand.m
 Tasks in
 [`tools/mcp_eval/`](https://github.com/ZanattaMichael/meridian-core/tree/main/tools/mcp_eval)
 measure whether a small model does better with the server; `check.py` scores answers. They
-run on demand, not in CI. No results are recorded yet.
+run on demand, not in CI. No result is recorded, and none is planned from this repository:
+a run needs model access supplied from outside it ([decision
+0035](../decisions/0035-the-mcp-server-is-a-read-only-subcommand.md)).
 
 CI tests the protocol in `crates/meridian-mcp/tests/protocol.rs` and
 `crates/meridian-cli/tests/mcp.rs`.
