@@ -686,3 +686,42 @@ fn a_refused_fault_prints_the_shared_error_object() {
         "{object}"
     );
 }
+
+#[test]
+fn a_kept_fault_with_a_probe_prints_its_skipped_phases_within_its_schema() {
+    let dir = fault_scratch("kept");
+    // A probe is parsed but not asserted yet, so the proof skips it.
+    let fault = dir.join("content-turns-fail.fault.yaml");
+    let mut body = fs::read_to_string(&fault).unwrap();
+    body.push_str("    probe: motd-content\n");
+    fs::write(&fault, body).unwrap();
+    let out = meridian(
+        &dir,
+        &[
+            "lab",
+            "fault",
+            "content-turns-fail.fault.yaml",
+            "--environment",
+            "site.test.yaml",
+            "--keep",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let object = valid(&out, "lab-fault.schema.json");
+    assert_eq!(object["result"]["status"], "passed");
+    let phases = object["result"]["phases"].as_array().unwrap();
+    let status = |name: &str| {
+        phases
+            .iter()
+            .find(|p| p["name"] == name)
+            .map(|p| p["status"].clone())
+    };
+    assert_eq!(status("probe"), Some("skipped".into()), "{object}");
+    assert_eq!(status("destroy"), Some("skipped".into()), "{object}");
+    // --keep leaves the case's directory; the test removes it.
+    let kept = dir.join(".meridian/faults/content-turns-fail/env/fresh");
+    assert!(kept.exists());
+    fs::remove_dir_all(&dir).unwrap();
+}

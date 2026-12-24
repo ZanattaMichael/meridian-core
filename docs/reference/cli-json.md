@@ -594,8 +594,12 @@ metadata name), `run` (the run id, empty when the proof could not run) and `resu
 as [a test case](#test) with `name`, `run` (`lifecycle` — a fault always breaks a case),
 `status` (`passed` when the fault surfaced as it was expected to, `failed` when it did not,
 `error` when the case could not run), `runId`, `failures`, `documents` (empty: a fault runs
-the case's own lifecycle), `phases` and `millis`. `ok` is false when the proof failed or could
-not run. A fault that is refused before it runs — an unknown `--case`, a Test file with no
+the case's own lifecycle), `phases` and `millis`. `phases` are not a lifecycle case's
+`provision`/`verify`/`destroy`: a fault runs `provision`, `inject`, `check`, `probe` and
+`knownFailure` (only when the fault expects them), `diagnose` and `destroy`, each `passed`,
+`failed` or `skipped` — `destroy` under `--keep`, and `probe` and `knownFailure` always, as
+neither is asserted yet; a skipped phase's `failures` says why. `ok` is false when the proof
+failed or could not run. A fault that is refused before it runs — an unknown `--case`, a Test file with no
 lifecycle case — prints the shared error object instead (see
 [when the command fails before it has a result](#when-the-command-fails-before-it-has-a-result)).
 Schema: `schemas/output/lab-fault.schema.json`.

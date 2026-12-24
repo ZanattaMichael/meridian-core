@@ -81,20 +81,30 @@
         },
         "phases": {
           "type": "array",
-          "description": "Each phase the proof ran, in order",
+          "description": "Each phase the proof ran, in order: provision, inject, check, probe and knownFailure (only when the fault expects them), diagnose, destroy",
           "items": {
             "type": "object",
             "properties": {
               "name": {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "provision",
+                  "inject",
+                  "check",
+                  "probe",
+                  "knownFailure",
+                  "diagnose",
+                  "destroy"
+                ]
               },
               "status": {
                 "type": "string",
                 "enum": [
                   "passed",
                   "failed",
-                  "error"
-                ]
+                  "skipped"
+                ],
+                "description": "skipped: destroy under --keep, or probe and knownFailure, which are not asserted yet; failures then says why"
               },
               "failures": {
                 "type": "array",
