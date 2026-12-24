@@ -25,8 +25,9 @@ A test is a document, `kind: Test`, with the same `apiVersion` and
 list of cases; each case gives data and a level, and checks what came out
 through structured expectations (`outcome`, `rule`, `files`, `changes`) and
 assertions written in the one expression language, over a value `stages`
-that holds what each document came to. There is no `run` block that applies,
-no hook that runs a command, and no way to change a document from a test.
+that holds what each document came to. There is no hook that runs a command
+and no way to change a project's kept document from a test; only a
+`run: lifecycle` case (0050) applies, in its own scratch state.
 
 Two levels were built here. A **compile** case is `meridian compile` with the
 case's data; a **plan** case is `meridian plan` in a scratch state directory
@@ -34,9 +35,9 @@ of the case's own, emptied first, so a plan never sees what another case or
 the project itself applied. [Decision
 0050](0050-a-lifecycle-case-provisions-verifies-and-always-destroys.md) added
 a third level since: a `run: lifecycle` case provisions, verifies and always
-destroys. An apply-level case of its own is still not built, and it is not
-what that case is: a case runs no hook of its own and cannot change a
-document kept, because a test keeps no record and holds no lock.
+destroys. No case changes a document kept, because a test writes no record
+or lock in the project's state; a lifecycle case keeps its own in its
+scratch directory.
 
 The command reads every test file before running any case, and refuses a
 case that checks nothing, an assertion that reads a name it cannot read, and
@@ -51,8 +52,8 @@ nor runs them.
 
 The results are text for a person, one JSON object for a machine, and JUnit
 XML for a pipeline engine, written by the command itself rather than through
-the run reports, because a test is not a run: it keeps no record and holds no
-lock.
+the run reports, because a test is not a run: it writes no record or lock in
+the project's state.
 
 ### What the owner may change
 
@@ -72,8 +73,8 @@ words, and whether a case with no checks should be allowed as a smoke test.
   read by one command, so it is parsed by that command's crate, from the same
   YAML reader.
 - **Recording each case as a run**, with the lock and the record. A test
-  changes nothing, and a hundred test runs in the record would bury the
-  applies that matter.
+  changes nothing the project keeps, and a hundred test runs in the record
+  would bury the applies that matter.
 - **The refusal's rule from the stage report.** The orchestrator reports a
   refusal as text; the test reads the rule and the resource back out of that
   text, as `meridian compile` prints it. Carrying them as fields of the
