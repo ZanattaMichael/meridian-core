@@ -8,6 +8,9 @@ name: nightly
 # `releases/latest`, no Sigstore signature (the install scripts accept only a
 # signature made for a `v*` tag), no image pushed, no package-manager files
 # sent. It carries GitHub build provenance. docs/contributing/releasing.md#nightly
+#
+# A night whose only failures are jobs that never got a runner is rerun by
+# nightly-retry.yml. docs/contributing/releasing.md#when-a-hosted-runner-does-not-appear
 
 on:
   schedule:
@@ -40,6 +43,7 @@ jobs:
   plan:
     name: decide whether to build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       build: ${{ steps.plan.outputs.build }}
       version: ${{ steps.plan.outputs.version }}
@@ -99,6 +103,7 @@ jobs:
     needs: [plan, build]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write # replace the release and its tag
       id-token: write # build provenance

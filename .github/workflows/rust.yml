@@ -58,11 +58,14 @@ jobs:
   platforms:
     name: clippy and test on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # The Intel Mac is slower than the arm64 one it replaced.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        # macOS on the Intel pool: GitHub's arm64 macOS pool cancels about a
+        # quarter of the jobs asked of it without running them (#375).
+        os: [windows-latest, macos-26-intel]
     steps:
       - uses: actions/checkout@v7
 
