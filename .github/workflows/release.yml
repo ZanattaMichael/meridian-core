@@ -113,10 +113,11 @@ jobs:
           # decides whether the archive is tried out here.
           - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, run: true }
           - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, run: true }
-          - { target: aarch64-apple-darwin, os: macos-latest, run: true }
-          # Intel macOS is built natively on the Intel pool: asking the
-          # arm64 pool for both Apple targets is what lost nightlies (#375).
-          - { target: x86_64-apple-darwin, os: macos-26-intel, run: false }
+          # Both Apple targets build on the Intel pool: GitHub's arm64 macOS
+          # pool cancels about a quarter of the jobs asked of it without
+          # running them (#375). arm64 is cross-compiled and not run.
+          - { target: aarch64-apple-darwin, os: macos-26-intel, run: false }
+          - { target: x86_64-apple-darwin, os: macos-26-intel, run: true }
           - { target: x86_64-pc-windows-msvc, os: windows-latest, run: true }
           - { target: aarch64-pc-windows-msvc, os: windows-latest, run: false }
     env:
@@ -311,7 +312,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-26-intel, windows-latest]
     env:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:

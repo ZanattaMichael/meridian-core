@@ -34,10 +34,11 @@ you publish it.
 | `publish` | signatures, attestations, the pushed image, the draft release | runs only in a release |
 
 Targets: `x86_64` and `aarch64` for `unknown-linux-musl` (static), `apple-darwin` and
-`pc-windows-msvc`. arm64 Windows is cross-compiled and not run in CI. x86-64 macOS is built
-natively on the Intel macOS runner (`macos-26-intel`) and is not run either — the arm64
-macOS pool is the scarcest one GitHub hosts, and asking it for both Apple targets is what
-loses a nightly ([below](#when-a-hosted-runner-does-not-appear)).
+`pc-windows-msvc`. arm64 Windows is cross-compiled and not run in CI. Both macOS targets
+build on the Intel macOS runner (`macos-26-intel`): x86-64 natively and run, arm64
+cross-compiled and not run. No CI job asks GitHub's arm64 macOS pool for a runner
+([below](#when-a-hosted-runner-does-not-appear)).
+GitHub ends Intel macOS runners when the macOS 15 image retires (fall 2027).
 Profile `dist` (stripped, thin LTO), no build cache.
 
 ## How the plugins are signed
@@ -134,11 +135,14 @@ even after multiple attempts`. That is platform capacity, not the build — noth
 ran, so nothing in the diff caused it — and without a rerun the night stays red until someone
 starts one.
 
+From 2026-12-01 to 2026-12-24, 41 of 173 jobs on `macos-latest` (arm64) were cancelled this
+way, and 0 of 9 on `macos-26-intel`.
+
 Four things keep a night from being lost to it.
 
 | Defence | Where it lives |
 |---|---|
-| The Intel macOS target asks the Intel pool, so one nightly makes two requests on `macos-latest` (the arm64 build and the macOS install test) instead of three | `release.yml`, the `build` matrix |
+| Every macOS job (both Apple builds, the macOS install test, `clippy and test` on macOS) runs on the Intel pool, `macos-26-intel`, never on `macos-latest` | `release.yml`, `rust.yml` |
 | `nightly-retry.yml` reruns, once and after ten minutes, a nightly whose failed jobs *all* never got a runner, and runs nothing else | `.github/workflows/nightly-retry.yml` |
 | Every job has a `timeout-minutes`, so a build that hangs fails in the night it started rather than at the six-hour ceiling | both workflows |
 | The `musl-tools` install is retried three times, so an `apt-get` exit 100 on a mirror flake does not cost a night | `release.yml`, the `build` job |
@@ -216,7 +220,7 @@ the browser warnings; see [Known limits](#known-limits).
 
 - **No macOS notarisation.** Browser downloads are blocked by Gatekeeper.
 - **No Windows code signing.** SmartScreen may warn. SignPath Foundation signs open-source projects for free, if that ever matters.
-- **A macOS job the hosted pool cannot place is cancelled after about fifteen minutes having run no step**, and the night stays red until it is rerun. The pool split, the retry and the job timeouts that absorb it are [above](#when-a-hosted-runner-does-not-appear).
+- **The arm64 macOS build is never run in CI.** It is cross-compiled on the Intel runner, because GitHub's arm64 macOS pool cancels jobs it cannot place ([above](#when-a-hosted-runner-does-not-appear)). Intel macOS runners end in fall 2027.
 - **Actions are pinned by tag**, not commit.
 - **One key per platform build**, so plugins cannot ship separately yet.
 
