@@ -59,7 +59,8 @@ compiles.
 
 Whether `plan` belongs in the first version at all; whether the server should also
 ship as a separate binary; and the model test set's results, which need model access
-and are recorded on the page once run.
+supplied from outside the repository. No result is recorded: [the page](../tooling/mcp-server.md#how-we-know-it-works)
+says so rather than promising one.
 
 ## Alternatives
 

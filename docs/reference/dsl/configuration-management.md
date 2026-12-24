@@ -22,7 +22,7 @@ machine.
 | `cloud-init` | the shared types, limited to what a first boot can do, and any cloud-config module (`ntp`) | [cloud-init](../../targets/cloud-init.md) |
 | `dsc` | DSC's own resources | [dsc](../../targets/dsc.md) |
 
-Two dialects. Shared-dialect targets also take [native types](#native-types-beside-the-six).
+Two dialects. Shared-dialect targets also take [native types](#native-types-beside-the-shared-types).
 
 ## The shared dialect: nine types
 
@@ -104,29 +104,30 @@ refused; `$${` is a literal `${`
 
 See [its page](../../targets/cloud-init.md) and [resource types](../resource-types.md).
 
-## Native types beside the six
+## Native types beside the shared types
 
-A `type` that is not one of the six is the tool's own type, with `params` passed through
-unchanged. The tool refuses unknown arguments when it runs; with a
+A `type` that is not one of the shared types is the tool's own type, with `params`
+passed through unchanged. The tool refuses unknown arguments when it runs; with a
 [synced schema](../../tooling/schema-sync.md) the editor and `meridian lint` flag them.
 
 | Target | The native `type` is | Example | `state` | When notified |
 |---|---|---|---|---|
 | `ansible` | the module's fully qualified collection name | `ansible.builtin.lineinfile`, `community.general.ufw` | the module's `state` argument | runs the task again (`run`) |
-| `puppet`, `openvox` | the type as a declaration names it, `native/<name>` for the six | `augeas`, `mysql::db`, `native/cron` | the type's `ensure` | refreshed (`refresh`) |
-| `chef` | the resource as a recipe names it, `native/<name>` for five (`execute` has no prefix) | `template`, `apt_update`, `native/package` | the resource's `action` | takes the action word as written |
+| `puppet`, `openvox` | the type as a declaration names it, `native/<name>` for any shared name | `augeas`, `mysql::db`, `native/cron` | the type's `ensure` | refreshed (`refresh`) |
+| `chef` | the resource as a recipe names it, `native/<name>` for any shared name but `exec`, which is `execute` | `template`, `apt_update`, `native/package` | the resource's `action` | takes the action word as written |
 | `salt` | the state function, dotted; `native/<name>` refused with the dotted name | `pkgrepo.managed`, `file.symlink` | refused: the function is the state | watches the notifier (`watch`) |
-| `cloud-init` | the cloud-config key; `native/<name>` refused, as are the five keys the six write | `ntp`, `timezone`, `bootcmd` | refused: the module's keys say what it does | refused: applied once |
+| `cloud-init` | the cloud-config key; `native/<name>` refused, as are the keys the shared types write | `ntp`, `timezone`, `bootcmd` | refused: the module's keys say what it does | refused: applied once |
 
 Rules:
 
 - **A bare word is the shared type.** A dotted or namespaced name is the tool's.
 - **A native type whose bare name a shared type has taken is written
   `native/<name>`**: `native/file` is the tool's own `file`, with every
-  attribute the shared type does not take. The prefix is accepted only for the
-  six names, and only where the tool has a bare type of that name; a target
-  whose types are always fully qualified refuses it and says what to write
-  (`ansible.builtin.file` on Ansible).
+  attribute the shared type does not take. The prefix is accepted only for a
+  name a shared type has taken, and only where the tool has a bare type of that
+  name; a target whose types are always fully qualified refuses it and says
+  what to write (`ansible.builtin.file` on Ansible, `file.managed` on Salt, the
+  cloud-config key on cloud-init).
 - **`dependsOn`, `notifies` and `runtimeWhen` work where the tool can honour them.** The
   target page says what is refused.
 - **A native type makes the document single-target.** The
@@ -160,7 +161,7 @@ See each target's page and
 
 ## The native dialect: DSC
 
-`dsc` takes DSC's own resources, not the six types.
+`dsc` takes DSC's own resources, not the shared types.
 
 | | |
 |---|---|
