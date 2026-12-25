@@ -44,6 +44,13 @@ in the same DSL, with each resource in the tool's `absent` state and a `service`
 disabled, in the reverse of the document's order. Commit it with the source. `plan` writes
 nothing. `destroy` runs the stored document, so a hand-adjustment persists.
 
+The stored teardown is the inverse of what was applied, conditions included
+([decision 0074](../decisions/0074-a-stored-teardown-is-the-inverse-of-what-the-apply-compiled.md)):
+each `when` is decided against the apply's `--data` and `--set`, and a resource whose `when` was
+false is not in it, so `destroy` never removes what the apply did not make. A document whose
+`spec.when` was false stores none. `runtimeWhen` is carried, so the tool removes a resource only
+where its condition holds.
+
 An entry names what the tool matches what it made by — a `cron` by `name` and `user`, a
 `packageRepository` by `name` and `format` — and carries, beside that, every param the stored
 document needs to compile and every param the tool builds its match from: a `cron`'s `command`, a
@@ -56,15 +63,19 @@ place and named. A document whose every resource is left in place — only an `e
 types — stores no teardown at all, because an empty `resources:` list is not a document; `destroy`
 then runs the target's own inverse and names what it cannot remove.
 
-The file's first line records two hashes: the source file it was computed from (`source=`) and
-what Meridian wrote below the line (`body=`). Line endings are ignored, so a CRLF checkout matches.
-They tell Meridian whether the source changed and whether the file was edited; a Meridian upgrade
-that changes the inverse's text alone counts as neither:
+The file's first line records three hashes: the source file it was computed from (`source=`), the
+apply's data without Meridian's own `meridian` key (`data=`), and what Meridian wrote below the
+line (`body=`). No secret is in the data hash. Line endings are ignored, so a CRLF checkout
+matches. They tell Meridian whether the source or the data changed and whether the file was
+edited; a Meridian upgrade that changes the inverse's text alone counts as neither. `destroy` and
+`plan --destroy` compare the source only: a destroy runs what the last apply stored, whatever data
+it is given.
 
-| The source since the file was written | File unedited | File edited (or written by hand, with no hash line) |
+| Since the file was written | File unedited | File edited (or written by hand, with no hash line) |
 |---|---|---|
-| unchanged | runs | runs |
-| changed | rewritten from the source by `apply` and `destroy`, then runs | never overwritten; `destroy` refuses and names the resources that differ, unless `--yes`; `apply` and `plan --destroy` warn |
+| source and data unchanged | runs | runs |
+| data changed, source unchanged (`apply` only) | rewritten by `apply` | never overwritten; `apply` warns |
+| source changed | rewritten from the source by `apply` and `destroy`, then runs | never overwritten; `destroy` refuses and names the resources that differ, unless `--yes`; `apply` and `plan --destroy` warn |
 
 A refused destroy writes nothing, not even the teardowns it would have rewritten. To recover,
 update the teardown, delete it, or run `meridian destroy --yes` to run it as it is. With no stored teardown, `destroy` runs the target's own inverse, derived from its

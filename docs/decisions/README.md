@@ -103,3 +103,4 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [`diagnose --against` compares a failed run with the last good one](0070-diagnose-against-compares-with-the-last-good-run.md) | Runs | proposed |
 | [A probe is its own call, and it shares `Check`'s result](0071-a-probe-is-its-own-call-and-shares-checks-result.md) | Plugins | proposed |
 | [A sweep by tag deletes by cloud id, and never runs a plugin](0072-a-sweep-by-tag-deletes-by-cloud-id-and-never-runs-a-plugin.md) | Testing | proposed |
+| [A stored teardown is the inverse of what the apply compiled](0074-a-stored-teardown-is-the-inverse-of-what-the-apply-compiled.md) | Targets | accepted |

@@ -16,7 +16,10 @@
 use meridian_value::{Value, SENSITIVE};
 use meridian_yaml::{write, Yaml};
 
-use crate::types::{Resource, ResourceSet, TargetHost};
+use crate::condition::Data;
+use crate::error::Error;
+use crate::resolve::{resolve, Resolution};
+use crate::types::{Document, Resource, ResourceSet, TargetHost};
 
 /// The configuration management targets whose tools keep no record of what
 /// they made, and so destroy by compiling the document's inverse.
@@ -105,6 +108,33 @@ pub fn document(doc: &ResourceSet) -> Option<(String, Vec<Kept>)> {
         name = doc.metadata.name,
     );
     Some((format!("{header}{}", write(&document)), kept))
+}
+
+/// [`document`] for what an `apply` given `data` compiles: the inverse of the
+/// resources whose compile-time `when` held, so a resource the run never made
+/// is never removed (decision 0074). `Ok(None)` also when the document's own
+/// `spec.when` is false: the run applies nothing of it.
+///
+/// Only the conditions are decided against `data`; every other value is
+/// carried from the source as it is written, as [`document`] carries it. A
+/// document that does not resolve against `data` is the error the run's
+/// compile reports too.
+pub fn applied(doc: &ResourceSet, data: &Data) -> Result<Option<(String, Vec<Kept>)>, Error> {
+    if !is_configuration_management(&doc.spec.target) {
+        return Ok(None);
+    }
+    let resolved = match resolve(&Document::ResourceSet(doc.clone()), data)? {
+        Resolution::Kept { document, .. } => document,
+        Resolution::Skipped { .. } => return Ok(None),
+    };
+    let ran: std::collections::BTreeSet<&str> =
+        resolved.resources().iter().map(|r| r.id.as_str()).collect();
+    let mut pruned = doc.clone();
+    pruned
+        .spec
+        .resources
+        .retain(|r| ran.contains(r.id.as_str()));
+    Ok(document(&pruned))
 }
 
 /// One resource's inverse: its id, its type, the absent state, and the
@@ -586,7 +616,7 @@ mod tests {
     }
 
     #[test]
-    fn a_when_is_carried_into_the_inverse() {
+    fn a_runtime_when_is_carried_into_the_inverse() {
         let mut job = resource("pkg", "package", &[("name", "httpd")]);
         job.runtime_when = "ansible_os_family == 'RedHat'".to_owned();
         let (text, kept) = document(&set("ansible", vec![job])).unwrap();
@@ -609,5 +639,43 @@ mod tests {
         assert!(text.contains("type: mount"), "{text}");
         assert!(text.contains("path: /mnt/data"), "{text}");
         assert!(text.contains("state: absent"), "{text}");
+    }
+
+    #[test]
+    fn a_resource_whose_when_was_false_is_not_in_the_applied_teardown() {
+        let mut guarded = resource("debug_pkg", "package", &[("name", "strace")]);
+        guarded.when = "data.debug == true".to_owned();
+        let plain = resource("web_pkg", "package", &[("name", "httpd")]);
+        let doc = set("ansible", vec![plain, guarded]);
+        let off = Data::from([("debug".to_owned(), Value::Bool(false))]);
+        let (text, kept) = applied(&doc, &off).unwrap().unwrap();
+        assert!(kept.is_empty(), "{kept:?}");
+        assert!(text.contains("id: web_pkg"), "{text}");
+        assert!(!text.contains("debug_pkg"), "the run never made it: {text}");
+        // The data the apply was given decides it, not the source alone.
+        let on = Data::from([("debug".to_owned(), Value::Bool(true))]);
+        let (text, _) = applied(&doc, &on).unwrap().unwrap();
+        assert!(text.contains("id: debug_pkg"), "{text}");
+        assert!(text.contains("id: web_pkg"), "{text}");
+        // The compile-time condition is decided, never carried.
+        assert!(!text.contains("data.debug"), "{text}");
+    }
+
+    #[test]
+    fn a_document_whose_when_was_false_has_no_applied_teardown() {
+        let mut doc = set(
+            "ansible",
+            vec![resource("pkg", "package", &[("name", "httpd")])],
+        );
+        doc.spec.when = "data.enabled == true".to_owned();
+        let off = Data::from([("enabled".to_owned(), Value::Bool(false))]);
+        assert!(applied(&doc, &off).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_when_that_cannot_be_decided_is_the_error_the_compile_reports() {
+        let mut guarded = resource("pkg", "package", &[("name", "httpd")]);
+        guarded.when = "data.debug == true".to_owned();
+        assert!(applied(&set("ansible", vec![guarded]), &Data::new()).is_err());
     }
 }
