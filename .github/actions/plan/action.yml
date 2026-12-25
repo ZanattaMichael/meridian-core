@@ -4,7 +4,7 @@ description: >-
   for the apply action to carry out, and posts the plan's report as one
   comment on the pull request that is updated in place.
 
-# Used as `uses: ZanattaMichael/meridian-core/.github/actions/plan@v0.1.0`
+# Used as `uses: ZanattaMichael/meridian-core/.github/actions/plan@v0.2.0`
 # with `meridian` already on the PATH (the install step of
 # docs/operations/running-in-a-pipeline.md), or with `install` set to a
 # release version. What it does is documented in

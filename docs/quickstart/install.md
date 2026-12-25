@@ -117,7 +117,7 @@ cargo install --locked --git https://github.com/ZanattaMichael/meridian-core \
     meridian-cli meridian-target-terraform meridian-target-ansible
 ```
 
-Add `--tag v0.1.0` to build a released version. Meridian is not on crates.io.
+Add `--tag v0.2.0` to build a released version. Meridian is not on crates.io.
 
 ## Build from source
 
@@ -181,7 +181,7 @@ cosign verify-blob \
 The container image is signed the same way:
 
 ```
-cosign verify ghcr.io/zanattamichael/meridian:0.1.0 \
+cosign verify ghcr.io/zanattamichael/meridian:0.2.0 \
   --certificate-identity-regexp '^https://github\.com/ZanattaMichael/meridian-core/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

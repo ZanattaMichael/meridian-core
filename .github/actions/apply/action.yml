@@ -4,7 +4,7 @@ description: >-
   it, so what is applied is exactly what was reviewed; the apply is refused
   if a document, the state or the selection has changed since the plan.
 
-# Used as `uses: ZanattaMichael/meridian-core/.github/actions/apply@v0.1.0`
+# Used as `uses: ZanattaMichael/meridian-core/.github/actions/apply@v0.2.0`
 # in a job behind the engine's approval (`environment: production`), after
 # the plan action's job. Documented in docs/operations/pull-requests.md and
 # run for real by .github/workflows/saved-plan.yml.
