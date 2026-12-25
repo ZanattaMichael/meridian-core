@@ -5,7 +5,7 @@ version, and each moves on its own clock:
 
 | What | Looks like | Where you meet it |
 |---|---|---|
-| The core | `0.1.0`, [SemVer](https://semver.org) | `meridian --version` |
+| The core | `0.2.0`, [SemVer](https://semver.org) | `meridian --version` |
 | The language | `meridian/v1`, a whole number | `apiVersion` at the top of every document |
 | The plugin SDK | `0.1.0`, SemVer | the release a plugin was built against |
 | The plugin protocol | `2`, a whole number | agreed between `meridian` and each plugin when it starts |
@@ -25,7 +25,7 @@ The policy behind all of this, including how long a version is supported, is
 
 | | |
 |---|---|
-| Core | `0.1.0` |
+| Core | `0.2.0` |
 | Language versions read | `meridian/v1` |
 | Plugin SDK shipped | `0.1.0` |
 | Plugin protocol versions spoken | 2 |

@@ -509,7 +509,7 @@ has the whole procedure and its limits.
 Shows the core, language, plugin SDK and protocol versions.
 
 ```
-meridian 0.1.0
+meridian 0.2.0
   language         meridian/v1  supported
   plugin sdk       0.1.0
   plugin protocol  2
