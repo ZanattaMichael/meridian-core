@@ -27,13 +27,16 @@ resource whose `when` was false was never made, yet it was in the teardown, and
   run id changes on every run. A secret never reaches it: a value holds only which
   secret it is.
 - **`apply` compares both; `destroy` and `plan --destroy` compare the source only.**
-  An `apply` given other data rewrites an unedited teardown. A `destroy` runs the
-  one the last apply stored, whatever data it is given. A file with no `data=`
-  (written before this record) is current for a destroy and rewritten by the next
-  apply.
+  An `apply` given other data rewrites an unedited teardown and keeps an edited
+  one, with a warning. A `destroy` runs the one the last apply stored, whatever
+  data it is given. A file with no `data=` (written before this record) is
+  rewritten by the next apply when unedited, and current when edited.
 - **It is computed once the run's data is read**, before any stage runs. A
-  document that does not resolve against the data stores nothing; the run's own
-  compile reports the error.
+  condition that cannot be decided then (one that reads a secret, fetched only
+  when the stage runs) leaves the document's whole inverse, as under 0062, with a
+  warning.
+- **A destroy that rewrites an unedited teardown whose source changed** decides
+  the conditions with the destroy's data: the apply's is not recorded.
 
 ## Alternatives
 

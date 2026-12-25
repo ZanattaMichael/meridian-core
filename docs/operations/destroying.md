@@ -48,7 +48,9 @@ The stored teardown is the inverse of what was applied, conditions included
 ([decision 0074](../decisions/0074-a-stored-teardown-is-the-inverse-of-what-the-apply-compiled.md)):
 each `when` is decided against the apply's `--data` and `--set`, and a resource whose `when` was
 false is not in it, so `destroy` never removes what the apply did not make. A document whose
-`spec.when` was false stores none. `runtimeWhen` is carried, so the tool removes a resource only
+`spec.when` was false stores none. A `when` that reads a secret cannot be decided before the secret
+is fetched, so that document's teardown names every resource it declares, with a warning.
+`runtimeWhen` is carried, so the tool removes a resource only
 where its condition holds.
 
 An entry names what the tool matches what it made by — a `cron` by `name` and `user`, a
@@ -74,8 +76,8 @@ it is given.
 | Since the file was written | File unedited | File edited (or written by hand, with no hash line) |
 |---|---|---|
 | source and data unchanged | runs | runs |
-| data changed, source unchanged (`apply` only) | rewritten by `apply` | never overwritten; `apply` warns |
-| source changed | rewritten from the source by `apply` and `destroy`, then runs | never overwritten; `destroy` refuses and names the resources that differ, unless `--yes`; `apply` and `plan --destroy` warn |
+| data changed, source unchanged (`apply` only) | rewritten by `apply` | never overwritten; `apply` warns; `destroy` runs it |
+| source changed | rewritten from the source by `apply` and `destroy` (with that command's data), then runs | never overwritten; `destroy` refuses and names the resources that differ, unless `--yes`; `apply` and `plan --destroy` warn |
 
 A refused destroy writes nothing, not even the teardowns it would have rewritten. To recover,
 update the teardown, delete it, or run `meridian destroy --yes` to run it as it is. With no stored teardown, `destroy` runs the target's own inverse, derived from its

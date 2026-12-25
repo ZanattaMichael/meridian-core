@@ -264,6 +264,9 @@ enum Standing {
     /// The source changed and the file is Meridian's unedited output: it is
     /// written again from the source.
     Regenerate,
+    /// `apply` only: the source has not changed, the data has, and the file
+    /// was edited. It is kept, and a destroy runs it.
+    EditedForOtherData,
     /// The source changed (or a hand-written file cannot say) and the file was
     /// edited: each line names a resource the file and the source's inverse
     /// disagree on.
@@ -295,13 +298,24 @@ fn standing(stored: &str, key: Key<'_>, by_data: bool, fresh: &str) -> Standing 
         }
         _ => (None, stored_lf.as_str()),
     };
+    let unedited = |written: &str| written == text_hash(body);
     match recorded {
-        // A file written before the data was recorded is current for a
-        // destroy, and rewritten by the next apply.
-        Some((source, data, _)) if source == key.source && (!by_data || data == Some(key.data)) => {
-            Standing::Current
+        Some((source, data, written)) if source == key.source => {
+            if !by_data || data == Some(key.data) {
+                Standing::Current
+            } else if unedited(written) {
+                // Other data, or written before the data was recorded:
+                // `apply` writes it again.
+                Standing::Regenerate
+            } else if data.is_none() {
+                // Edited before the data was recorded: nothing says it was
+                // stored for other data.
+                Standing::Current
+            } else {
+                Standing::EditedForOtherData
+            }
         }
-        Some((_, _, written)) if written == text_hash(body) => Standing::Regenerate,
+        Some((_, _, written)) if unedited(written) => Standing::Regenerate,
         // No hash line (or not one this version reads), still exactly the
         // inverse: Meridian's own output.
         None if body == fresh.replace("\r\n", "\n") => Standing::Regenerate,
@@ -373,21 +387,28 @@ pub(crate) fn attach_teardowns(
             // A document that does not read was already reported by `load`.
             Err(_) => continue,
         };
-        // A document that does not resolve against the data fails the run's
-        // own compile, which reports it; no teardown is computed for it.
-        // A destroy still runs a current stored teardown: it is the inverse
-        // of what the apply compiled, whatever data the destroy was given.
-        let fresh: Option<String> = match documents
+        // A condition that cannot be decided from the data alone (one that
+        // reads a secret, which is fetched only when the stage runs) leaves
+        // the document's whole inverse, as before decision 0074.
+        let fresh: String = documents
             .iter()
             .filter_map(meridian_ir::Document::as_resource_set)
-            .map(|set| meridian_ir::applied_teardown_document(set, data))
-            .collect::<Result<Vec<_>, _>>()
-        {
-            Ok(sets) => Some(sets.into_iter().flatten().map(|(text, _)| text).collect()),
-            Err(_) if use_ == TeardownUse::Write => continue,
-            Err(_) => None,
-        };
-        if fresh.as_deref() == Some("") {
+            .filter_map(|set| {
+                meridian_ir::applied_teardown_document(set, data)
+                    .unwrap_or_else(|e| {
+                        eprintln!(
+                            "warning: {}: the teardown of {} names every resource the source \
+                             declares, because a condition cannot be decided before secrets are \
+                             fetched: {e}",
+                            file.display(),
+                            set.metadata.name
+                        );
+                        meridian_ir::teardown_document(set)
+                    })
+                    .map(|(text, _kept)| text)
+            })
+            .collect();
+        if fresh.is_empty() {
             continue;
         }
         let source_hash = match std::fs::read_to_string(file) {
@@ -404,14 +425,6 @@ pub(crate) fn attach_teardowns(
             Ok(text) => Some(text),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(Failure::Message(format!("reading {shown}: {e}"))),
-        };
-        let Some(fresh) = fresh else {
-            // Nothing to compare a stored file with: only a current one runs.
-            let current = stored.filter(|text| standing(text, key, false, "") == Standing::Current);
-            if let Some(text) = current {
-                attach_stored(bundle, &shown, &text)?;
-            }
-            continue;
         };
         let attach = match (stored, use_) {
             (None, TeardownUse::Write) => {
@@ -431,6 +444,13 @@ pub(crate) fn attach_teardowns(
                             "rewrote (the source or its data changed)",
                         ));
                     }
+                    Some(text)
+                }
+                Standing::EditedForOtherData => {
+                    eprintln!(
+                        "warning: {shown} was edited and was stored for other data; it is not \
+                         overwritten, and `meridian destroy` runs it as it is"
+                    );
                     Some(text)
                 }
                 Standing::Edited(differs) => {
@@ -1079,6 +1099,65 @@ spec:
         std::fs::write(&teardown, &edited).unwrap();
         attach_with(&source, &debug(false), TeardownUse::Write).unwrap();
         assert_eq!(std::fs::read_to_string(&teardown).unwrap(), edited);
+    }
+
+    #[test]
+    fn a_when_on_a_secret_keeps_the_whole_inverse() {
+        let dir = scratch("when-secret");
+        let source = dir.join("web.yaml");
+        let text = SOURCE.replace("spec:\n", "spec:\n  secrets:\n    - name: x\n      from: env\n      key: MERIDIAN_TEST_X\n")
+            + "    - id: strace_pkg\n      type: package\n      when: secret.x == 'on'\n      params:\n        name: strace\n";
+        std::fs::write(&source, text).unwrap();
+        let teardown = dir.join("web.teardown.yaml");
+        // apply: the condition waits on the secret, so the inverse is whole.
+        attach(&source, TeardownUse::Write).unwrap();
+        let stored = std::fs::read_to_string(&teardown).unwrap();
+        assert!(stored.contains("id: strace_pkg"), "{stored}");
+        assert!(stored.contains("id: nginx_pkg"), "{stored}");
+        // destroy: an edited file whose source changed is refused, not dropped.
+        std::fs::write(&teardown, stored.replace("name: nginx", "name: nginx-full")).unwrap();
+        std::fs::write(
+            &source,
+            std::fs::read_to_string(&source).unwrap()
+                + "    - id: curl_pkg\n      type: package\n      params:\n        name: curl\n",
+        )
+        .unwrap();
+        let refused = attach(&source, DESTROY).unwrap_err();
+        assert!(refused.starts_with("nothing was destroyed"), "{refused}");
+    }
+
+    #[test]
+    fn an_edited_teardown_stored_for_other_data_is_kept_and_runs() {
+        fn key(data: &str) -> Key<'_> {
+            Key {
+                source: "s",
+                data: if data.is_empty() { "d" } else { data },
+            }
+        }
+        let stored = generated(key(""), "# ours\n").replace("# ours", "# edited");
+        assert_eq!(
+            standing(&stored, key("other"), true, "# fresh\n"),
+            Standing::EditedForOtherData
+        );
+        assert_eq!(
+            standing(&stored, key("other"), false, "# fresh\n"),
+            Standing::Current
+        );
+        // Edited before `data=` was recorded: current, with no warning.
+        let old = "# meridian.io/teardown-hash: source=s body=x\n# edited\n";
+        assert_eq!(
+            standing(old, key("other"), true, "# fresh\n"),
+            Standing::Current
+        );
+        // Unedited and written before `data=`: rewritten by apply.
+        let unedited = format!(
+            "# meridian.io/teardown-hash: source=s body={}\n# ours\n",
+            text_hash("# ours\n")
+        );
+        assert_eq!(
+            standing(&unedited, key("other"), true, "# fresh\n"),
+            Standing::Regenerate
+        );
     }
 
     #[test]
