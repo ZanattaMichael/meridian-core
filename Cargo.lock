@@ -1334,6 +1334,7 @@ dependencies = [
  "meridian-report",
  "meridian-sdk",
  "tokio",
+ "tower",
 ]
 
 [[package]]

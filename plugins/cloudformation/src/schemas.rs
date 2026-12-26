@@ -559,4 +559,224 @@ mod tests {
         assert!(queue.open && queue.params.is_empty());
         assert_eq!(queue.description, "A queue.");
     }
+
+    /// The whole export, offline: the registry is the copy a last sync left
+    /// in the work directory (the URL does not answer), and a stand-in
+    /// `aws` answers for the types the registry does not hold.
+    #[cfg(unix)]
+    mod export {
+        use super::*;
+        use meridian_plugin_testkit::{graph_from_text, stand_in, KeptLog};
+
+        fn scratch(name: &str) -> std::path::PathBuf {
+            let base = std::env::temp_dir().join("meridian-cloudformation-unit");
+            meridian_plugin_testkit::scratch(base.to_str().unwrap(), name)
+        }
+        /// Nothing listens here, so the fetch fails and the kept copy is used.
+        const OFFLINE: &str = "https://127.0.0.1:9/{region}/CloudformationSchema.zip";
+
+        const SITE: &str = "apiVersion: meridian/v1\nkind: Infrastructure\nmetadata:\n  name: shop\nspec:\n  target: cloudformation\n  resources:\n    - id: stack\n      type: stack\n      params:\n        name: shop\n        region: eu-west-1\n    - id: bucket\n      type: AWS::S3::Bucket\n      params:\n        BucketName: shop\n    - id: mine\n      type: Acme::Private::Thing\n      params:\n        Name: x\n    - id: unknown\n      type: Acme::Missing::Thing\n      params:\n        Name: y\n    - id: broken\n      type: Acme::Broken::Thing\n      params:\n        Name: z\n";
+
+        const PRIVATE: &str = r#"{"Schema": "{\"typeName\": \"Acme::Private::Thing\", \"description\": \"A private thing.\", \"properties\": {\"Name\": {\"type\": \"string\"}}, \"required\": [\"Name\"]}"}"#;
+
+        fn keep_registry(dir: &std::path::Path, region: &str, entries: &[(&str, &[u8])]) {
+            let kept = dir.join("work").join(region);
+            std::fs::create_dir_all(&kept).unwrap();
+            std::fs::write(
+                kept.join(ZIP_NAME),
+                crate::zip::tests::stored_archive(entries),
+            )
+            .unwrap();
+        }
+
+        fn request(dir: &std::path::Path, text: &str) -> SchemaRequest {
+            SchemaRequest::new(
+                dir.join("work"),
+                vec![graph_from_text("shop.yaml", text, "cloudformation")],
+            )
+        }
+
+        fn aws(dir: &std::path::Path) -> String {
+            let script = format!(
+                "case \"$*\" in\n\
+                 *Acme::Private::Thing*) printf '%s\\n' '{PRIVATE}' ;;\n\
+                 *Acme::Missing::Thing*) echo 'An error occurred (TypeNotFoundException)' >&2; exit 254 ;;\n\
+                 *) echo 'Unable to locate credentials' >&2; exit 255 ;;\n\
+                 esac"
+            );
+            stand_in(dir, "aws", &script).display().to_string()
+        }
+
+        #[test]
+        fn the_kept_registry_and_the_private_registry_describe_every_type() {
+            let dir = scratch("cfn-export");
+            let other = br#"{"typeName": "AWS::SQS::Queue", "description": "A queue."}"#;
+            keep_registry(
+                &dir,
+                "eu-west-1",
+                &[
+                    ("aws-s3-bucket.json", BUCKET.as_bytes()),
+                    ("aws-sqs-queue.json", other),
+                    ("broken.json", b"{not json"),
+                    ("README.txt", b"skipped"),
+                ],
+            );
+            let source = CloudFormationSchemas {
+                program: aws(&dir),
+                extra_args: vec!["--profile".to_owned(), "ci".to_owned()],
+                url: OFFLINE.to_owned(),
+            };
+            let log = KeptLog::default();
+            let export = source
+                .export(&request(&dir, SITE), &log)
+                .unwrap_or_else(|e| panic!("{e}\n{}", log.text().join("\n")));
+            assert_eq!(export.tool, "cloudformation-registry");
+            assert!(
+                export.tool_version.starts_with("sha256:"),
+                "{}",
+                export.tool_version
+            );
+            assert_eq!(export.pins.get("eu-west-1"), Some(&export.tool_version));
+
+            let bucket = export
+                .schemas
+                .iter()
+                .find(|s| s.r#type == "AWS::S3::Bucket")
+                .unwrap();
+            assert!(!bucket.params.is_empty());
+            assert!(
+                bucket.source.starts_with("eu-west-1 registry sha256:"),
+                "{}",
+                bucket.source
+            );
+            let queue = export
+                .schemas
+                .iter()
+                .find(|s| s.r#type == "AWS::SQS::Queue")
+                .unwrap();
+            assert!(queue.open && queue.params.is_empty());
+            let private = export
+                .schemas
+                .iter()
+                .find(|s| s.r#type == "Acme::Private::Thing")
+                .expect("asked of describe-type");
+            assert_eq!(private.source, "eu-west-1 private registry");
+            assert!(private.find_param("Name").unwrap().required);
+
+            let notes = export.notes.join("\n");
+            assert!(
+                notes.contains("the copy from the last sync was used"),
+                "{notes}"
+            );
+            assert!(
+                notes.contains("1 schema of the registry could not be read: broken.json"),
+                "{notes}"
+            );
+            assert!(
+                notes.contains("1 other type listed by name only"),
+                "{notes}"
+            );
+            assert!(
+                notes.contains("Acme::Missing::Thing is not in the eu-west-1 registry, and"),
+                "{notes}"
+            );
+            assert!(
+                notes.contains("Acme::Broken::Thing is not in the eu-west-1 registry; asking")
+                    && notes.contains("Unable to locate credentials"),
+                "{notes}"
+            );
+            assert!(
+                !notes.contains("stack"),
+                "the stack type is not looked up: {notes}"
+            );
+        }
+
+        #[test]
+        fn a_describe_type_answer_that_is_not_a_schema_is_noted() {
+            for (case, answer, says) in [
+                ("no-schema", r#"{"Arn": "x"}"#, "the answer has no Schema"),
+                ("not-json", "nope", "describe-type failed:"),
+                (
+                    "no-type-name",
+                    r#"{"Schema": "{}"}"#,
+                    "the schema has no typeName",
+                ),
+            ] {
+                let dir = scratch(&format!("cfn-private-{case}"));
+                keep_registry(
+                    &dir,
+                    "eu-west-1",
+                    &[("aws-sqs-queue.json", b"{\"typeName\": \"AWS::SQS::Queue\"}")],
+                );
+                let source = CloudFormationSchemas {
+                    program: stand_in(&dir, "aws", &format!("printf '%s\\n' '{answer}'"))
+                        .display()
+                        .to_string(),
+                    extra_args: vec![],
+                    url: OFFLINE.to_owned(),
+                };
+                let text = "apiVersion: meridian/v1\nkind: Infrastructure\nmetadata:\n  name: shop\nspec:\n  target: cloudformation\n  resources:\n    - id: stack\n      type: stack\n      params:\n        name: shop\n        region: eu-west-1\n    - id: mine\n      type: Acme::Private::Thing\n      params:\n        Name: x\n";
+                let export = source
+                    .export(&request(&dir, text), &KeptLog::default())
+                    .unwrap();
+                assert!(
+                    export.notes.iter().any(|n| n.contains(says)),
+                    "{case}: {:?}",
+                    export.notes
+                );
+            }
+        }
+
+        #[test]
+        fn without_a_kept_copy_or_with_a_bad_region_or_zip_the_export_fails() {
+            let source = CloudFormationSchemas {
+                program: "aws".to_owned(),
+                extra_args: vec![],
+                url: OFFLINE.to_owned(),
+            };
+            let dir = scratch("cfn-nothing-kept");
+            let error = source
+                .export(&request(&dir, SITE), &KeptLog::default())
+                .unwrap_err();
+            assert!(
+                error.msg.contains("could not be fetched from"),
+                "{}",
+                error.msg
+            );
+
+            let bad_region = SITE.replace("region: eu-west-1", "region: Eu/West");
+            let error = source
+                .export(&request(&dir, &bad_region), &KeptLog::default())
+                .unwrap_err();
+            assert!(error.msg.contains("is not a region name"), "{}", error.msg);
+
+            let dir = scratch("cfn-bad-zip");
+            let kept = dir.join("work").join("eu-west-1");
+            std::fs::create_dir_all(&kept).unwrap();
+            std::fs::write(kept.join(ZIP_NAME), b"not a zip at all").unwrap();
+            let error = source
+                .export(&request(&dir, SITE), &KeptLog::default())
+                .unwrap_err();
+            assert!(
+                error
+                    .msg
+                    .contains("the registry zip of eu-west-1 could not be read"),
+                "{}",
+                error.msg
+            );
+
+            let plain = CloudFormationSchemas {
+                url: "http://example.com/{region}.zip".to_owned(),
+                ..source
+            };
+            let error = plain
+                .export(&request(&dir, SITE), &KeptLog::default())
+                .unwrap_err();
+            assert!(
+                error.msg.contains("not an https:// address"),
+                "{}",
+                error.msg
+            );
+        }
+    }
 }

@@ -24,6 +24,9 @@ flowchart TD
 | Conformance tests | `crates/meridian-cli/tests/conformance.rs`, `infra_conformance.rs`, `condition_conformance.rs`, `secret_conformance.rs` | `cargo test -p meridian-cli --test conformance --test infra_conformance --test condition_conformance --test secret_conformance` |
 | Robustness tests | `crates/meridian-cli/tests/robustness.rs` | `cargo test -p meridian-cli --test robustness` |
 | Examples | `crates/meridian-cli/tests/examples.rs` | `cargo test -p meridian-cli --test examples` |
+| End to end | `crates/meridian-cli/tests/end_to_end.rs` | `cargo test -p meridian-cli --test end_to_end` |
+| Schema export | `plugins/<name>/tests/schemas.rs` (CloudFormation: `src/schemas.rs`) | `cargo test -p meridian-target-<name> --test schemas` |
+| Report server | `crates/meridian-report-server/tests/` | `cargo test -p meridian-report-server` |
 | Real tools | a workflow per tool under `.github/workflows/` | in CI; [Real-tool tests](real-tool-tests.md) lists what each one runs and how to run it yourself |
 
 All but the real-tool tests run with `cargo test --workspace`, no tools needed.
@@ -201,6 +204,34 @@ Unexpected disagreement means a target is wrong, or the case is `Varies`.
 `robustness.rs` damages every example's tree (about 50 awkward strings in every field;
 missing, doubled or reversed resources; dangling or circular edges; empty outputs). Every
 target must return relative files or a named refusal, never panic.
+
+## Integration tests
+
+A plugin's `tests/run.rs` and `tests/schemas.rs` run its runner and schema source against a
+stand-in script (`stand_in` in the test kit) that answers as the tool would, so every branch
+that reads the tool's output, and every way the tool can fail, is tested without the tool.
+`schemas.rs` exists for Salt, DSC and Chef; CloudFormation's lives in `src/schemas.rs` because
+it builds its zip with the crate's own writer, and reuses a kept registry copy offline.
+
+The report server is tested in-process through its router (`tests/router.rs`: every route,
+token rule, content type and page), on its own store (`tests/store.rs`), and as a process
+(`tests/server.rs`: start-up, the shipped sink, links out of the data directory). The process
+is stopped with SIGINT, so a coverage run records it.
+
+## End-to-end tests
+
+`end_to_end.rs` runs whole journeys through the `meridian` binary and the fake target's
+plugin process. Every step is its own process, reading only what earlier steps left on disk:
+
+| Journey | Steps |
+|---|---|
+| lifecycle | `fmt`, `fmt --check`, `validate`, `lint`, `compile`, `plan --detailed-exitcode` (2), `apply`, `plan` (0), `drift` (0), a hand edit, `drift` (2), `apply`, a document change, `apply`, `rollback`, `runs`, `status`, `report`, `bug-report`, `destroy`, `plan` (2), no lock left |
+| failure | a failing `apply`, `runs`, `diagnose`, `logs`, `report` with a failure, a fix, `apply`, `plan` (0) |
+| saved plan | `plan --out`, `apply --plan`, then a plan refused once the document changed |
+
+They assert the contract between steps (exit codes, files, JSON), not each command's exact
+text, which the per-command tests hold. Add a journey for a new command that reads what
+another wrote. The real-tool journey is the [vertical slice](real-tool-tests.md#the-vertical-slice).
 
 ## Tests people write for their own documents
 

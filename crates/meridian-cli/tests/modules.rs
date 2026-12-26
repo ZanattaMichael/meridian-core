@@ -561,3 +561,125 @@ fn push_takes_a_declared_credential_and_a_secret_is_fetched_only_when_used() {
         "{err}"
     );
 }
+
+/// `--output json` of a module command: its one object.
+fn json(dir: &Path, args: &[&str], code: i32) -> serde_json::Value {
+    let mut all = vec!["--output", "json"];
+    all.extend_from_slice(args);
+    let out = meridian(dir, &all);
+    assert_eq!(
+        out.status.code(),
+        Some(code),
+        "meridian {all:?}:\n{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stdout)))
+}
+
+#[test]
+fn every_module_command_answers_in_json_for_a_pipeline() {
+    let (root, site) = project("json");
+    let repo = root.join("motd.git");
+
+    let installed = json(&site, &["module", "install"], 0);
+    assert_eq!(installed["wroteLock"], true, "{installed:#}");
+    assert_eq!(installed["lockFile"], "meridian.lock");
+    let changes = installed["changes"].as_array().unwrap();
+    let motd = changes.iter().find(|c| c["name"] == "acme/motd").unwrap();
+    assert_eq!(motd["change"], "added", "{motd:#}");
+    assert_eq!(motd["version"], "1.1.0");
+    assert!(motd["from"].is_null());
+
+    // Nothing to change the second time, and the lock is left as it is.
+    let again = json(&site, &["module", "install", "--locked"], 0);
+    assert_eq!(again["wroteLock"], false, "{again:#}");
+    assert!(again["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|c| c["change"] == "unchanged"));
+
+    let verified = json(&site, &["module", "verify"], 0);
+    let modules = verified["modules"].as_array().unwrap();
+    assert_eq!(modules.len(), 2, "{verified:#}");
+    assert!(modules
+        .iter()
+        .all(|m| m["ok"] == true && m["problem"].is_null()));
+
+    // A pinned module changed behind the lock fails verification, in JSON
+    // too, with the problem named.
+    let stored = site.join(".meridian/modules/acme/motd/1.1.0");
+    fs::write(
+        stored.join("documents/motd.yaml"),
+        MOTD.replace("from the module", "tampered"),
+    )
+    .unwrap();
+    let broken = json(&site, &["module", "verify"], 1);
+    let motd = broken["modules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] == "acme/motd")
+        .unwrap()
+        .clone();
+    assert_eq!(motd["ok"], false, "{broken:#}");
+    assert!(motd["problem"].is_string(), "{motd:#}");
+
+    // Sign and pack the module itself.
+    let keys = root.join("keys");
+    fs::create_dir_all(&keys).unwrap();
+    let (secret, public) = (keys.join("acme.key"), keys.join("acme.pub"));
+    ok(
+        &root,
+        &[
+            "signing",
+            "keygen",
+            "--secret",
+            secret.to_str().unwrap(),
+            "--public",
+            public.to_str().unwrap(),
+        ],
+    );
+    let signed = json(
+        &repo,
+        &["module", "sign", "--key", secret.to_str().unwrap()],
+        0,
+    );
+    assert_eq!(signed["name"], "acme/motd", "{signed:#}");
+    assert_eq!(signed["version"], "1.1.0");
+    assert_eq!(signed["wrote"], "meridian.sig");
+    assert!(signed["keyId"].as_str().is_some_and(|k| !k.is_empty()));
+    assert!(
+        signed["integrity"]
+            .as_str()
+            .is_some_and(|i| i.starts_with("h1:")),
+        "{signed:#}"
+    );
+    assert!(repo.join("meridian.sig").is_file());
+
+    let packed = json(
+        &repo,
+        &["module", "pack", "--out", "../acme-motd.tar.gz"],
+        0,
+    );
+    assert_eq!(packed["name"], "acme/motd", "{packed:#}");
+    assert_eq!(packed["version"], "1.1.0");
+    assert!(packed["size"].as_u64().is_some_and(|n| n > 0));
+    assert!(
+        packed["mediaType"]
+            .as_str()
+            .is_some_and(|m| m.contains("meridian")),
+        "{packed:#}"
+    );
+    assert!(root.join("acme-motd.tar.gz").is_file());
+
+    // A module without a version signs without one.
+    let unversioned = json(
+        &root.join("local"),
+        &["module", "sign", "--key", secret.to_str().unwrap()],
+        0,
+    );
+    assert!(unversioned["version"].is_null(), "{unversioned:#}");
+}
