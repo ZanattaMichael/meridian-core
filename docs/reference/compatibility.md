@@ -25,7 +25,7 @@ The policy behind all of this, including how long a version is supported, is
 
 | | |
 |---|---|
-| Core | `0.1.0` |
+| Core | `0.2.0` |
 | Language versions read | `meridian/v1` |
 | Plugin SDK shipped | `0.1.0` |
 | Plugin protocol versions spoken | 2 |

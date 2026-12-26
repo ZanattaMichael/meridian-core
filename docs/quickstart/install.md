@@ -25,7 +25,7 @@ The script checks the archive against the release checksums and unpacks it into
 
 | Setting | Meaning |
 |---|---|
-| `MERIDIAN_VERSION` | the version to install, as in `0.1.0`. Default: the latest release |
+| `MERIDIAN_VERSION` | the version to install, as in `0.2.0`. Default: the latest release |
 | `MERIDIAN_INSTALL_DIR` | where to put it. Default: `~/.meridian/bin` |
 | `MERIDIAN_VERIFY` | `cosign` to refuse to install unless [the release's signature](#check-what-you-downloaded) verifies; `none` to skip that check. Default: verify when `cosign` is installed |
 | `MERIDIAN_DOWNLOAD_BASE` | a URL or a directory holding the release's files, in place of GitHub: for a mirror or a machine with no route to GitHub |
@@ -102,7 +102,7 @@ unprivileged, and works in `/work`. It does not include the tools, so add the on
 need to plan and apply:
 
 ```
-FROM ghcr.io/zanattamichael/meridian:0.1.0
+FROM ghcr.io/zanattamichael/meridian:0.2.0
 USER root
 RUN apk add --no-cache opentofu
 USER meridian
@@ -117,7 +117,7 @@ cargo install --locked --git https://github.com/ZanattaMichael/meridian-core \
     meridian-cli meridian-target-terraform meridian-target-ansible
 ```
 
-Add `--tag v0.1.0` to build a released version. Meridian is not on crates.io.
+Add `--tag v0.2.0` to build a released version. Meridian is not on crates.io.
 
 ## Build from source
 
@@ -162,7 +162,7 @@ Plugins elsewhere are found with `--plugin-dir` (repeatable) or `MERIDIAN_PLUGIN
 archive. The install scripts refuse a mismatch. By hand:
 
 ```
-sha256sum --check --ignore-missing meridian-0.1.0-checksums.txt
+sha256sum --check --ignore-missing meridian-0.2.0-checksums.txt
 ```
 
 **Signature.** The checksums file is signed keylessly with
@@ -172,16 +172,16 @@ hand:
 
 ```
 cosign verify-blob \
-  --bundle meridian-0.1.0-checksums.txt.sigstore.json \
+  --bundle meridian-0.2.0-checksums.txt.sigstore.json \
   --certificate-identity-regexp '^https://github\.com/ZanattaMichael/meridian-core/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  meridian-0.1.0-checksums.txt
+  meridian-0.2.0-checksums.txt
 ```
 
 The container image is signed the same way:
 
 ```
-cosign verify ghcr.io/zanattamichael/meridian:0.1.0 \
+cosign verify ghcr.io/zanattamichael/meridian:0.2.0 \
   --certificate-identity-regexp '^https://github\.com/ZanattaMichael/meridian-core/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -190,7 +190,7 @@ cosign verify ghcr.io/zanattamichael/meridian:0.1.0 \
 workflow run:
 
 ```
-gh attestation verify meridian-0.1.0-x86_64-unknown-linux-musl.tar.gz --repo ZanattaMichael/meridian-core
+gh attestation verify meridian-0.2.0-x86_64-unknown-linux-musl.tar.gz --repo ZanattaMichael/meridian-core
 ```
 
 **SBOM.** `meridian-<version>-sbom.spdx.json` and `meridian-<version>-sbom.cdx.json`.
