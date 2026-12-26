@@ -1075,7 +1075,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "meridian-all-targets"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-plugin-testkit",
  "meridian-sdk",
@@ -1101,14 +1101,14 @@ dependencies = [
 
 [[package]]
 name = "meridian-analyze"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-value",
 ]
 
 [[package]]
 name = "meridian-analyze-checkov"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-analyze",
  "meridian-value",
@@ -1116,7 +1116,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-analyze-trivy"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-analyze",
  "meridian-value",
@@ -1124,7 +1124,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-ast"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-graph",
  "meridian-ir",
@@ -1132,7 +1132,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "ctrlc",
@@ -1168,7 +1168,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-expr"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "meridian-secret",
@@ -1179,14 +1179,14 @@ dependencies = [
 
 [[package]]
 name = "meridian-graph"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-ir",
 ]
 
 [[package]]
 name = "meridian-import"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-sdk",
  "meridian-yaml",
@@ -1195,7 +1195,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-ir"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-expr",
  "meridian-secret",
@@ -1207,7 +1207,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-lsp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "lsp-server",
  "lsp-types",
@@ -1223,7 +1223,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-ast",
  "meridian-expr",
@@ -1240,7 +1240,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-module"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "flate2",
@@ -1256,7 +1256,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-orchestrator"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "meridian-ast",
@@ -1270,7 +1270,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-plugin-host"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hyper-util",
  "meridian-ast",
@@ -1287,7 +1287,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-plugin-template"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-plugin-testkit",
  "meridian-sdk",
@@ -1295,7 +1295,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-plugin-testkit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-ast",
  "meridian-import",
@@ -1306,7 +1306,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-policy-opa"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-ir",
  "meridian-orchestrator",
@@ -1317,7 +1317,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-report"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-orchestrator",
  "meridian-sdk",
@@ -1325,7 +1325,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-report-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -1338,14 +1338,14 @@ dependencies = [
 
 [[package]]
 name = "meridian-resolve"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-ir",
 ]
 
 [[package]]
 name = "meridian-rules"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-ir",
  "meridian-resolve",
@@ -1353,7 +1353,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-sdk"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-secret",
  "meridian-value",
@@ -1372,7 +1372,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-secret"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "libc",
@@ -1382,7 +1382,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-signing"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.4",
@@ -1391,7 +1391,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-ansible"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-import",
  "meridian-plugin-testkit",
@@ -1401,7 +1401,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-arm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-plugin-host",
  "meridian-plugin-testkit",
@@ -1411,7 +1411,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-bicep"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-plugin-testkit",
  "meridian-sdk",
@@ -1419,7 +1419,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-chef"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-plugin-testkit",
  "meridian-sdk",
@@ -1427,7 +1427,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-cloud-init"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-ir",
  "meridian-orchestrator",
@@ -1440,7 +1440,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-cloudformation"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "meridian-plugin-testkit",
@@ -1450,7 +1450,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-docker"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-import",
  "meridian-plugin-host",
@@ -1461,7 +1461,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-dsc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-import",
  "meridian-plugin-testkit",
@@ -1471,14 +1471,14 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-fake"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-sdk",
 ]
 
 [[package]]
 name = "meridian-target-helm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-plugin-testkit",
  "meridian-sdk",
@@ -1488,7 +1488,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-kubernetes"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-import",
  "meridian-plugin-testkit",
@@ -1498,7 +1498,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-opentofu"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-import",
  "meridian-ir",
@@ -1511,7 +1511,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-openvox"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-plugin-host",
  "meridian-plugin-testkit",
@@ -1521,7 +1521,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-packer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-plugin-host",
  "meridian-plugin-testkit",
@@ -1530,7 +1530,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-podman"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-plugin-host",
  "meridian-plugin-testkit",
@@ -1539,7 +1539,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-pulumi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-plugin-host",
  "meridian-plugin-testkit",
@@ -1549,7 +1549,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-puppet"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-import",
  "meridian-plugin-testkit",
@@ -1558,7 +1558,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-salt"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-import",
  "meridian-plugin-host",
@@ -1569,7 +1569,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-target-terraform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-import",
  "meridian-plugin-host",
@@ -1579,7 +1579,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-test"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-expr",
  "meridian-ir",
@@ -1594,7 +1594,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-tooling"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meridian-all-targets",
  "meridian-ast",
@@ -1613,14 +1613,14 @@ dependencies = [
 
 [[package]]
 name = "meridian-value"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "meridian-yaml"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
 ]

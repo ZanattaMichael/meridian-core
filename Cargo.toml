@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "plugins/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 # The oldest Rust that builds the workspace. CI builds with it once (the
 # `minimum rust` job), so a newer feature is a deliberate bump here, not a

@@ -2,7 +2,7 @@
   "name": "meridian",
   "displayName": "Meridian",
   "description": "Completion, hover documentation, diagnostics from the real compiler, navigation, formatting and lint for Meridian documents.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "publisher": "meridian",
   "license": "MIT",

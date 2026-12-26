@@ -88,7 +88,7 @@ concurrency:
   group: meridian-${{ github.ref }}
 
 env:
-  MERIDIAN_VERSION: '0.1.0'
+  MERIDIAN_VERSION: '0.2.0'
   MERIDIAN_VERIFY: cosign
   MERIDIAN_PLUGIN_SIGNATURES: require
   SITE_DB_PASSWORD: ${{ secrets.SITE_DB_PASSWORD }}
@@ -172,7 +172,7 @@ pr:
     include: ['*']
 
 variables:
-  MERIDIAN_VERSION: '0.1.0'
+  MERIDIAN_VERSION: '0.2.0'
   MERIDIAN_VERIFY: cosign
   MERIDIAN_PLUGIN_SIGNATURES: require
 
@@ -255,7 +255,7 @@ steps as tests and the `markdown` report is an artifact.
 
 ```yaml
 variables:
-  MERIDIAN_VERSION: '0.1.0'
+  MERIDIAN_VERSION: '0.2.0'
   MERIDIAN_VERIFY: cosign
   MERIDIAN_PLUGIN_SIGNATURES: require
 
@@ -322,7 +322,7 @@ request-token`.
 
 ```yaml
 env:
-  MERIDIAN_VERSION: '0.1.0'
+  MERIDIAN_VERSION: '0.2.0'
   MERIDIAN_VERIFY: cosign
   MERIDIAN_PLUGIN_SIGNATURES: require
   MERIDIAN_ANNOTATIONS: 'on'
@@ -380,7 +380,7 @@ Detected by `JENKINS_URL`. Use the JUnit and `html` reports.
 pipeline {
   agent any
   environment {
-    MERIDIAN_VERSION = '0.1.0'
+    MERIDIAN_VERSION = '0.2.0'
     MERIDIAN_VERIFY = 'cosign'
     MERIDIAN_PLUGIN_SIGNATURES = 'require'
     PATH = "${env.HOME}/.meridian/bin:${env.PATH}"
@@ -478,7 +478,7 @@ spec:
             path: /work
             git: { repo: https://github.com/example/infrastructure.git, revision: main }
       container:
-        image: ghcr.io/zanattamichael/meridian:0.1.0
+        image: ghcr.io/zanattamichael/meridian:0.2.0
         workingDir: /work
         command: [sh, -ec]
         args:
@@ -522,7 +522,7 @@ spec:
     - name: source
     - name: record                    # a PersistentVolumeClaim, shared by every run
   stepTemplate:
-    image: ghcr.io/zanattamichael/meridian:0.1.0
+    image: ghcr.io/zanattamichael/meridian:0.2.0
     workingDir: $(workspaces.source.path)
     env:
       - name: MERIDIAN_PLUGIN_SIGNATURES
@@ -556,7 +556,7 @@ attach the markdown report as an artifact.
 ```bash
 #!/bin/bash
 set -euo pipefail
-export MERIDIAN_VERSION='0.1.0' MERIDIAN_VERIFY=cosign MERIDIAN_PLUGIN_SIGNATURES=require
+export MERIDIAN_VERSION='0.2.0' MERIDIAN_VERIFY=cosign MERIDIAN_PLUGIN_SIGNATURES=require
 curl -fsSL "https://github.com/ZanattaMichael/meridian-core/releases/download/v$MERIDIAN_VERSION/install.sh" | sh
 export PATH="$HOME/.meridian/bin:$PATH"
 

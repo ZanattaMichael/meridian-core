@@ -117,9 +117,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: plan
-        uses: ZanattaMichael/meridian-core/.github/actions/plan@v0.1.0
+        uses: ZanattaMichael/meridian-core/.github/actions/plan@v0.2.0
         with:
-          install: '0.1.0'
+          install: '0.2.0'
           files: site.yaml
           args: -l env=prod --policy policies/
 
@@ -130,9 +130,9 @@ jobs:
     environment: production     # reviewers and the pause before production live here
     steps:
       - uses: actions/checkout@v4
-      - uses: ZanattaMichael/meridian-core/.github/actions/apply@v0.1.0
+      - uses: ZanattaMichael/meridian-core/.github/actions/apply@v0.2.0
         with:
-          install: '0.1.0'
+          install: '0.2.0'
 ```
 
 The pull request's plan is the comment. On `main` the plan is taken again from the merged

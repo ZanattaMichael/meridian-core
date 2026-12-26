@@ -147,7 +147,8 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
     let mut bundle = load(&files, &workflow.state.state_dir, mode == Mode::Destroy)?;
     // A configuration management document's teardown is stored beside it by
     // `apply`, so a user can adjust it before a destroy runs it (decision
-    // 0062). `plan` writes nothing.
+    // 0062). `plan` writes nothing. It is computed once the data is read,
+    // from the resources the run's conditions keep (decision 0074).
     let teardowns = match mode {
         Mode::Apply => Some(TeardownUse::Write),
         Mode::Plan if how.destroy => Some(TeardownUse::Preview),
@@ -156,9 +157,6 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
         }),
         _ => None,
     };
-    if let Some(teardowns) = teardowns {
-        attach_teardowns(&mut bundle, &files, teardowns)?;
-    }
     let mut selector = Selector::all();
     for text in &selectors {
         selector = selector.and(Selector::parse(text).map_err(Failure::Message)?);
@@ -185,6 +183,9 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
         return Err(Failure::Message(format!(
             "no document's labels match the selector {selector}"
         )));
+    }
+    if let Some(teardowns) = teardowns {
+        attach_teardowns(&mut bundle, &files, &data, teardowns)?;
     }
     // Where the reports go and who is sent the events are settled before
     // anything runs, so a misspelt format cannot cost a finished apply its

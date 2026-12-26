@@ -178,3 +178,74 @@ fn destroy_runs_the_stored_hand_edited_teardown_not_a_fresh_inverse() {
         "the file the source made was not removed, so the stored teardown ran, not a recomputed inverse"
     );
 }
+
+/// Two files: `plain` always, and `guarded` only when `data.debug` is true.
+/// `{plain}` and `{guarded}` are replaced with scratch paths.
+const GUARDED: &str = r#"apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web
+spec:
+  target: ansible
+  targetHost:
+    from: inline
+    host: localhost
+  resources:
+    - id: plain
+      type: file
+      params:
+        path: {plain}
+        content: "applied"
+    - id: guarded
+      type: file
+      when: data.debug == true
+      params:
+        path: {guarded}
+        content: "applied"
+"#;
+
+/// The stored teardown is the inverse of what the apply compiled (decision
+/// 0074): a resource whose `when` was false at apply is not removed by the
+/// destroy, even when the destroy is given data that makes it true, and with
+/// data that made it true at apply it is.
+#[ignore = "needs a real ansible-playbook; see docs/contributing/real-tool-tests.md"]
+#[test]
+fn destroy_removes_only_what_the_apply_compiled() {
+    if !asked() {
+        return;
+    }
+    for (debug, removed) in [(false, false), (true, true)] {
+        let dir = scratch(TMP, &format!("destroy-real-when-{debug}"));
+        let plain = dir.join("plain.conf");
+        let guarded = dir.join("guarded.conf");
+        fs::write(
+            dir.join("site.yaml"),
+            GUARDED
+                .replace("{plain}", &plain.display().to_string())
+                .replace("{guarded}", &guarded.display().to_string()),
+        )
+        .unwrap();
+        fs::write(dir.join("apply.yaml"), format!("debug: {debug}\n")).unwrap();
+        fs::write(dir.join("destroy.yaml"), format!("debug: {}\n", !debug)).unwrap();
+        // A file of the user's own at the guarded path, which the apply with
+        // `debug: false` neither made nor touched.
+        fs::write(&guarded, "the user's own").unwrap();
+
+        ok(&meridian(
+            &dir,
+            &["apply", "--data", "apply.yaml", "site.yaml"],
+        ));
+        assert!(plain.is_file(), "the apply made the plain file");
+        // Destroy-time data that differs from the apply's decides nothing.
+        ok(&meridian(
+            &dir,
+            &["destroy", "--yes", "--data", "destroy.yaml", "site.yaml"],
+        ));
+        assert!(!plain.exists(), "debug={debug}: the plain file is removed");
+        assert_eq!(
+            !guarded.exists(),
+            removed,
+            "debug={debug}: the guarded file is removed only when the apply made it"
+        );
+    }
+}
