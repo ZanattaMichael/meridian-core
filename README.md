@@ -41,6 +41,9 @@ and apply it. If a tool cannot do what a document asks, the compile fails and sa
 - [Common infrastructure types](docs/reference/dsl/common-infrastructure-types.md): `network`,
   `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore` and `dnsRecord` compile for Terraform and OpenTofu (AWS, Azure, Google Cloud), Pulumi (AWS, Azure),
   CloudFormation, Bicep and ARM.
+- [Shared configuration management types](docs/reference/resource-types.md): `package`,
+  `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount` and `exec` compile
+  for every configuration management target; each tool's own types sit beside them.
 - [`meridian import`](docs/operations/importing.md) converts existing Terraform, OpenTofu,
   Ansible, Compose, Kubernetes and DSC configuration.
 - [How it fits together](docs/reference/dsl/how-it-fits-together.md) follows one document
@@ -56,6 +59,10 @@ meridian plugins                            # installed plugins and their capabi
 meridian compile site.yaml --out build      # write each tool's files
 meridian plan site.yaml                     # what applying would change
 meridian apply site.yaml                    # apply
+meridian plan site.yaml --out site.mplan    # save a plan to review
+meridian apply --plan site.mplan            # apply exactly that plan
+meridian destroy site.yaml                  # remove what was applied, last stage first
+meridian diagnose --against last-good       # what broke, compared with the last good run
 meridian import ./compose.yaml -o imported  # convert existing configuration
 meridian test                               # run the project's tests
 meridian lab run nightly.lab.yaml           # build and tear down a matrix of environments

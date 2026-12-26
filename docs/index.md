@@ -14,6 +14,8 @@ what a document asks refuses it at compile time.
 
 The core knows the language; each plugin knows one tool.
 
+Latest release: **0.2.0**. [What changed, and how to upgrade from 0.1.0](reference/changelog.md).
+
 | Start here | |
 |---|---|
 | [Install](quickstart/install.md) | releases, building from source, what each target needs |
