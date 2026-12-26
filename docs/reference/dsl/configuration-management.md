@@ -156,6 +156,39 @@ resources:
       name: nginx
 ```
 
+On Puppet, OpenVox and Chef the tool has a type of the same name as most shared types.
+The bare word is the shared type; `native/` reaches the tool's:
+
+```yaml
+resources:
+  - id: backup
+    type: cron                           # shared: compiles for every target
+    params:
+      name: backup
+      command: /usr/local/bin/backup
+      hour: "3"
+      minute: "30"
+  - id: logrotate
+    type: native/cron                    # Puppet's own cron: takes `environment`
+    params:
+      command: /usr/sbin/logrotate /etc/logrotate.conf
+      user: root
+      hour: 2
+      minute: 0
+      environment: [MAILTO=ops@example.com]
+  - id: app_db
+    type: mysql::db                      # a module's type: no prefix needed
+    params:
+      user: app
+      password: placeholder
+```
+
+A whole document per target: [Ansible](../../../examples/ansible/native-modules.yaml),
+[Puppet and OpenVox](../../../examples/puppet/native-types.yaml),
+[Chef](../../../examples/chef/native-resources.yaml),
+[Salt](../../../examples/salt/native-states.yaml) and
+[cloud-init](../../../examples/cloud-init/native-modules.yaml).
+
 See each target's page and
 [decision 0032](../../decisions/0032-native-types-beside-the-six-and-a-prefix-for-colliding-names.md).
 

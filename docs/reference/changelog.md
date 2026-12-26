@@ -1,0 +1,150 @@
+# Changelog
+
+What each release changed. Versions follow [compatibility](compatibility.md); the plugin SDK
+and protocol numbers are on that page.
+
+## 0.2.0 (2026-12-26)
+
+Core `0.2.0`, plugin SDK `0.1.0`, plugin protocol `2`, language `meridian/v1`. A plugin built
+for 0.1.0 still loads: every protocol addition is optional.
+
+### Upgrading from 0.1.0
+
+| What changed | What to do |
+|---|---|
+| `packageRepository`, `cron` and `mount` are shared types on every configuration management target. On Puppet, OpenVox, Chef and Salt the bare word used to be the tool's own type | write `native/cron`, `native/mount` and so on for the tool's own type ([resource types](resource-types.md)) |
+| DSC takes its runner settings from `spec.settings`, not from a resource | move them ([DSC](../targets/dsc.md), [decision 0031](../decisions/0031-tool-wide-settings-live-under-spec-settings.md)) |
+| A YAML tag is refused, and `08` is read as text | remove the tag; write `8` where a number was meant ([YAML pitfalls](dsl/yaml-pitfalls.md), [decision 0027](../decisions/0027-yaml-tags-are-refused-and-08-is-text.md)) |
+| The params of a shared type are checked once, strictly, for their kind | fix the param the compile names ([decision 0024](../decisions/0024-shared-param-kinds-are-checked-once-strictly.md)) |
+| `data.meridian` is reserved for the run id | rename a `--data` or `--set` key called `meridian` ([`--run-id`](cli.md#options)) |
+| Errors carry fixed codes and refusals one rule name each | match on the code or rule, not the message ([error codes](errors.md), [refusal rules](refusal-rules.md)) |
+
+A Puppet document from 0.1.0 that used Puppet's own `cron`, and the same in 0.2.0:
+
+```text
+# 0.1.0                                # 0.2.0
+- id: logrotate                         - id: logrotate
+  type: cron                              type: native/cron
+  params:                                 params:
+    command: /usr/sbin/logrotate            command: /usr/sbin/logrotate
+    hour: 2                                 hour: 2
+```
+
+Or move it to the shared `cron`, which compiles for every configuration management target
+and needs a `name` ([`cron`](resource-types.md#cron)). Mixed documents, shared and native
+types together: [configuration management](dsl/configuration-management.md#native-types-beside-the-shared-types),
+[infrastructure as code](dsl/infrastructure-as-code.md#common-types-beside-the-native-ones).
+
+### Running
+
+- `meridian destroy` removes what was applied, last stage first, on every target that can;
+  `plan --destroy` previews it ([destroying](../operations/destroying.md), decision 0048). A
+  configuration management target destroys by applying the document's inverse, stored beside
+  the applied document and compiled from what the apply compiled (decisions 0061, 0062, 0074).
+  An adopted resource is removed like one Meridian made (0067).
+- `adopt` on a resource takes an existing thing under management; Docker's `adopt: replace`
+  removes a container and makes it again, asking first unless `--yes`
+  ([adopting what exists](dsl/resources.md#adopting-what-exists), decisions 0042, 0060).
+- `meridian retarget` moves a document to another tool ([retargeting](../operations/retargeting.md), 0043).
+- `plan --out` and `apply --plan` apply exactly what was reviewed, on every target. A tool
+  that saves no plan is planned again and must match; one that cannot say what it would change
+  fails with `plan-unchecked` unless `--accept-unknown`
+  ([a saved plan](../operations/pull-requests.md), decisions 0038, 0059).
+- `--endpoint HOST` and `--resource ID` (with `--exact`) narrow a plan or apply; a target that
+  cannot narrow its tool refuses ([options](cli.md#options), decision 0066).
+- `dependsOn` and `notifies` can name a resource in another document with `document:`
+  ([across documents](../concepts/dependencies.md#across-documents), decision 0068).
+- Meridian runs a notify the tool cannot express, after the stage applies: on AWS through
+  `aws`, on Azure through `az`
+  ([Meridian-run notifies](../concepts/dependencies.md#meridian-run-notifies), decision 0056).
+  Pulumi compiles a `replace` notify to `replacementTrigger`.
+- Kubernetes applies `dependsOn` in waves and waits for rollouts, Jobs and CRDs between them;
+  Helm installs one release per wave (decision 0057).
+- `--tool-debug` asks each step's tool for its own debug output (decision 0046).
+- `--run-id` and `meridian.run.id` name and tag what one environment makes (decision 0053).
+- Ctrl-C stops a run cleanly, and `--stage-timeout` limits a tool that hangs (decision 0025).
+- Every command prints one JSON object with `--output json`; `plan --detailed-exitcode` exits
+  `2` when there are changes ([machine-readable output](cli-json.md), decision 0030).
+- A run appends its events and is held to scale budgets (decision 0058).
+- Cloud credentials reach Terraform, OpenTofu, Pulumi, CloudFormation and Packer from
+  providers; Podman, Salt, Puppet, OpenVox and Chef get an SSH agent Meridian starts; Docker,
+  Podman, Kubernetes and Helm get secrets ([credentials](dsl/credentials.md), decisions 0022,
+  0028, 0029, 0047).
+- cloud-init delivers a secret file over SSH, and the user-data waits for it (decision 0065).
+- DSC applies a document with one PowerShell and, with a new enough runner, one `Set`.
+
+### When something fails
+
+- A failed resource is named with its machine and a fixed cause word
+  ([failure causes](failure-causes.md), decision 0049).
+- Each step's tool output is kept, masked: `meridian logs` and `meridian bug-report` (0044).
+- `meridian diagnose` says what broke, where, and what to run next; `--against last-good|RUN`
+  compares with an earlier run ([troubleshooting](../operations/troubleshooting.md), decisions
+  0051, 0070).
+- `meridian inspect` reads one resource as its tool sees it now, on every category (0052).
+
+### Testing and labs
+
+- `meridian test` runs `Test` documents; a lifecycle case provisions, verifies and always
+  destroys ([testing](testing.md), decisions 0037, 0050).
+- `meridian lab` runs a matrix of lifecycle environments side by side, tags what each makes,
+  keeps each run in its own directory and reads it back with `lab report`; a cell that fails
+  once and passes on rerun is flaky, not failed ([labs](../operations/lab.md), decision 0054).
+- `lab sweep --by-tag --provider aws|azure` finds and deletes, by cloud id, what a lost state
+  directory left; `--run` is required with `--older-than 0s` (decision 0072).
+- `lab fault` proves a `Fault` document against a lifecycle case
+  ([fault catalogue](fault-catalogue.md), decision 0063).
+
+### Language and types
+
+- Common infrastructure types `network`, `subnet`, `firewall`, `address`, `vm`, `disk`,
+  `objectStore` and `dnsRecord` compile for Terraform and OpenTofu (AWS, Azure, Google Cloud),
+  Pulumi (AWS, Azure), CloudFormation, Bicep and ARM
+  ([common infrastructure types](dsl/common-infrastructure-types.md), decision 0040).
+- Configuration management targets share nine types: `packageRepository`, `cron` and `mount`
+  are new; `file` takes `state: link` and a `source` URL with a `sha256`
+  ([resource types](resource-types.md)). On Ansible an absent `mount` unmounts and clears
+  fstab.
+- Ansible takes any module by its full name, and Puppet, OpenVox, Chef, Salt and cloud-init
+  their tool's own types, beside the shared ones (decision 0032).
+- `spec.settings` holds tool-wide settings; `meridian plugins --settings` lists them
+  ([plugin settings](plugin-settings.md), decision 0023).
+- `validate --portable` refuses a document that compiles for some targets only (a
+  `runtimeWhen`, or a tool's own type, naming the shared type to use); the linter warns about
+  a `runtimeWhen` (decision 0069).
+- A lint for numbers YAML reads lossily; KYAML is accepted as input.
+
+### Tools around the language
+
+- `--analyze checkov,trivy` scans the compiled files and shows each finding at its document
+  line ([analyzers](analyzers.md), decision 0039).
+- Compile refusals come from one registry of rules, one name per mistake ([refusal rules](refusal-rules.md), 0034).
+- `meridian mcp` serves the language to AI clients, read only ([MCP server](../tooling/mcp-server.md), 0035).
+- Signed OCI schema bundles: `schema pack`, `sign`, `push`, `fetch`, and `schema sync` from a
+  registry; schema exporters for every target
+  ([schema bundles](../tooling/schema-bundles.md), decisions 0036, 0041).
+- Inside a pipeline engine Meridian writes annotations and a job summary and checks ambient
+  credentials ([running in a pipeline](../operations/running-in-a-pipeline.md), decision 0033).
+
+### For plugin authors
+
+Additions to protocol `2`, each optional ([compatibility](compatibility.md#plugin-protocol)):
+`Runner.Destroy`, `Runner.Inspect`, `Runner.Identifiers`, `Runner.Act`, `RunError.failures`,
+`Describe.tool_version`, `Describe.debug_levels`, `Capabilities.adopt`,
+`Capabilities.narrow_endpoint` and `narrow_resource`, and saved-plan fields. `Runner.Check`
+(decision 0064), `Runner.Facts` and `Runner.Probe` (decision 0071) are in the protocol and
+SDK, but no command asks them yet ([writing a plugin](../contributing/writing-a-plugin.md)).
+Analyzer plugins are a new kind.
+
+### Releases
+
+- A nightly pre-release of `main` ([nightly](../contributing/releasing.md#nightly), decision 0055).
+- Homebrew, Scoop and winget manifests are sent from the Actions tab; listings start private
+  (decision 0045).
+
+## 0.1.0 (2026-11-18)
+
+The first release: the `meridian/v1` language, eighteen target plugins across configuration
+management, infrastructure as code, containerization and container orchestration, `validate`,
+`compile`, `plan`, `apply`, `drift`, `rollback`, `import`, modules, plugin signatures, the
+language server and the VS Code extension.

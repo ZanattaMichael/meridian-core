@@ -10,7 +10,7 @@ the machine Meridian runs on.
 | | |
 |---|---|
 | Category | Configuration management |
-| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount`, `exec` ([reference](../reference/resource-types.md)), and any module by its full name, such as `ansible.builtin.lineinfile` ([modules beside the six](#modules-beside-the-six)) |
+| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount`, `exec` ([reference](../reference/resource-types.md)), and any module by its full name, such as `ansible.builtin.lineinfile` ([modules beside the shared types](#modules-beside-the-shared-types)) |
 | `dependsOn` | Yes, as task order. A play runs top to bottom, so independent resources still run in sequence; a warning says which |
 | `notifies` | Native: handlers. Actions `restart`, `reload`, `start`, `stop` on a service, `run` on an exec or on a module. The action is kept: a reload stays a reload |
 | `runtimeWhen` | Yes: a task's `when:`, as an Ansible expression |
@@ -163,7 +163,7 @@ Unlisted params (`unsupported-param`) and states (`unsupported-state`) are refus
   it and the plan is unknown.
 - Quote `mode` (`"0644"`).
 
-## Modules beside the six
+## Modules beside the shared types
 
 Any module is a type by its full name (`ansible.builtin.template`, `community.general.ufw`).
 `params` are its arguments, passed through; Ansible checks them when the play runs, or the
@@ -207,9 +207,9 @@ compiles to
 | `state` | written as the module's `state` argument, whatever words the module gives it. Writing both `state:` and `params.state` is refused (`param-conflicts-with-state`) |
 | `notifies` to a module | action `run`: the handler is the same task, run again when a notifier changed. Any other action is refused (`unsupported-action`), because what a state means is the module's own business |
 | `notifies` from a module | as from any resource |
-| `runtimeWhen` | the task's `when:`, as for the six |
-| Secrets | as for the six: the variable the runner hands over, and `no_log` on the task |
-| References | `${id.param}` is settled from the document, as for the six |
+| `runtimeWhen` | the task's `when:`, as for the shared types |
+| Secrets | as for the shared types: the variable the runner hands over, and `no_log` on the task |
+| References | `${id.param}` is settled from the document, as for the shared types |
 
 [`examples/ansible/native-modules.yaml`](../../examples/ansible/native-modules.yaml)
 uses both. Such a document compiles for Ansible only; the
@@ -301,7 +301,7 @@ it unless `--yes`. With no stored teardown, the inverse above runs
 ([guide](../operations/importing.md)). `site.yml`, `playbook.yml` and names containing
 `playbook` need no `--from ansible`.
 
-- A task one of the six fully carries becomes that type.
+- A task one of the shared types fully carries becomes that type.
 - Any other becomes the module, with every argument; the document is then Ansible-only.
 - Nothing becomes an `exec`.
 
@@ -456,8 +456,8 @@ Each names the resource, line and rule:
 
 | Rule | Meaning | What to do |
 |---|---|---|
-| `unsupported-resource-type` | a type that is neither one of the six nor a module's full name: a bare `lineinfile`, `native/file`, the wrong case (`Package`) | use one of the six, or write the module in full: `ansible.builtin.lineinfile` |
-| `unsupported-param` | a param one of the six does not take on Ansible, including `package.version` | drop it, or use the module itself |
+| `unsupported-resource-type` | a type that is neither one of the shared types nor a module's full name: a bare `lineinfile`, `native/file`, the wrong case (`Package`) | use one of the shared types, or write the module in full: `ansible.builtin.lineinfile` |
+| `unsupported-param` | a param one of the shared types does not take on Ansible, including `package.version` | drop it, or use the module itself |
 | `param-conflicts-with-state` | a module given both `state:` and `params.state` | write one of them |
 | `missing-param` | no `name`, `path` or `command` | add it |
 | `empty-param` | a required param that is empty text | give it a value |

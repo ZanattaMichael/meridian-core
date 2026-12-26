@@ -3,8 +3,10 @@
 ```
 meridian validate <files>... [--portable]
 meridian compile  <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--out DIR]
-meridian plan     <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--strict-secrets] [--detailed-exitcode] [--destroy]
+meridian plan     <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--strict-secrets] [--detailed-exitcode] [--out FILE | --destroy] [--endpoint HOST]... [--resource ID]... [--exact]
 meridian apply    <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--strict-secrets] [--resume | --resume=RUN] [--on-failure stop|rollback] [--stage-timeout DURATION] [--yes]
+meridian apply    [<files>...] --plan FILE [--accept-unknown] [--yes]
+meridian apply    <files>... [--endpoint HOST]... [--resource ID]... [--exact] [--yes]
 meridian drift    <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID]
 meridian rollback <files>... [--run RUN]
 meridian destroy  <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--yes]
@@ -24,7 +26,10 @@ meridian retarget <file> --to TARGET [--out FILE] [--no-adopt] [--state-dir DIR]
 meridian version
 meridian module   install [--locked] | update [NAME]... | verify | list | sign --key FILE | pack [--out FILE] | push REPOSITORY
 meridian secret check <files>... | set NAME <files>...
-meridian lab      run <file> [--filter AXIS=VALUE] [--junit FILE] [--keep] | list <file> | sweep [--older-than DURATION]
+meridian lab      run <file> [--filter AXIS=VALUE] [--junit FILE] [--keep] | list <file> | report [RUN] [--lab NAME] [--run ID]
+meridian lab      sweep [--older-than DURATION] [--by-tag --provider NAME... [--region NAME... | --all-regions] [--run RUN]...]
+meridian lab      fault <file> --environment TEST [--case NAME] [--keep]
+meridian test     [<files>...] [--case TEXT] [--junit FILE] [--keep]
 meridian rules check --hierarchy FILE [--rules FILE] [--require-rules] [--data FILE] [--set KEY=VALUE]
 meridian fmt      <paths>... [--check] [--keep-order]
 meridian lint     <paths>... [--data FILE] [--set KEY=VALUE] [--state-dir DIR] [--fix] [--strict] [--json]
@@ -34,6 +39,7 @@ meridian schema   status [--state-dir DIR] [--json]
 meridian schema   clean [TARGET]... [--state-dir DIR]
 meridian lsp
 meridian mcp      [--allow-plan] [--allow-inspect] [--root DIR] [--state-dir DIR]
+meridian signing  keygen --secret FILE --public FILE | sign --key FILE <plugins>... | verify <plugins>...
 ```
 
 Every command takes `--output text|json` ([objects](cli-json.md)).

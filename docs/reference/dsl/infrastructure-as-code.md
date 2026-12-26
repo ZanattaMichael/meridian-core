@@ -67,26 +67,40 @@ Longer ones:
 ## Common types beside the native ones
 
 Eight resource types are Meridian's own and mean the same on every cloud:
-`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore` and `dnsRecord`. On `terraform` and
-`opentofu` (for AWS, Azure and Google Cloud) and `bicep`, each becomes the cloud's own resources, and the same
-document compiles for each. They are used beside the tool's own types, so a
-document mixes `vm` with an `aws_s3_bucket` where the common type falls short.
+`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore` and `dnsRecord`. On
+`terraform` and `opentofu` (AWS, Azure, Google Cloud), `pulumi` (AWS, Azure),
+`cloudformation`, `bicep` and `arm`, each becomes the cloud's own resources, and the same
+document compiles for each. They are used beside the tool's own types where a common type
+falls short. A native resource reads a common one's [outputs](common-infrastructure-types.md#outputs-every-target-promises)
+as `${id.output}`:
 
 ```yaml
-    - id: net
-      type: network
-      params: {cidr: 10.0.0.0/16}
-    - id: web
-      type: subnet
-      params: {network: "${net}", cidr: 10.0.1.0/24}
     - id: vm
-      type: vm
+      type: vm                           # common: compiles for every cloud
       params:
         subnet: ${web}
         size: {cpus: 2, memoryGb: 4}
         image: {family: ubuntu, version: "24.04"}
         sshKey: ssh-ed25519 AAAA...
+    - id: logs
+      type: aws_s3_bucket                # Terraform's AWS type: this tool and cloud only
+      params:
+        bucket_prefix: web-logs-
+    - id: cpu_alarm
+      type: aws_cloudwatch_metric_alarm  # reads the common vm's id
+      params:
+        alarm_name: web-cpu
+        namespace: AWS/EC2
+        metric_name: CPUUtilization
+        statistic: Average
+        period: 300
+        evaluation_periods: 2
+        threshold: 80
+        comparison_operator: GreaterThanThreshold
+        dimensions: {InstanceId: "${vm.id}"}
 ```
+
+The whole document is [`examples/common/web-aws.yaml`](../../../examples/common/web-aws.yaml).
 
 Every param, what each type becomes on each cloud, the size and image tables,
 and what each cloud refuses are on

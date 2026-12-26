@@ -1,4 +1,4 @@
-# A first boot configured with cloud-init, reaching past the six shared types.
+# A first boot configured with cloud-init: the tool's own types beside the shared ones.
 #
 # `package` and `service` are the abstract types every configuration
 # management target takes. `ntp`, `timezone`, `bootcmd` and `apt` are

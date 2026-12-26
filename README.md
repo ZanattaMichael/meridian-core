@@ -7,6 +7,7 @@
 
 **Documentation:** <https://zanattamichael.github.io/meridian-core/> · the same pages as the
 [wiki](https://github.com/ZanattaMichael/meridian-core/wiki) · the source under [`docs/`](docs/index.md)
+· [what changed in 0.2.0](docs/reference/changelog.md)
 
 Meridian is one declarative language for infrastructure and configuration. A document
 compiles into the native files of the tool you choose, and Meridian runs that tool to plan
@@ -40,10 +41,16 @@ and apply it. If a tool cannot do what a document asks, the compile fails and sa
 - [Common infrastructure types](docs/reference/dsl/common-infrastructure-types.md): `network`,
   `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore` and `dnsRecord` compile for Terraform and OpenTofu (AWS, Azure, Google Cloud), Pulumi (AWS, Azure),
   CloudFormation, Bicep and ARM.
+- [Shared configuration management types](docs/reference/resource-types.md): `package`,
+  `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount` and `exec` compile
+  for every configuration management target; each tool's own types sit beside them.
 - [`meridian import`](docs/operations/importing.md) converts existing Terraform, OpenTofu,
   Ansible, Compose, Kubernetes and DSC configuration.
 - [How it fits together](docs/reference/dsl/how-it-fits-together.md) follows one document
   from file to running tool.
+- [Deploying a platform across tools](docs/operations/deploying-a-platform.md): Bicep makes
+  an AKS cluster and two servers, then Kubernetes, DSC and Ansible take over, from Meridian's
+  container image.
 
 <p align="center"><img src="docs/graphics/meridian-common-types.svg" alt="The common infrastructure types: network, subnet, firewall, address, vm, disk, objectStore and dnsRecord written once, and what Terraform for AWS, CloudFormation, Terraform for Azure, Bicep and ARM compile each to" width="100%"></p>
 
@@ -55,6 +62,10 @@ meridian plugins                            # installed plugins and their capabi
 meridian compile site.yaml --out build      # write each tool's files
 meridian plan site.yaml                     # what applying would change
 meridian apply site.yaml                    # apply
+meridian plan site.yaml --out site.mplan    # save a plan to review
+meridian apply --plan site.mplan            # apply exactly that plan
+meridian destroy site.yaml                  # remove what was applied, last stage first
+meridian diagnose --against last-good       # what broke, compared with the last good run
 meridian import ./compose.yaml -o imported  # convert existing configuration
 meridian test                               # run the project's tests
 meridian lab run nightly.lab.yaml           # build and tear down a matrix of environments
@@ -68,7 +79,9 @@ meridian lsp / meridian mcp                 # language server, MCP server
   `meridian destroy` removes what was applied, last stage first ([destroying](docs/operations/destroying.md));
   `meridian lab` builds and tears down a matrix of environments side by side ([labs](docs/operations/lab.md)).
   `meridian diagnose` says what broke, where, and what to run next ([troubleshooting](docs/operations/troubleshooting.md));
+  `meridian diagnose --against last-good` compares with the last run that worked;
   `meridian inspect` reads one resource as it is now, beside what the document declares.
+  `--endpoint` and `--resource` narrow a plan or apply to part of a workflow.
   See [running safely](docs/concepts/run-safety.md) and [policy checks](docs/reference/policy.md).
 - `--analyze checkov,trivy` scans the compiled files and shows each finding at its document
   line ([analyzers](docs/reference/analyzers.md)).
