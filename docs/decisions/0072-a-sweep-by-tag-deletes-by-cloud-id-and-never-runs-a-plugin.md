@@ -58,9 +58,19 @@ Meridian-side REST client, scoped to the named provider, region and subscription
   the scope, other runners' runs in flight included, so it requires `--run RUN`
   (owner, 2026-12-16), which limits the sweep to the resources tagged `RUN` or
   `RUN-<cell>`.
-- **Google Cloud is not in this part.** Its label query needs an access token from a
-  service-account key, which is a signing path and a crate choice of its own, so it
-  is the next part of issue 236 rather than a query nobody could test.
+- **Google Cloud is asked by project, and deleted service by service.** Cloud
+  Asset Inventory's `searchAllResources` finds what carries the run label, in
+  `--project` or the credential's own project. Google Cloud has no delete by id, so
+  the sweep deletes through the service the asset name gives: Compute Engine (every
+  collection, by the asset name's own path, then its zonal, regional or global
+  operation until `DONE`) and Cloud Storage buckets. Any other service is `failed:
+  no delete for <assetType>`.
+- **Google Cloud's credential is a token, a federation file or a key.**
+  `GOOGLE_OAUTH_ACCESS_TOKEN`; else `GOOGLE_APPLICATION_CREDENTIALS` naming an
+  `external_account` file (workload identity federation: STS exchange, then
+  service-account impersonation) or a `service_account` key, whose JWT is signed
+  with `aws-lc-rs`, already in the build through `rustls`, so no crate is added. A
+  token goes only to an HTTPS `googleapis.com` URL, whatever the file names.
 - It amends 0054's "A sweep by tags comes later, for when the state directory is
   gone."
 

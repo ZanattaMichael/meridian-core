@@ -609,8 +609,8 @@ pub(crate) enum LabCommand {
         /// directory is gone. Needs `--provider`
         #[arg(long)]
         by_tag: bool,
-        /// The clouds to ask for tagged resources: aws, azure. Repeat for
-        /// both. Nothing is asked when it is left out, so a local sweep
+        /// The clouds to ask for tagged resources: aws, azure, gcp. Repeat
+        /// for more than one. Nothing is asked when it is left out, so a local sweep
         /// never queries a cloud nobody named
         #[arg(long, value_name = "NAME")]
         provider: Vec<String>,
@@ -623,6 +623,11 @@ pub(crate) enum LabCommand {
         /// with `--region`
         #[arg(long)]
         all_regions: bool,
+        /// The Google Cloud project to ask. Repeat for more than one; the
+        /// credential's own project (GOOGLE_CLOUD_PROJECT) by default. Needs
+        /// `--provider gcp`
+        #[arg(long, value_name = "PROJECT")]
+        project: Vec<String>,
         /// Only the resources of this lab run (its run tag is RUN or
         /// RUN-<cell>). Repeat for more than one. Needs `--by-tag`, and is
         /// required with `--older-than 0s`, which would otherwise reach every

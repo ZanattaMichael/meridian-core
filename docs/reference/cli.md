@@ -27,7 +27,7 @@ meridian version
 meridian module   install [--locked] | update [NAME]... | verify | list | sign --key FILE | pack [--out FILE] | push REPOSITORY
 meridian secret check <files>... | set NAME <files>...
 meridian lab      run <file> [--filter AXIS=VALUE] [--junit FILE] [--keep] | list <file> | report [RUN] [--lab NAME] [--run ID]
-meridian lab      sweep [--older-than DURATION] [--by-tag --provider NAME... [--region NAME... | --all-regions] [--run RUN]...]
+meridian lab      sweep [--older-than DURATION] [--by-tag --provider NAME... [--region NAME... | --all-regions] [--project ID]... [--run RUN]...]
 meridian lab      fault <file> --environment TEST [--case NAME] [--keep]
 meridian test     [<files>...] [--case TEXT] [--junit FILE] [--keep]
 meridian rules check --hierarchy FILE [--rules FILE] [--require-rules] [--data FILE] [--set KEY=VALUE]
@@ -634,10 +634,11 @@ nightly.lab.yaml (nightly, run l3f9a2c1d)
 `lab list FILE` shows each cell and how it ended in the last run. `lab sweep` destroys every
 environment under `lab/` and `tests/` in the state directory whose expiry has passed, or, with
 `--older-than DURATION`, that was made that long ago (`0s`: all); it exits `1` if one could
-not be destroyed. With `--by-tag --provider NAME` (repeatable: `aws`, `azure`) it also asks
+not be destroyed. With `--by-tag --provider NAME` (repeatable: `aws`, `azure`, `gcp`) it also asks
 those clouds what still carries the lab's run tags and deletes, by cloud id, what its expiry
 has passed, for a run whose state directory is gone; `--region NAME` (repeatable) narrows AWS,
-and `--all-regions` asks every region the account has enabled (they cannot be combined).
+and `--all-regions` asks every region the account has enabled (they cannot be combined);
+`--project ID` (repeatable) names the Google Cloud projects, the credential's own by default.
 A cloud whose credential is unset is reported `skipped`, not failed. A delete the cloud
 accepted and had not finished after 10 minutes is `pending`, not destroyed, and exits `1`.
 `--run RUN` (repeatable; the lab run id `lab list` shows) limits it to those lab runs'

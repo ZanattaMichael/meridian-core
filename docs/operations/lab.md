@@ -183,6 +183,7 @@ the resources it named stay up and keep costing. The tags decide instead:
 meridian lab sweep --by-tag --provider aws
 meridian lab sweep --by-tag --provider aws --provider azure --region eu-west-1
 meridian lab sweep --by-tag --provider aws --all-regions
+meridian lab sweep --by-tag --provider gcp --project lab-sandbox
 meridian lab sweep --by-tag --provider aws --run l0c3d51ee   # only that run's resources
 meridian lab sweep --by-tag --provider aws --older-than 0s --run l0c3d51ee
 ```
@@ -196,16 +197,20 @@ still be up, so it is not counted destroyed, and the sweep exits `1`. Resources 
 in dependency order: instances, functions and databases, then what attaches to a network
 (NAT gateways, network interfaces, volumes), then other types, then subnets, gateways and
 route tables, security groups, and the VPC last; on Azure VMs, then NICs and disks, then
-other types, then public IPs, subnets, security groups and the virtual network. `--provider` is required, so a local sweep never asks a cloud nobody named;
+other types, then public IPs, subnets, security groups and the virtual network; on Google
+Cloud instance group managers, then instances, then disks and forwarding rules, then other
+types, then addresses. `--provider` is required, so a local sweep never asks a cloud nobody named;
 `--region` (repeatable) asks somewhere other than the credential's own region, and
 `--all-regions` asks every region the account has enabled — EC2's `DescribeRegions` names
 them, and a region the account has not opted into is left out, since a resource cannot
-exist there. The two flags cannot be combined.
+exist there. The two flags cannot be combined. Google Cloud is asked by project:
+`--project ID` (repeatable), else the credential's own project.
 
 | Asked | Deleted how |
 |---|---|
 | AWS, any resource carrying the tag | Cloud Control `DeleteResource`, with the Cloud Formation type name and the identifier its ARN carries, then `GetResourceRequestStatus` until it ends |
 | Azure, any resource carrying the tag | Resource Manager "Delete By Id", with the newest non-preview `api-version` the type's provider registers (read once per provider), then its `Azure-AsyncOperation` or `Location` URL until it ends |
+| Google Cloud, any resource carrying the label (Cloud Asset Inventory `searchAllResources`, `labels.meridian-lab-run:*`) | Compute Engine: `DELETE` on the path the asset name gives, then its zonal, regional or global operation until `DONE`. Cloud Storage: `DELETE` on the bucket (refused while it holds objects) |
 
 The AWS types this knows how to delete are `AWS::EC2::Instance`, `Volume`, `VPC`, `Subnet`,
 `SecurityGroup`, `InternetGateway`, `NatGateway`, `NetworkInterface` and `RouteTable`,
@@ -214,13 +219,26 @@ The AWS types this knows how to delete are `AWS::EC2::Instance`, `Volume`, `VPC`
 `AWS::RDS::DBInstance`. Any other type is reported `failed: no delete for <service>:<word>`
 and the sweep exits `1`, because a leak reported as removed is worse than one reported. An
 Elastic IP is one of these (`ec2:elastic-ip`): Cloud Control names it by its public IP and
-its allocation id, and its ARN carries only the second.
+its allocation id, and its ARN carries only the second. On Google Cloud, every Compute Engine
+type and Cloud Storage buckets have a delete; any other service (GKE, Cloud SQL, Pub/Sub ...)
+is `failed: no delete for <assetType>`. A Google Cloud network, subnet or firewall rule takes
+no labels, so it is never found by label.
 
 The credential is the one the job already holds in its environment, and Meridian stores
 nothing: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (`AWS_REGION` or
 `AWS_DEFAULT_REGION` for the region), and `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
-`AZURE_CLIENT_SECRET`, `AZURE_SUBSCRIPTION_ID`. A cloud whose variables are unset is
-`skipped` with the variable named. `--older-than` reaches a tag-found resource only at `0s`:
+`AZURE_CLIENT_SECRET`, `AZURE_SUBSCRIPTION_ID`. Google Cloud takes the first of:
+
+| Variable | Credential |
+|---|---|
+| `GOOGLE_OAUTH_ACCESS_TOKEN` | an access token the job made, such as `google-github-actions/auth` with `token_format: access_token` |
+| `GOOGLE_APPLICATION_CREDENTIALS`, an `external_account` file | workload identity federation: the subject token its `credential_source` names (`file` or `url`) is exchanged at Google's STS, then for the token of the service account in `service_account_impersonation_url`, when it names one |
+| `GOOGLE_APPLICATION_CREDENTIALS`, a `service_account` file | a key: a JWT signed with it (RS256) is exchanged at its `token_uri` |
+
+A token is sent only to an HTTPS `googleapis.com` URL. The project is `--project`, else
+`GOOGLE_CLOUD_PROJECT`, else `CLOUDSDK_CORE_PROJECT`, else the key file's `project_id`. The
+credential needs `cloudasset.assets.searchAllResources` and the delete permission of each
+type. A cloud whose variables are unset is `skipped` with the variable named. `--older-than` reaches a tag-found resource only at `0s`:
 it has no start time on it, so its expiry tag is what decides.
 
 `--run RUN` (repeatable) limits a by-tag sweep to the resources of those lab runs: a run
@@ -332,10 +350,8 @@ phase.
 
 ## What is not here yet
 
-- **A sweep by tag on Google Cloud**: its label query needs an access token made from a
-  service-account key, which is the next part of
-  [issue 236](https://github.com/ZanattaMichael/meridian-core/issues/236); until then a
-  Google Cloud cell still needs its state directory to be swept.
+- **A Google Cloud delete beyond Compute Engine and Cloud Storage**: a type of any other
+  service found by label is reported `failed: no delete for <assetType>`.
 - **Trends from many runs**: `lab report` reads one run; the `lab-results` store, the flaky
   and scale chart across runs, and the upload to a report server are
   [issue 241](https://github.com/ZanattaMichael/meridian-core/issues/241)'s next parts.

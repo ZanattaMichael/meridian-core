@@ -4,7 +4,10 @@
 //! credential is unset is skipped rather than failed. `--all-regions` asks
 //! EC2 which regions the account has enabled, and only those.
 //!
-//! Nothing here talks to AWS or Azure. The two endpoints are moved with the
+//! Google Cloud is asked through Cloud Asset Inventory, and what it finds is
+//! deleted through Compute Engine or Cloud Storage.
+//!
+//! Nothing here talks to AWS, Azure or Google Cloud. The two endpoints are moved with the
 //! environment variables the discovery layer documents for exactly this, and
 //! the answers are canned. What a real account says is what
 //! `MERIDIAN_TEST_REAL_AWS` and `MERIDIAN_TEST_REAL_AZURE` exist for, and both
@@ -238,6 +241,14 @@ fn meridian(dir: &Path, env: &[(&str, &str)], args: &[&str]) -> Output {
         "MERIDIAN_LAB_AWS_EC2_ENDPOINT",
         "MERIDIAN_LAB_AZURE_LOGIN_ENDPOINT",
         "MERIDIAN_LAB_AZURE_MANAGEMENT_ENDPOINT",
+        "GOOGLE_OAUTH_ACCESS_TOKEN",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "GOOGLE_CLOUD_PROJECT",
+        "CLOUDSDK_CORE_PROJECT",
+        "MERIDIAN_LAB_GCP_TOKEN_ENDPOINT",
+        "MERIDIAN_LAB_GCP_ASSET_ENDPOINT",
+        "MERIDIAN_LAB_GCP_COMPUTE_ENDPOINT",
+        "MERIDIAN_LAB_GCP_STORAGE_ENDPOINT",
         "MERIDIAN_LAB_SWEEP_WAIT_SECONDS",
     ] {
         command.env_remove(name);
@@ -537,10 +548,14 @@ fn a_provider_the_cli_does_not_know_is_refused() {
     let out = meridian(
         &dir,
         &[],
-        &["lab", "sweep", "--by-tag", "--provider", "gcp"],
+        &["lab", "sweep", "--by-tag", "--provider", "google"],
     );
     assert_eq!(out.status.code(), Some(2), "{}", text(&out));
-    assert!(text(&out).contains("name aws or azure"), "{}", text(&out));
+    assert!(
+        text(&out).contains("name aws, azure or gcp"),
+        "{}",
+        text(&out)
+    );
 }
 
 #[test]
@@ -1300,4 +1315,307 @@ fn a_run_on_its_own_needs_by_tag() {
     let out = meridian(&dir, &[], &["lab", "sweep", "--run", "nightly-a1"]);
     assert_eq!(out.status.code(), Some(2), "{}", text(&out));
     assert!(text(&out).contains("need --by-tag"), "{}", text(&out));
+}
+
+/// Stands in for Cloud Asset Inventory, Compute Engine, Cloud Storage and
+/// Google's token endpoints, answering `results` to the label search.
+fn gcp_server(results: Json) -> FakeServer {
+    FakeServer::start(Box::new(move |path, _body| {
+        if path.starts_with("/token/v1/token") {
+            (
+                200,
+                r#"{"access_token":"federated","token_type":"Bearer"}"#.to_owned(),
+            )
+        } else if path.starts_with("/token/v1/projects/-/serviceAccounts/") {
+            (
+                200,
+                r#"{"accessToken":"impersonated","expireTime":"2030-01-01T00:00:00Z"}"#.to_owned(),
+            )
+        } else if path.starts_with("/asset/v1/projects/p:searchAllResources?") {
+            (200, serde_json::json!({ "results": results }).to_string())
+        } else if path == "/compute/compute/v1/projects/p/zones/z/instances/web" {
+            (200, r#"{"name":"op-1","status":"RUNNING"}"#.to_owned())
+        } else if path == "/compute/compute/v1/projects/p/zones/z/operations/op-1" {
+            (200, r#"{"name":"op-1","status":"DONE"}"#.to_owned())
+        } else if path == "/storage/storage/v1/b/logs-1" {
+            (204, String::new())
+        } else {
+            (400, format!("{path} was not asked for"))
+        }
+    }))
+}
+
+fn gcp_env(server: &FakeServer) -> BTreeMap<&'static str, String> {
+    BTreeMap::from([
+        ("GOOGLE_OAUTH_ACCESS_TOKEN", "token".to_owned()),
+        ("GOOGLE_CLOUD_PROJECT", "p".to_owned()),
+        ("MERIDIAN_LAB_SWEEP_WAIT_SECONDS", "30".to_owned()),
+        (
+            "MERIDIAN_LAB_GCP_TOKEN_ENDPOINT",
+            format!("{}/token", server.endpoint),
+        ),
+        (
+            "MERIDIAN_LAB_GCP_ASSET_ENDPOINT",
+            format!("{}/asset", server.endpoint),
+        ),
+        (
+            "MERIDIAN_LAB_GCP_COMPUTE_ENDPOINT",
+            format!("{}/compute", server.endpoint),
+        ),
+        (
+            "MERIDIAN_LAB_GCP_STORAGE_ENDPOINT",
+            format!("{}/storage", server.endpoint),
+        ),
+    ])
+}
+
+fn gcp_result(name: &str, kind: &str, expires: u64) -> Json {
+    serde_json::json!({
+        "name": name,
+        "assetType": kind,
+        "project": "projects/123",
+        "labels": {
+            "meridian-lab-run": "nightly-1",
+            "meridian-lab-cell": "2",
+            "meridian-lab-expires": expires.to_string(),
+        },
+    })
+}
+
+#[test]
+fn a_google_cloud_resource_is_found_by_label_and_deleted_through_its_service() {
+    let server = gcp_server(serde_json::json!([
+        gcp_result(
+            "//storage.googleapis.com/projects/_/buckets/logs-1",
+            "storage.googleapis.com/Bucket",
+            1
+        ),
+        gcp_result(
+            "//container.googleapis.com/projects/p/locations/z/clusters/c",
+            "container.googleapis.com/Cluster",
+            1
+        ),
+        gcp_result(
+            "//compute.googleapis.com/projects/p/zones/z/instances/web",
+            "compute.googleapis.com/Instance",
+            1
+        ),
+        gcp_result(
+            "//compute.googleapis.com/projects/p/zones/z/disks/data",
+            "compute.googleapis.com/Disk",
+            now() + 3600
+        ),
+    ]));
+    let dir = scratch("gcp");
+    let env = gcp_env(&server);
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "gcp",
+            "--output",
+            "json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    let outcome = |id: &str| {
+        result["discoveredByTag"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["resourceId"].as_str().unwrap().ends_with(id))
+            .unwrap_or_else(|| panic!("{id} was found: {result:#}"))
+            .clone()
+    };
+    assert_eq!(
+        outcome("instances/web")["outcome"],
+        "destroyed",
+        "{result:#}"
+    );
+    assert_eq!(outcome("instances/web")["provider"], "gcp", "{result:#}");
+    assert_eq!(
+        outcome("buckets/logs-1")["outcome"],
+        "destroyed",
+        "{result:#}"
+    );
+    assert_eq!(outcome("disks/data")["outcome"], "not-due", "{result:#}");
+    let cluster = outcome("clusters/c");
+    assert_eq!(cluster["outcome"], "failed", "{result:#}");
+    assert_eq!(
+        cluster["error"], "no delete for container.googleapis.com/Cluster",
+        "{result:#}"
+    );
+    assert_eq!(result["summary"]["byTag"]["destroyed"], 2, "{result:#}");
+
+    let requests = server.requests();
+    let search = requests
+        .iter()
+        .find(|r| r.path.starts_with("/asset/"))
+        .expect("Cloud Asset Inventory was asked");
+    assert!(
+        search.path.contains("query=labels.meridian-lab-run%3A%2A"),
+        "{}",
+        search.path
+    );
+    assert_eq!(
+        search.headers.get("authorization").map(String::as_str),
+        Some("Bearer token")
+    );
+    let deletes: Vec<&str> = requests
+        .iter()
+        .filter(|r| r.method == "DELETE")
+        .map(|r| r.path.as_str())
+        .collect();
+    assert_eq!(
+        deletes,
+        [
+            "/compute/compute/v1/projects/p/zones/z/instances/web",
+            "/storage/storage/v1/b/logs-1"
+        ],
+        "the instance goes first, and nothing is deleted without a delete for its type"
+    );
+    assert!(
+        requests
+            .iter()
+            .any(|r| r.method == "GET" && r.path.ends_with("/zones/z/operations/op-1")),
+        "the operation was followed to DONE: {requests:?}"
+    );
+}
+
+#[test]
+fn a_federated_credential_is_exchanged_then_impersonated_before_google_cloud_is_asked() {
+    let server = gcp_server(serde_json::json!([]));
+    let dir = scratch("gcp-federated");
+    let subject = dir.join("subject.jwt");
+    fs::write(&subject, "subject-jwt\n").unwrap();
+    let file = dir.join("credentials.json");
+    fs::write(
+        &file,
+        serde_json::json!({
+            "type": "external_account",
+            "audience": "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/lab/providers/github",
+            "subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
+            "token_url": "https://sts.googleapis.com/v1/token",
+            "service_account_impersonation_url": "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/sweep@p.iam.gserviceaccount.com:generateAccessToken",
+            "credential_source": { "file": subject.to_str().unwrap() },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut env = gcp_env(&server);
+    env.remove("GOOGLE_OAUTH_ACCESS_TOKEN");
+    env.remove("GOOGLE_CLOUD_PROJECT");
+    env.insert(
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        file.to_str().unwrap().to_owned(),
+    );
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "gcp",
+            "--project",
+            "p",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    assert_eq!(
+        result["discoveredByTag"],
+        serde_json::json!([]),
+        "{result:#}"
+    );
+
+    let sts = server.requests_to("/token/v1/token");
+    assert_eq!(sts.len(), 1, "{:?}", server.requests());
+    assert!(
+        sts[0].body.contains("subject_token=subject-jwt")
+            && sts[0].body.contains("grant-type%3Atoken-exchange"),
+        "{}",
+        sts[0].body
+    );
+    let impersonation = server
+        .requests()
+        .into_iter()
+        .find(|r| r.path.ends_with(":generateAccessToken"))
+        .expect("the service account was impersonated");
+    assert_eq!(
+        impersonation
+            .headers
+            .get("authorization")
+            .map(String::as_str),
+        Some("Bearer federated")
+    );
+    let search = server
+        .requests()
+        .into_iter()
+        .find(|r| r.path.starts_with("/asset/"))
+        .expect("Cloud Asset Inventory was asked");
+    assert_eq!(
+        search.headers.get("authorization").map(String::as_str),
+        Some("Bearer impersonated")
+    );
+}
+
+#[test]
+fn google_cloud_without_a_credential_is_skipped_and_asked_nothing() {
+    let dir = scratch("gcp-skipped");
+    let out = meridian(
+        &dir,
+        &[],
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "gcp",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    assert_eq!(result["providerNotes"][0]["provider"], "gcp", "{result:#}");
+    assert_eq!(
+        result["providerNotes"][0]["outcome"], "skipped",
+        "{result:#}"
+    );
+    assert!(
+        result["providerNotes"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("GOOGLE_APPLICATION_CREDENTIALS"),
+        "{result:#}"
+    );
+}
+
+#[test]
+fn a_project_without_google_cloud_is_refused() {
+    let dir = scratch("gcp-project");
+    let out = meridian(
+        &dir,
+        &[],
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "aws",
+            "--project",
+            "p",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    assert!(text(&out).contains("--provider gcp"), "{}", text(&out));
 }

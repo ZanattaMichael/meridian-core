@@ -30,6 +30,7 @@ pub(crate) fn lab(command: LabCommand) -> Result<(), Failure> {
             provider,
             region,
             all_regions,
+            project,
             run,
             plugins,
             state_dir,
@@ -43,12 +44,17 @@ pub(crate) fn lab(command: LabCommand) -> Result<(), Failure> {
                             .to_owned(),
                     ));
                 }
-                Some(scope(&provider, &region, all_regions, &run)?)
-            } else if provider.is_empty() && region.is_empty() && !all_regions && run.is_empty() {
+                Some(scope(&provider, &region, all_regions, &project, &run)?)
+            } else if provider.is_empty()
+                && region.is_empty()
+                && !all_regions
+                && project.is_empty()
+                && run.is_empty()
+            {
                 None
             } else {
                 return Err(Failure::Usage(
-                    "--provider, --region, --all-regions and --run need --by-tag: a sweep reads the state \
+                    "--provider, --region, --all-regions, --project and --run need --by-tag: a sweep reads the state \
                      directory, and `--by-tag` asks the clouds as well"
                         .to_owned(),
                 ));
@@ -604,6 +610,7 @@ fn scope(
     providers: &[String],
     regions: &[String],
     all_regions: bool,
+    projects: &[String],
     runs: &[String],
 ) -> Result<Scope, Failure> {
     if let Some(empty) = runs.iter().find(|run| run.trim().is_empty()) {
@@ -622,12 +629,13 @@ fn scope(
         providers: Vec::new(),
         regions: regions.to_vec(),
         all_regions,
+        projects: projects.to_vec(),
         runs: runs.to_vec(),
     };
     for name in providers {
         let provider = Provider::parse(name).ok_or_else(|| {
             Failure::Usage(format!(
-                "--provider {name}: name aws or azure, the clouds a sweep by tag can ask"
+                "--provider {name}: name aws, azure or gcp, the clouds a sweep by tag can ask"
             ))
         })?;
         if !scope.providers.contains(&provider) {
@@ -635,12 +643,18 @@ fn scope(
         }
     }
     // `--all-regions` widens one cloud's own default; Azure is asked by
-    // subscription, so the flag means nothing there.
+    // subscription and Google Cloud by project, so the flag means nothing
+    // there.
     if all_regions && !scope.providers.contains(&Provider::Aws) {
         return Err(Failure::Usage(
             "--all-regions asks every AWS region, so name --provider aws as well: Azure is \
-             asked by subscription, which has no regions to widen"
+             asked by subscription and Google Cloud by project, which have no regions to widen"
                 .to_owned(),
+        ));
+    }
+    if !projects.is_empty() && !scope.providers.contains(&Provider::Gcp) {
+        return Err(Failure::Usage(
+            "--project names Google Cloud projects, so name --provider gcp as well".to_owned(),
         ));
     }
     Ok(scope)
