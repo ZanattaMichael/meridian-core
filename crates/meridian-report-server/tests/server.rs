@@ -26,6 +26,21 @@ struct Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
+        // Interrupted, the server shuts down as it would for a person
+        // pressing Ctrl-C, so it exits cleanly (and a coverage run records
+        // what it ran). Killed only if it does not stop.
+        let interrupted = Command::new("kill")
+            .args(["-INT", &self.child.id().to_string()])
+            .status()
+            .is_ok_and(|s| s.success());
+        if interrupted {
+            for _ in 0..100 {
+                if matches!(self.child.try_wait(), Ok(Some(_))) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

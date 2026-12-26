@@ -65,4 +65,4 @@ jobs:
       # pull request that adds a body of untested code without failing on
       # noise. Raise it as coverage rises.
       - name: Hold the floor
-        run: cargo llvm-cov report --fail-under-lines 88
+        run: cargo llvm-cov report --fail-under-lines 90
