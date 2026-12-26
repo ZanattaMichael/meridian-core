@@ -19,6 +19,22 @@ for 0.1.0 still loads: every protocol addition is optional.
 | `data.meridian` is reserved for the run id | rename a `--data` or `--set` key called `meridian` ([`--run-id`](cli.md#options)) |
 | Errors carry fixed codes and refusals one rule name each | match on the code or rule, not the message ([error codes](errors.md), [refusal rules](refusal-rules.md)) |
 
+A Puppet document from 0.1.0 that used Puppet's own `cron`, and the same in 0.2.0:
+
+```text
+# 0.1.0                                # 0.2.0
+- id: logrotate                         - id: logrotate
+  type: cron                              type: native/cron
+  params:                                 params:
+    command: /usr/sbin/logrotate            command: /usr/sbin/logrotate
+    hour: 2                                 hour: 2
+```
+
+Or move it to the shared `cron`, which compiles for every configuration management target
+and needs a `name` ([`cron`](resource-types.md#cron)). Mixed documents, shared and native
+types together: [configuration management](dsl/configuration-management.md#native-types-beside-the-shared-types),
+[infrastructure as code](dsl/infrastructure-as-code.md#common-types-beside-the-native-ones).
+
 ### Running
 
 - `meridian destroy` removes what was applied, last stage first, on every target that can;

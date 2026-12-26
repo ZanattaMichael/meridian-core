@@ -1,4 +1,4 @@
-# A web server configured with Salt, reaching past the six shared types.
+# A web server configured with Salt: the tool's own types beside the shared ones.
 #
 # `package` and `service` are the abstract types every configuration
 # management target takes. `pkgrepo.managed`, `file.symlink` and

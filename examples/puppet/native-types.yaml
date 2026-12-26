@@ -1,12 +1,14 @@
-# A web server configured with Puppet, reaching past the six shared types.
+# A web server configured with Puppet: the tool's own types beside the shared ones.
 #
-# `package` and `service` are the abstract types every configuration
-# management target takes. `native/cron` and `mysql::db` are Puppet's own types,
-# written as a declaration names them, and `native/file` is Puppet's own
-# `file`, with the attributes the shared `file` does not take: their params
-# are the type's attributes, passed through as written. From the first such
-# resource on, the document compiles for Puppet and OpenVox only, and
-# `meridian lint` says so (rule native-type).
+# `package`, `service`, `cron` and `mount` are shared types every
+# configuration management target takes. `mysql::db` is Puppet's own type,
+# written as a declaration names it. `native/cron` and `native/file` are
+# Puppet's own `cron` and `file`: a bare `cron` or `file` is the shared type,
+# so the tool's type of the same name takes the `native/` prefix. The
+# `logrotate` job uses `native/cron` for `environment`, which the shared
+# `cron` does not take. Native params are the type's attributes, passed
+# through as written. From the first such resource on, the document compiles
+# for Puppet and OpenVox only, and `meridian lint` says so (rule native-type).
 apiVersion: meridian/v1
 kind: ResourceSet
 metadata:
@@ -38,9 +40,24 @@ spec:
         user: root
         hour: 2
         minute: 0
+        environment: [MAILTO=ops@example.com]
       notifies:
         - resource: nginx_svc
           action: restart
+    - id: backup
+      type: cron
+      params:
+        name: backup
+        command: /usr/local/bin/backup
+        hour: "3"
+        minute: "30"
+    - id: data_mount
+      type: mount
+      state: mounted
+      params:
+        path: /srv/data
+        device: /dev/sdb1
+        fstype: ext4
     - id: nginx_svc
       type: service
       state: running

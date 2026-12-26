@@ -45,7 +45,9 @@ is named `<network>/<subnet>` instead of taking a `parent`.
 ## Beside the tool's own types
 
 A document can mix them with the tool's own types (a `vm` next to an `aws_s3_bucket`).
-It then compiles for that one tool.
+It then compiles for that one tool. [`web-aws.yaml`](../../../examples/common/web-aws.yaml)
+ends with two: a bucket, and an alarm that reads `${vm.id}`
+([the snippet](infrastructure-as-code.md#common-types-beside-the-native-ones)).
 
 `${net}` and `dependsOn: [{resource: net}]` work on every target. A read of an attribute
 not listed under [outputs](#outputs-every-target-promises), such as `${vm.arn}`, is passed

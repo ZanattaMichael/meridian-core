@@ -4,7 +4,8 @@
 # network, subnet, firewall, address and vm are Meridian's own types: the same
 # five resources compile for Azure by changing spec.settings.cloud (see
 # web-azure.yaml) and for Bicep (web-bicep.yaml). A native type is used beside
-# them where the common ones fall short: here, the S3 bucket for logs.
+# them where the common ones fall short: here, the S3 bucket for logs and a
+# CloudWatch alarm on the vm.
 apiVersion: meridian/v1
 kind: Infrastructure
 metadata:
@@ -82,6 +83,21 @@ spec:
       type: aws_s3_bucket
       params:
         bucket_prefix: web-logs-
+
+    # The tool's own type reading a common type's output: ${vm.id} is the
+    # instance id on every cloud, so the alarm watches the vm above.
+    - id: cpu_alarm
+      type: aws_cloudwatch_metric_alarm
+      params:
+        alarm_name: web-cpu
+        namespace: AWS/EC2
+        metric_name: CPUUtilization
+        statistic: Average
+        period: 300
+        evaluation_periods: 2
+        threshold: 80
+        comparison_operator: GreaterThanThreshold
+        dimensions: {InstanceId: "${vm.id}"}
 
   outputs:
     - name: address

@@ -1,4 +1,4 @@
-# A web server configured with Chef, reaching past the six shared types.
+# A web server configured with Chef: the tool's own types beside the shared ones.
 #
 # `service` is an abstract type every configuration management target
 # takes. `template`, `apt_update` and `systemd_unit` are Chef's own
