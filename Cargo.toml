@@ -18,6 +18,7 @@ repository = "https://github.com/ZanattaMichael/meridian-core"
 # `bans` check in deny.toml fails the build if it does).
 [workspace.dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.23"
 clap = { version = "4", features = ["derive", "env"] }
 ctrlc = { version = "3", features = ["termination"] }

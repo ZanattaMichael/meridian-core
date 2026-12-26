@@ -474,7 +474,7 @@ fn delete_rank(id: &str) -> u8 {
 
 /// A form field, escaped as `application/x-www-form-urlencoded` says: only
 /// the unreserved characters stand for themselves.
-fn encode(text: &str) -> String {
+pub(super) fn encode(text: &str) -> String {
     use std::fmt::Write as _;
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {
@@ -491,7 +491,7 @@ fn encode(text: &str) -> String {
 }
 
 /// The first line of an error body, capped, for a report line.
-fn first_line(text: &str) -> String {
+pub(super) fn first_line(text: &str) -> String {
     let line = text.lines().next().unwrap_or("").trim();
     let capped: String = line.chars().take(300).collect();
     if capped.is_empty() {
