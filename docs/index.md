@@ -65,7 +65,7 @@ The core knows the language; each plugin knows one tool.
 | [The Meridian language](reference/dsl/index.md) | every document field |
 | Language items | [resources](reference/dsl/resources.md), [`dependsOn`](reference/dsl/dependson.md), [`notifies`](reference/dsl/notifies.md), [conditions](reference/dsl/conditions.md), [references](reference/dsl/references.md), [outputs and hand-offs](reference/dsl/outputs-and-hand-offs.md) |
 | Language by segment | [configuration management](reference/dsl/configuration-management.md), [infrastructure as code](reference/dsl/infrastructure-as-code.md), [containerization](reference/dsl/containerization.md), [container orchestration](reference/dsl/container-orchestration.md) |
-| [Common infrastructure types](reference/dsl/common-infrastructure-types.md) | `network`, `subnet`, `firewall`, `address`, `vm` |
+| [Common infrastructure types](reference/dsl/common-infrastructure-types.md) | `network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore`, `dnsRecord` |
 | [Resource types](reference/resource-types.md) | the nine shared configuration management types |
 | [Modules](reference/modules.md) | manifest, sources, versions, lockfile |
 | [Lint rules](reference/lint.md) | |
@@ -84,6 +84,7 @@ The core knows the language; each plugin knows one tool.
 | [Refusal rules](reference/refusal-rules.md) | generated |
 | [Failure causes](reference/failure-causes.md) | generated |
 | [Compatibility](reference/compatibility.md) | generated |
+| [Changelog](reference/changelog.md) | what each release changed, and how to upgrade |
 
 | Targets | |
 |---|---|

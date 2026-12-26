@@ -10,7 +10,7 @@ or `chef-run` for another machine.
 | | |
 |---|---|
 | Category | Configuration management |
-| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount`, `exec` ([reference](../reference/resource-types.md)), and any Chef resource beside them: `template`, `remote_file`, `native/package` ([Chef resources beside the six](#chef-resources-beside-the-six)) |
+| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount`, `exec` ([reference](../reference/resource-types.md)), and any Chef resource beside them: `template`, `remote_file`, `native/package` ([Chef resources beside the shared types](#chef-resources-beside-the-shared-types)) |
 | `dependsOn` | Yes, as recipe order. A recipe runs top to bottom, so the dependency graph is flattened into one sequence |
 | `notifies` | Native: `notifies`, delayed to the end of the run. Actions `restart`, `reload`, `start`, `stop` on a service, `run` on an exec, any action word on a Chef resource of its own. The action is kept: a reload stays a reload |
 | `runtimeWhen` | Yes: one line of Ruby in an `only_if` guard |
@@ -29,7 +29,7 @@ Not supported:
 
 - **A Chef server.** Runs use local mode; upload the cookbook with `knife` yourself.
 - **Checking Chef resources' properties**; Chef checks them
-  ([Chef resources](#chef-resources-beside-the-six)).
+  ([Chef resources](#chef-resources-beside-the-shared-types)).
 - **Previews through `chef-run`**: such plans are unknown ([Running](#running)).
 - **`package.version` and `exec.removes`** ([refused](#what-is-refused)).
 - **Creating infrastructure.**
@@ -139,7 +139,7 @@ Unlisted params (`unsupported-param`) and states (`unsupported-state`) are refus
 - `exec` runs every converge unless `creates` or `runtimeWhen` says otherwise.
 - Quote `mode` (`"0644"`).
 
-## Chef resources beside the six
+## Chef resources beside the shared types
 
 Any Chef resource is a type: `template`, `remote_file`, `apt_repository`, or your
 cookbook's own. `params` are its properties, written as given; Chef checks them.
@@ -197,9 +197,9 @@ end
 | `state` | written as the resource's `action`, whatever actions the resource has (`create`, `upgrade`, `enable`). No state means no `action` line: the resource takes its own default action. Writing both `state:` and `params.action` is refused (`param-conflicts-with-state`); a state that is not one lower-case word is refused (`unsupported-state`) |
 | `notifies` to a Chef resource | any action word the resource has, written as given: `notifies :run, 'apt_update[x]', :delayed`. Which actions the resource has is Chef's to know, until its schema is synced. An action that is not one lower-case word is refused (`unsupported-action`) |
 | `notifies` from a Chef resource | as from any resource |
-| `runtimeWhen` | an `only_if` guard, as for the six |
-| Secrets | as for the six: a node attribute the runner hands over, and `sensitive true` on the block |
-| References | `${id.param}` is settled from the document, as for the six |
+| `runtimeWhen` | an `only_if` guard, as for the shared types |
+| Secrets | as for the shared types: a node attribute the runner hands over, and `sensitive true` on the block |
+| References | `${id.param}` is settled from the document, as for the shared types |
 | `native/package` and a shared `package` of one name | refused (`duplicate-resource`), as two shared packages would be: they are one Chef resource |
 
 [`examples/chef/native-resources.yaml`](../../examples/chef/native-resources.yaml)
@@ -415,8 +415,8 @@ and `MERIDIAN_SSH_ADD`. Tested against stand-ins; real `chef-run` is not run in 
 
 | | |
 |---|---|
-| Described in full | each Chef resource the documents use, under the name the document writes (`template`, or `native/package` for one of the six names): every property with its kind from the Ruby types the inspector lists (`String` as text, `Integer`, `true`/`false` as a flag, `Array`, `Hash`; anything else as any value), whether it is required, its `equal_to` values, the resource's description, and its actions beside `nothing`, which is what `notifies` can name. Read from the inspector's one JSON document, which comes with the Chef or Cinc client (`cinc-resource-inspector`, then the copies the Cinc and Chef packages keep under `/opt/cinc` and `/opt/chef`, are tried when `chef-resource-inspector` does not run). A custom resource from a cookbook is not in it, so it is a note and not the end of the sync |
-| Listed by name | every other resource the inspector knows, with its description; the six shared names under `native/` |
+| Described in full | each Chef resource the documents use, under the name the document writes (`template`, or `native/package` for one of the shared names): every property with its kind from the Ruby types the inspector lists (`String` as text, `Integer`, `true`/`false` as a flag, `Array`, `Hash`; anything else as any value), whether it is required, its `equal_to` values, the resource's description, and its actions beside `nothing`, which is what `notifies` can name. Read from the inspector's one JSON document, which comes with the Chef or Cinc client (`cinc-resource-inspector`, then the copies the Cinc and Chef packages keep under `/opt/cinc` and `/opt/chef`, are tried when `chef-resource-inspector` does not run). A custom resource from a cookbook is not in it, so it is a note and not the end of the sync |
+| Listed by name | every other resource the inspector knows, with its description; the shared names under `native/` |
 | Pinned | the client's version, from `chef-client --version` |
 
 A property required for some actions is marked required. No property is marked
@@ -428,7 +428,7 @@ Each names the resource, line and rule:
 
 | Rule | Meaning | What to do |
 |---|---|---|
-| `unsupported-resource-type` | a type in the wrong case (`Package`, `Template`), a dotted or `::` name, `native/exec`, or `native/` on a name that is not one of the six | use one of the six, or a Chef resource as a recipe names it ([beside the six](#chef-resources-beside-the-six)) |
+| `unsupported-resource-type` | a type in the wrong case (`Package`, `Template`), a dotted or `::` name, `native/exec`, or `native/` on a name that is not one of the shared types | use one of the shared types, or a Chef resource as a recipe names it ([beside the shared types](#chef-resources-beside-the-shared-types)) |
 | `unsupported-param` | a param this type does not take on Chef, including `package.version` and `exec.removes` | drop it, or put it in a cookbook of your own |
 | `missing-param` | no `name`, `path` or `command` | add it |
 | `empty-param` | a required param that is empty text | give it a value |

@@ -11,7 +11,7 @@ of Puppet: `puppet apply` on the machine itself, or OpenBolt for another machine
 | | |
 |---|---|
 | Category | configuration management |
-| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount`, `exec` ([reference](../reference/resource-types.md), and [below](#resource-reference) for what each becomes), and any Puppet type beside them: `augeas`, `mysql::db`, `native/file` ([below](#puppet-types-beside-the-six)) |
+| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount`, `exec` ([reference](../reference/resource-types.md), and [below](#resource-reference) for what each becomes), and any Puppet type beside them: `augeas`, `mysql::db`, `native/file` ([below](#puppet-types-beside-the-shared-types)) |
 | `dependsOn` | Yes, as `require`. OpenVox orders by declared relationships, so the dependency graph survives into the manifest intact |
 | `notifies` | Native: `notify`. A service can be restarted (`restart` or `refresh`); an exec can be `run`; a Puppet type of its own can be refreshed (`refresh`) |
 | Not supported | `action: reload`, `start` or `stop` on a service, and notifying a `package`, `file`, `user` or `group`. A refresh restarts a service and takes no argument, and the other types do nothing on one. The compile refuses these and says why; it does not turn a reload into a restart |
@@ -273,7 +273,7 @@ None.
 
 ## Resource reference
 
-Other types are [Puppet types](#puppet-types-beside-the-six). Unknown params are refused.
+Other types are [Puppet types](#puppet-types-beside-the-shared-types). Unknown params are refused.
 No `state` means the default.
 
 ### package
@@ -373,9 +373,9 @@ Cannot be notified.
 Takes no `state`. Give the command's full path, or set `shell: true`. Can be notified
 with `run`.
 
-### Puppet types beside the six
+### Puppet types beside the shared types
 
-As on the [Puppet target](puppet.md#puppet-types-beside-the-six): any loadable Puppet type
+As on the [Puppet target](puppet.md#puppet-types-beside-the-shared-types): any loadable Puppet type
 (`augeas`, `mysql::db`), params unchecked, `state` as `ensure`, `refresh` notifies, and
 `native/file` for Puppet's own `file`.
 [`examples/puppet/native-types.yaml`](../../examples/puppet/native-types.yaml) works with
@@ -392,7 +392,7 @@ site.yaml:37:11: openvox: resource "nginx_conf" [unsupported-action]: notifies r
 
 | Rule | When |
 |---|---|
-| `unsupported-resource-type` | the `type` is not one of the six above and not a Puppet type name either: a wrong case, a dotted name, or `native/` on a name no shared type has taken |
+| `unsupported-resource-type` | the `type` is not one of the shared types above and not a Puppet type name either: a wrong case, a dotted name, or `native/` on a name no shared type has taken |
 | `unsupported-state` | a `state` the type does not take, such as `restarted` on a service, or any `state` on an exec |
 | `unsupported-param` | a param the type does not take; the message lists the ones it does |
 | `missing-param` | a required param is absent: `name`, `path` or `command` |

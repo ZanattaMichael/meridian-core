@@ -10,7 +10,7 @@ boot: the login account, its SSH key, and packages a later stage needs.
 | | |
 |---|---|
 | Category | Configuration management |
-| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount`, `exec` ([what each takes here](#resource-reference)), and any cloud-config module beside them: `ntp`, `apt`, `timezone`, `bootcmd` ([modules beside the six](#cloud-config-modules-beside-the-six)) |
+| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount`, `exec` ([what each takes here](#resource-reference)), and any cloud-config module beside them: `ntp`, `apt`, `timezone`, `bootcmd` ([modules beside the shared types](#cloud-config-modules-beside-the-shared-types)) |
 | `dependsOn` | Yes, within [the order of a first boot](#the-order-of-a-first-boot). cloud-init handles files, accounts, packages and commands at fixed steps, so a dependency that points backwards through those steps is refused. Nothing can depend on a module of cloud-init's own, or be depended on by one |
 | `notifies` | Emulated: each notified action is a command that runs once, after every other command, with a warning. Actions `start`, `stop`, `restart`, `reload` on a service, `run` on an exec ([how](#notifications)) |
 | `runtimeWhen` | No. It is refused: cloud-init evaluates nothing per resource |
@@ -283,7 +283,7 @@ Two files, in a directory named after the document:
 | `runcmd` | `set -e`, then every `exec`, `service`, directory and removal in dependency order, then the notified actions |
 
 Ties keep document order. Other keys come from
-[modules](#cloud-config-modules-beside-the-six).
+[modules](#cloud-config-modules-beside-the-shared-types).
 
 ## The order of a first boot
 
@@ -446,13 +446,13 @@ runcmd:
   - if [ ! -e /srv/app/venv ]; then ( cd /srv/app && python3 -m venv venv ); fi
 ```
 
-## cloud-config modules beside the six
+## cloud-config modules beside the shared types
 
 Any cloud-config module is a type by its key (`ntp`, `apt`, `timezone`, `bootcmd`). Its
 `params` are written as given and checked by cloud-init at plan. A non-mapping module
 (`timezone`, `bootcmd`) takes one param, `value`.
 
-`native/<name>` is refused. The keys the six write (`write_files`, `packages`, `users`,
+`native/<name>` is refused. The keys the shared types write (`write_files`, `packages`, `users`,
 `groups`, `runcmd`) are refused as types.
 
 ```yaml
@@ -493,9 +493,9 @@ bootcmd:
 | `dependsOn` | refused at either end (`unsatisfiable-order`). cloud-init applies each module at a point of the first boot that is the module's own, which this target does not know, so a document cannot order anything before or after it |
 | `notifies` to a module | refused (`unsupported-action`): a module is applied once and there is no command that runs it again |
 | `notifies` from a module | as from any resource: the action runs once, last |
-| `runtimeWhen` | refused, as for the six |
+| `runtimeWhen` | refused, as for the shared types |
 | Secrets | not on this target |
-| References | `${id.param}` is settled from the document, as for the six |
+| References | `${id.param}` is settled from the document, as for the shared types |
 | two resources of one module | refused (`duplicate-resource`): cloud-init reads one mapping, and one resource writes a module's whole value |
 
 [`examples/cloud-init/native-modules.yaml`](../../examples/cloud-init/native-modules.yaml)
@@ -515,7 +515,7 @@ version's tag, or `main` with a note ([Tool schemas](../tooling/schema-sync.md))
 | Listed by name | nothing: the schema is small and every module is described |
 | Pinned | the cloud-init version or branch, and the schema's SHA-256 |
 
-The six types' keys are left out of the cache.
+The shared types' keys are left out of the cache.
 
 ## References
 
@@ -587,7 +587,7 @@ Each names the resource, rule and line.
 | two resources of one cloud-config module | `duplicate-resource` | cloud-init reads one mapping; the second would replace the first. |
 | a command with an unclosed quote and no `shell: true` | `invalid-param` | It cannot be split into words. |
 | a param the type does not take here, such as `gid` on a `group`; `mode`, `owner` or `group` on a file in state `absent` | `unsupported-param` | The message lists the ones accepted. |
-| a resource type that is neither one of the six nor a cloud-config key: a wrong case, a dotted name, `native/<name>`, or a key a shared type writes (`packages`) | `unsupported-resource-type` | The message lists the six and says how a module is written. |
+| a resource type that is neither one of the shared types nor a cloud-config key: a wrong case, a dotted name, `native/<name>`, or a key a shared type writes (`packages`) | `unsupported-resource-type` | The message lists the six and says how a module is written. |
 | a required param left out, such as `name` or `path` | `missing-param` | |
 | a param that is there and empty, such as `command: ""` | `empty-param` | An empty name or command is a mistake, not a request for nothing. |
 | `value` beside other params on a module; a module with no params; a `state` on a module | `invalid-param`, `missing-param`, `unsupported-state` | A module's value is the one param `value`, or its keys as params. |

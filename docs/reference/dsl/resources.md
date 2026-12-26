@@ -118,7 +118,7 @@ params:
 
 | Flavour | How strictly params are checked at compile |
 |---|---|
-| The six shared types | completely. Every param is known; one the type does not take on that target is refused, never dropped |
+| The nine shared types | completely. Every param is known; one the type does not take on that target is refused, never dropped |
 | A tool's own type on a shared-dialect target | lightly, as on a passthrough target: the params are the tool's, and the tool is the judge |
 | Passthrough targets | lightly. The names and values are the tool's own, so the tool is the judge. The target checks what it must understand to write the file: references, the settings resource, and the few params it treats specially |
 

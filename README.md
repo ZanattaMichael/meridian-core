@@ -7,6 +7,7 @@
 
 **Documentation:** <https://zanattamichael.github.io/meridian-core/> · the same pages as the
 [wiki](https://github.com/ZanattaMichael/meridian-core/wiki) · the source under [`docs/`](docs/index.md)
+· [what changed in 0.2.0](docs/reference/changelog.md)
 
 Meridian is one declarative language for infrastructure and configuration. A document
 compiles into the native files of the tool you choose, and Meridian runs that tool to plan
@@ -68,7 +69,9 @@ meridian lsp / meridian mcp                 # language server, MCP server
   `meridian destroy` removes what was applied, last stage first ([destroying](docs/operations/destroying.md));
   `meridian lab` builds and tears down a matrix of environments side by side ([labs](docs/operations/lab.md)).
   `meridian diagnose` says what broke, where, and what to run next ([troubleshooting](docs/operations/troubleshooting.md));
+  `meridian diagnose --against last-good` compares with the last run that worked;
   `meridian inspect` reads one resource as it is now, beside what the document declares.
+  `--endpoint` and `--resource` narrow a plan or apply to part of a workflow.
   See [running safely](docs/concepts/run-safety.md) and [policy checks](docs/reference/policy.md).
 - `--analyze checkov,trivy` scans the compiled files and shows each finding at its document
   line ([analyzers](docs/reference/analyzers.md)).

@@ -10,7 +10,7 @@ Compiles a ResourceSet into a Puppet class and node statement, applied with
 | | |
 |---|---|
 | Category | Configuration management |
-| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount`, `exec` ([reference](../reference/resource-types.md)), and any Puppet type beside them: `augeas`, `mysql::db`, `native/file` ([Puppet types beside the six](#puppet-types-beside-the-six)) |
+| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount`, `exec` ([reference](../reference/resource-types.md)), and any Puppet type beside them: `augeas`, `mysql::db`, `native/file` ([Puppet types beside the shared types](#puppet-types-beside-the-shared-types)) |
 | `dependsOn` | Yes, as `require`. Puppet orders by declared relationships, so the dependency graph survives into the manifest intact |
 | `notifies` | Native: `notify`. A service can be restarted (`restart` or `refresh`); an exec can be `run`; a Puppet type of its own can be refreshed (`refresh`) |
 | `runtimeWhen` | No. A catalog is compiled before it reaches the node, so there is nothing left to evaluate at apply time. Refused |
@@ -31,7 +31,7 @@ Not supported:
 - **A master or PuppetDB.** Runs are masterless; Hiera is used only for
   [secrets](#secrets). Copy the class to a master yourself.
 - **Checking Puppet types' attributes**; Puppet checks them
-  ([Puppet types](#puppet-types-beside-the-six)).
+  ([Puppet types](#puppet-types-beside-the-shared-types)).
 - **`package.version` and `exec.removes`** ([refused](#what-is-refused)).
 - **Creating infrastructure.**
 
@@ -145,7 +145,7 @@ Unlisted params (`unsupported-param`) and states (`unsupported-state`) are refus
   not available.
 - Quote `mode` (`"0644"`).
 
-## Puppet types beside the six
+## Puppet types beside the shared types
 
 Any Puppet type is a resource type: `augeas`, `mount`, `mysql::db`, `apache::vhost`. Its
 `params` are its attributes, written as given; Puppet checks them when it compiles the
@@ -206,14 +206,14 @@ compiles to
 
 | | |
 |---|---|
-| `type` | a Puppet type name: lower-case words of letters, digits and underscores, joined by `::`. `native/<name>` for the six colliding names. A wrong case (`Cron`), a dotted name, or `native/` on any other name is refused |
+| `type` | a Puppet type name: lower-case words of letters, digits and underscores, joined by `::`. `native/<name>` for the shared names a Puppet type also has. A wrong case (`Cron`), a dotted name, or `native/` on any other name is refused |
 | `params` | the type's attributes, as written. A type that takes none is declared by its title alone |
 | `state` | written as the type's `ensure`, whatever values the type gives it: a word is written bare (`present`, `running`), anything else quoted (a version). Writing both `state:` and `params.ensure` is refused (`param-conflicts-with-state`) |
 | `notifies` to a Puppet type | action `refresh`: Puppet refreshes the declaration when a notifier changed, and whether the type does anything on refresh is the type's own business. Any other action is refused (`unsupported-action`) |
 | `notifies` from a Puppet type | as from any resource |
-| `runtimeWhen` | refused, as for the six |
-| Secrets | as for the six: a `Sensitive` lookup the runner answers through Hiera |
-| References | `${id.param}` is settled from the document, as for the six |
+| `runtimeWhen` | refused, as for the shared types |
+| Secrets | as for the shared types: a `Sensitive` lookup the runner answers through Hiera |
+| References | `${id.param}` is settled from the document, as for the shared types |
 | `native/file` and a shared `file` on one path | refused (`duplicate-resource`), as two shared files would be: they are one Puppet type |
 
 [`examples/puppet/native-types.yaml`](../../examples/puppet/native-types.yaml)
@@ -425,7 +425,7 @@ and `MERIDIAN_SSH_ADD`. Tested against stand-ins; real `bolt` is not run in CI.
 | | |
 |---|---|
 | Described in full | each Puppet type the documents use, under the name the document writes (`augeas`, or `native/file` for a shared name): every parameter and property with its description, the values it lists (`Valid values are ...`) as the param's values. The `Providers` and `Features` sections end the attributes: a provider's own attributes are not listed, and Puppet refuses one the type lacks at apply time. Read from `puppet describe <type>`, one run a type, with the target's own settings (`MERIDIAN_PUPPET`, `MERIDIAN_PUPPET_ARGS`). A defined type from a module (`mysql::db`) has no description `describe` can read, so it is a note and not the end of the sync |
-| Listed by name | every other type `puppet describe --list` knows, with its short description; the six shared names under `native/`, since the bare words are the shared types |
+| Listed by name | every other type `puppet describe --list` knows, with its short description; the shared names under `native/`, since the bare words are the shared types |
 | Pinned | Puppet's version, from `puppet --version` |
 
 Params are text unless `describe` lists values. Every type takes `refresh`.
@@ -436,7 +436,7 @@ Each names the resource, line and rule:
 
 | Rule | Meaning | What to do |
 |---|---|---|
-| `unsupported-resource-type` | a type in the wrong case (`Package`, `Cron`), a dotted name, or `native/` on a name that is not one of the six | use one of the six, or a Puppet type as a declaration names it ([beside the six](#puppet-types-beside-the-six)) |
+| `unsupported-resource-type` | a type in the wrong case (`Package`, `Cron`), a dotted name, or `native/` on a name that is not one of the shared types | use one of the shared types, or a Puppet type as a declaration names it ([beside the shared types](#puppet-types-beside-the-shared-types)) |
 | `unsupported-param` | a param this type does not take on Puppet, including `package.version` and `exec.removes` | drop it, or put it in a Puppet module |
 | `missing-param` | no `name`, `path` or `command` | add it |
 | `empty-param` | a required param that is empty text | give it a value |

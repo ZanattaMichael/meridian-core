@@ -59,7 +59,7 @@ ResourceSet against its address.
   both read `web_address`. Ansible installs Docker and Compose then runs the
   containers. `shop` runs after `web_host` only because it is listed after it:
   ResourceSets run in the order given.
-- **The same six types on two tools.** `database` compiles for Salt and
+- **The same shared types on two tools.** `database` compiles for Salt and
   `web_host` for Ansible. Both use `package`, `file`, `service`, `user`,
   `group` and `exec`; either could switch tools by changing `target`.
 - **A reference inside a file's content.** `data_directory = '${data_dir.path}'`

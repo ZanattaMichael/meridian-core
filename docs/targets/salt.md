@@ -10,7 +10,7 @@ applies it with `salt-call --local`, or `salt-ssh` for another machine.
 | | |
 |---|---|
 | Category | Configuration management |
-| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount`, `exec` ([reference](../reference/resource-types.md)), and any state function beside them: `pkgrepo.managed`, `file.symlink`, `docker_container.running` ([State functions beside the six](#state-functions-beside-the-six)) |
+| Resource types | `package`, `packageRepository`, `file`, `service`, `user`, `group`, `cron`, `mount`, `exec` ([reference](../reference/resource-types.md)), and any state function beside them: `pkgrepo.managed`, `file.symlink`, `docker_container.running` ([State functions beside the shared types](#state-functions-beside-the-shared-types)) |
 | `dependsOn` | Yes, as `require`. The states are also written in apply order, so the dependency graph survives into the state file intact and nothing is flattened |
 | `notifies` | Native: `watch` and `onchanges`. Actions `restart`, `reload`, `start`, `stop` on a service, `run` on an exec, `watch` on a state function of Salt's own |
 | `runtimeWhen` | Yes: a Jinja expression over grains and pillar, which the minion evaluates when it renders the file |
@@ -31,7 +31,7 @@ What it does not do:
   ([with a master](#using-the-files-with-a-salt-master)).
 - **No grains, custom modules or pillar** beyond the document's [secrets](#secrets).
 - **Salt's own state functions are passed through unchecked**
-  ([state functions](#state-functions-beside-the-six)).
+  ([state functions](#state-functions-beside-the-shared-types)).
 - **`restarted` and `reloaded` are not service states.** Use a notification.
 - **No infrastructure.** It configures an existing node.
 
@@ -40,7 +40,7 @@ Contents: [Requirements](#requirements) ·
 [A worked example](#a-worked-example) ·
 [What a document compiles to](#what-a-document-compiles-to) ·
 [How resources map](#how-resources-map) ·
-[State functions beside the six](#state-functions-beside-the-six) ·
+[State functions beside the shared types](#state-functions-beside-the-shared-types) ·
 [Ordering](#ordering) ·
 [Notifications](#notifications) ·
 [Runtime conditions](#runtime-conditions) ·
@@ -317,7 +317,7 @@ base:
 ## How resources map
 
 Every shared type, state and param accepted. Any other type is a
-[Salt state function](#state-functions-beside-the-six). Any other param is refused.
+[Salt state function](#state-functions-beside-the-shared-types). Any other param is refused.
 
 ### `package`
 
@@ -417,7 +417,7 @@ is refused unless the resource sets `shell: true`:
     shell: true
 ```
 
-## State functions beside the six
+## State functions beside the shared types
 
 Any state function is a resource type, written by its dotted name as a state file
 writes it: `pkgrepo.managed`, `file.symlink`, `docker_container.running`,
@@ -430,7 +430,7 @@ A Salt state is always dotted, so `native/<name>` reaches nothing here.
 `native/file` is refused, with `file.managed` as what to write. The shared `file`
 and `file.managed` both compile to Salt's `file.managed`:
 
-- the shared `file` takes the six's params and moves between tools
+- the shared `file` takes the shared type's params and moves between tools
 - `file.managed` takes every argument the function has and compiles for Salt only
 
 ```yaml
@@ -496,9 +496,9 @@ app:
 | `state` | none: the function is the state. Any `state` is refused (`unsupported-state`) |
 | `notifies` to a state function | action `watch`: the state watches the notifier, and what the function does when something it watches changes is the function's own business (a running service restarts, a managed file is written again). Any other action is refused (`unsupported-action`). When the notifier is applied after the state, the same state is declared once more after both, as `watch <id>`, as a service's restart is |
 | `notifies` from a state function | as from any resource |
-| `runtimeWhen` | a Jinja expression, as for the six |
-| Secrets | as for the six: a pillar lookup the runner answers. A `file.*` state given one shows no changes; a `cmd.*` state is refused one, because Salt prints the command line |
-| References | `${id.param}` is settled from the document, as for the six |
+| `runtimeWhen` | a Jinja expression, as for the shared types |
+| Secrets | as for the shared types: a pillar lookup the runner answers. A `file.*` state given one shows no changes; a `cmd.*` state is refused one, because Salt prints the command line |
+| References | `${id.param}` is settled from the document, as for the shared types |
 
 Example: [`examples/salt/native-states.yaml`](../../examples/salt/native-states.yaml). A
 document using a state function compiles for Salt only; the
@@ -810,7 +810,7 @@ Rules about what you wrote:
 
 | Rule | When |
 |---|---|
-| `unsupported-resource-type` | The type is not one of the six above and not a dotted state function either: a bare word, a wrong case, or `native/<name>` |
+| `unsupported-resource-type` | The type is not one of the shared types above and not a dotted state function either: a bare word, a wrong case, or `native/<name>` |
 | `unsupported-param` | The type has no such param |
 | `param-conflicts-with-state` | The param belongs to another state, such as `content` on a directory or `version` on a package that is `latest` |
 | `missing-param` | A required param is absent |
