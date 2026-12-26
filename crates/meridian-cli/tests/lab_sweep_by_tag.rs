@@ -1619,3 +1619,126 @@ fn a_project_without_google_cloud_is_refused() {
     assert_eq!(out.status.code(), Some(2), "{}", text(&out));
     assert!(text(&out).contains("--provider gcp"), "{}", text(&out));
 }
+
+#[test]
+fn an_instance_a_group_made_is_left_for_the_group_and_not_destroyed() {
+    let server = FakeServer::start(Box::new(|path, _body| {
+        if path.starts_with("/asset/v1/projects/p:searchAllResources?") {
+            let results = serde_json::json!([gcp_result(
+                "//compute.googleapis.com/projects/p/zones/z/instances/web-abcd",
+                "compute.googleapis.com/Instance",
+                1
+            )]);
+            (200, serde_json::json!({ "results": results }).to_string())
+        } else if path == "/compute/compute/v1/projects/p/zones/z/instances/web-abcd" {
+            (
+                200,
+                serde_json::json!({
+                    "name": "web-abcd",
+                    "metadata": { "items": [
+                        { "key": "created-by", "value": "projects/1/zones/z/instanceGroupManagers/web" }
+                    ]},
+                })
+                .to_string(),
+            )
+        } else {
+            (400, format!("{path} was not asked for"))
+        }
+    }));
+    let dir = scratch("gcp-managed");
+    let env = gcp_env(&server);
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "gcp",
+            "--output",
+            "json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    let result = valid(&out, "lab-sweep.schema.json");
+    let swept = &result["discoveredByTag"][0];
+    assert_eq!(swept["outcome"], "failed", "{result:#}");
+    assert!(
+        swept["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("managed by projects/1/zones/z/instanceGroupManagers/web"),
+        "{result:#}"
+    );
+    assert!(
+        server.requests().iter().all(|r| r.method != "DELETE"),
+        "a managed instance is never deleted on its own: {:?}",
+        server.requests()
+    );
+}
+
+#[test]
+fn a_minted_token_the_cloud_refuses_is_minted_again_once() {
+    let searches = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&searches);
+    let server = FakeServer::start(Box::new(move |path, _body| {
+        if path.starts_with("/token/v1/token") {
+            (200, r#"{"access_token":"federated"}"#.to_owned())
+        } else if path.starts_with("/asset/v1/projects/p:searchAllResources?") {
+            if seen.fetch_add(1, Ordering::SeqCst) == 0 {
+                (
+                    401,
+                    r#"{"error":{"code":401,"message":"expired"}}"#.to_owned(),
+                )
+            } else {
+                (200, r#"{"results":[]}"#.to_owned())
+            }
+        } else {
+            (400, format!("{path} was not asked for"))
+        }
+    }));
+    let dir = scratch("gcp-renew");
+    let subject = dir.join("subject.jwt");
+    fs::write(&subject, "subject-jwt").unwrap();
+    let file = dir.join("credentials.json");
+    fs::write(
+        &file,
+        serde_json::json!({
+            "type": "external_account",
+            "audience": "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/lab/providers/github",
+            "subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
+            "token_url": "https://sts.googleapis.com/v1/token",
+            "credential_source": { "file": subject.to_str().unwrap() },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut env = gcp_env(&server);
+    env.remove("GOOGLE_OAUTH_ACCESS_TOKEN");
+    env.insert(
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        file.to_str().unwrap().to_owned(),
+    );
+    let out = meridian(
+        &dir,
+        &pairs(&env),
+        &[
+            "lab",
+            "sweep",
+            "--by-tag",
+            "--provider",
+            "gcp",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(
+        searches.load(Ordering::SeqCst),
+        2,
+        "{:?}",
+        server.requests()
+    );
+    assert_eq!(server.requests_to("/token/v1/token").len(), 2);
+}

@@ -64,7 +64,9 @@ Meridian-side REST client, scoped to the named provider, region and subscription
   the sweep deletes through the service the asset name gives: Compute Engine (every
   collection, by the asset name's own path, then its zonal, regional or global
   operation until `DONE`) and Cloud Storage buckets. Any other service is `failed:
-  no delete for <assetType>`.
+  no delete for <assetType>`. An instance whose `created-by` metadata names a
+  managed instance group is `failed: managed by <group>`, never deleted: the group
+  would make it again and takes no labels itself.
 - **Google Cloud's credential is a token, a federation file or a key.**
   `GOOGLE_OAUTH_ACCESS_TOKEN`; else `GOOGLE_APPLICATION_CREDENTIALS` naming an
   `external_account` file (workload identity federation: STS exchange, then

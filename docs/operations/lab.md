@@ -198,8 +198,7 @@ in dependency order: instances, functions and databases, then what attaches to a
 (NAT gateways, network interfaces, volumes), then other types, then subnets, gateways and
 route tables, security groups, and the VPC last; on Azure VMs, then NICs and disks, then
 other types, then public IPs, subnets, security groups and the virtual network; on Google
-Cloud instance group managers, then instances, then disks and forwarding rules, then other
-types, then addresses. `--provider` is required, so a local sweep never asks a cloud nobody named;
+Cloud instances, then disks and forwarding rules, then other types, then addresses. `--provider` is required, so a local sweep never asks a cloud nobody named;
 `--region` (repeatable) asks somewhere other than the credential's own region, and
 `--all-regions` asks every region the account has enabled — EC2's `DescribeRegions` names
 them, and a region the account has not opted into is left out, since a resource cannot
@@ -222,7 +221,10 @@ Elastic IP is one of these (`ec2:elastic-ip`): Cloud Control names it by its pub
 its allocation id, and its ARN carries only the second. On Google Cloud, every Compute Engine
 type and Cloud Storage buckets have a delete; any other service (GKE, Cloud SQL, Pub/Sub ...)
 is `failed: no delete for <assetType>`. A Google Cloud network, subnet or firewall rule takes
-no labels, so it is never found by label.
+no labels, so it is never found by label. An instance a managed instance group made (its
+`created-by` metadata names the group; GKE nodes are such instances) is `failed: managed by
+<group>` and not deleted: the group would make it again, and a group takes no labels, so the
+sweep cannot find the group itself.
 
 The credential is the one the job already holds in its environment, and Meridian stores
 nothing: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (`AWS_REGION` or
@@ -235,10 +237,13 @@ nothing: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (`AWS
 | `GOOGLE_APPLICATION_CREDENTIALS`, an `external_account` file | workload identity federation: the subject token its `credential_source` names (`file` or `url`) is exchanged at Google's STS, then for the token of the service account in `service_account_impersonation_url`, when it names one |
 | `GOOGLE_APPLICATION_CREDENTIALS`, a `service_account` file | a key: a JWT signed with it (RS256) is exchanged at its `token_uri` |
 
-A token is sent only to an HTTPS `googleapis.com` URL. The project is `--project`, else
-`GOOGLE_CLOUD_PROJECT`, else `CLOUDSDK_CORE_PROJECT`, else the key file's `project_id`. The
-credential needs `cloudasset.assets.searchAllResources` and the delete permission of each
-type. A cloud whose variables are unset is `skipped` with the variable named. `--older-than` reaches a tag-found resource only at `0s`:
+A token is sent only to an HTTPS `googleapis.com` URL. A token minted from a file is minted
+again after 50 minutes or on a 401; `GOOGLE_OAUTH_ACCESS_TOKEN` cannot be renewed, so a sweep
+longer than its lifetime (an hour by default) fails from then on. The project is `--project`,
+else `GOOGLE_CLOUD_PROJECT`, else `CLOUDSDK_CORE_PROJECT`, else the key file's `project_id`.
+The project needs the Cloud Asset API (`cloudasset.googleapis.com`) enabled, or the search
+answers 403 `SERVICE_DISABLED`; the credential needs `cloudasset.assets.searchAllResources`
+and the delete permission of each type. A cloud whose variables are unset is `skipped` with the variable named. `--older-than` reaches a tag-found resource only at `0s`:
 it has no start time on it, so its expiry tag is what decides.
 
 `--run RUN` (repeatable) limits a by-tag sweep to the resources of those lab runs: a run

@@ -23,7 +23,8 @@
 //!
 //! [decision 0029]: https://github.com/ZanattaMichael/meridian-core/blob/main/docs/decisions/0029-a-cloud-credential-reaches-a-tool-in-its-environment.md
 
-use std::time::Duration;
+use std::cell::RefCell;
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use serde_json::{json, Value};
@@ -37,6 +38,9 @@ use meridian_sdk::infra::LAB_TAG_RUN;
 const SCOPE: &str = "https://www.googleapis.com/auth/cloud-platform";
 /// How long a signed assertion is good for, in seconds (Google's most).
 const ASSERTION_LIFETIME: u64 = 3600;
+/// How old a minted token may grow before it is minted again: Google's last
+/// an hour, and a sweep with many pending deletes can outlive one.
+const TOKEN_REFRESH: Duration = Duration::from_secs(50 * 60);
 /// The most pages Cloud Asset Inventory is asked for.
 const MAX_PAGES: usize = 1000;
 /// The tests point the client at a local server with these. The token one
@@ -243,12 +247,11 @@ impl Client {
         older_than: Option<Duration>,
         at: u64,
     ) -> Result<(Vec<SweptTag>, Vec<String>), String> {
-        let agent = http::agent();
-        let token = self.token(&agent)?;
+        let session = Session::start(self)?;
         let mut found = Vec::new();
         let mut errors = Vec::new();
         for project in &self.projects {
-            match self.find(&agent, &token, project) {
+            match self.find(&session, project) {
                 Ok(mut more) => found.append(&mut more),
                 Err(why) => errors.push(format!("{project}: {why}")),
             }
@@ -259,7 +262,7 @@ impl Client {
             .into_iter()
             .map(|found| {
                 let outcome = if due(found.expires, older_than, at) {
-                    self.delete(&agent, &token, &found)
+                    self.delete(&session, &found)
                 } else {
                     TagOutcome::NotDue
                 };
@@ -271,7 +274,7 @@ impl Client {
 
     /// Every resource in `project` carrying the run label, following the
     /// pages Cloud Asset Inventory answers with.
-    fn find(&self, agent: &ureq::Agent, token: &str, project: &str) -> Result<Vec<Found>, String> {
+    fn find(&self, session: &Session, project: &str) -> Result<Vec<Found>, String> {
         let mut found = Vec::new();
         let mut page: Option<String> = None;
         let query = encode(&format!("labels.{LAB_TAG_RUN}:*"));
@@ -283,13 +286,7 @@ impl Client {
             if let Some(page) = &page {
                 url.push_str(&format!("&pageToken={}", encode(page)));
             }
-            let (status, text) = http::call(
-                agent,
-                "GET",
-                &url,
-                &[("authorization".to_owned(), format!("Bearer {token}"))],
-                None,
-            )?;
+            let (status, text) = session.call("GET", &url)?;
             let answer = json_answer(status, &text, "Cloud Asset Inventory")?;
             found.extend(
                 answer
@@ -315,15 +312,14 @@ impl Client {
 
     /// Deletes one resource through its own service, and follows a Compute
     /// operation until it ends or the deadline passes.
-    fn delete(&self, agent: &ureq::Agent, token: &str, found: &Found) -> TagOutcome {
+    fn delete(&self, session: &Session, found: &Found) -> TagOutcome {
         let Some(call) = delete_call(&found.id) else {
             return TagOutcome::Failed(format!("no delete for {}", found.kind));
         };
-        let bearer = [("authorization".to_owned(), format!("Bearer {token}"))];
         match call {
             DeleteCall::Bucket(bucket) => {
                 let url = format!("{}/storage/v1/b/{bucket}", self.storage);
-                match http::call(agent, "DELETE", &url, &bearer, None) {
+                match session.call("DELETE", &url) {
                     // 404 is "it is not there", the sweep's end state too.
                     Ok((200 | 204 | 404, _)) => TagOutcome::Destroyed,
                     Ok((status, text)) => TagOutcome::Failed(format!(
@@ -335,7 +331,26 @@ impl Client {
             }
             DeleteCall::Compute { path, operations } => {
                 let url = format!("{}/compute/v1/{path}", self.compute);
-                let (status, text) = match http::call(agent, "DELETE", &url, &bearer, None) {
+                if path.rsplit('/').nth(1) == Some("instances") {
+                    match session.call("GET", &url) {
+                        Ok((404, _)) => return TagOutcome::Destroyed,
+                        Ok((status, text)) if (200..300).contains(&status) => {
+                            if let Some(group) = managed_by(&text) {
+                                return TagOutcome::Failed(format!(
+                                    "managed by {group}: the group would make it again, so it is left for the group's own delete"
+                                ));
+                            }
+                        }
+                        Ok((status, text)) => {
+                            return TagOutcome::Failed(format!(
+                                "reading the instance: Compute Engine answered {status}: {}",
+                                error_message(&text)
+                            ))
+                        }
+                        Err(why) => return TagOutcome::Failed(why),
+                    }
+                }
+                let (status, text) = match session.call("DELETE", &url) {
                     Ok(answer) => answer,
                     Err(why) => return TagOutcome::Failed(why),
                 };
@@ -378,7 +393,7 @@ impl Client {
                     if let Some(progress) = first.take() {
                         return Ok(progress);
                     }
-                    let (status, text) = http::call(agent, "GET", &monitor, &bearer, None)?;
+                    let (status, text) = session.call("GET", &monitor)?;
                     if !(200..300).contains(&status) {
                         return Err(format!(
                             "the operation answered {status}: {}",
@@ -390,6 +405,74 @@ impl Client {
             }
         }
     }
+}
+
+/// One sweep's agent and token. A token minted from a key or a federation
+/// file is minted again once it is [`TOKEN_REFRESH`] old, or when a call
+/// answers 401; a token the job gave cannot be renewed.
+struct Session<'a> {
+    client: &'a Client,
+    agent: ureq::Agent,
+    token: RefCell<(String, Instant)>,
+}
+
+impl<'a> Session<'a> {
+    fn start(client: &'a Client) -> Result<Session<'a>, String> {
+        let agent = http::agent();
+        let token = client.token(&agent)?;
+        Ok(Session {
+            client,
+            agent,
+            token: RefCell::new((token, Instant::now())),
+        })
+    }
+
+    fn renewable(&self) -> bool {
+        !matches!(self.client.credential, Credential::Token(_))
+    }
+
+    fn renew(&self) -> Result<(), String> {
+        let token = self.client.token(&self.agent)?;
+        *self.token.borrow_mut() = (token, Instant::now());
+        Ok(())
+    }
+
+    /// One call with the token, renewed first when it is old and once more
+    /// when the call answers 401.
+    fn call(&self, method: &str, url: &str) -> Result<(u16, String), String> {
+        if self.renewable() && self.token.borrow().1.elapsed() >= TOKEN_REFRESH {
+            self.renew()?;
+        }
+        let send = || {
+            let bearer = [(
+                "authorization".to_owned(),
+                format!("Bearer {}", self.token.borrow().0),
+            )];
+            http::call(&self.agent, method, url, &bearer, None)
+        };
+        let answer = send()?;
+        if answer.0 == 401 && self.renewable() {
+            self.renew()?;
+            return send();
+        }
+        Ok(answer)
+    }
+}
+
+/// The instance group that made an instance, from its `created-by`
+/// metadata: a managed instance group (and so a GKE node pool) puts it there
+/// and makes the instance again if it is deleted on its own.
+fn managed_by(instance: &str) -> Option<String> {
+    serde_json::from_str::<Value>(instance)
+        .ok()?
+        .pointer("/metadata/items")?
+        .as_array()?
+        .iter()
+        .find(|item| item.get("key").and_then(Value::as_str) == Some("created-by"))?
+        .get("value")
+        .and_then(Value::as_str)
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned)
 }
 
 /// The credential a credential file describes, and the project it names.
@@ -463,7 +546,8 @@ fn credential_of(text: &str) -> Result<(Credential, Option<String>), String> {
                     source,
                     impersonation_url: text_of("service_account_impersonation_url"),
                 },
-                text_of("quota_project_id"),
+                // A quota project bills the calls; it is not the lab's.
+                None,
             ))
         }
         Some(other) => Err(format!(
@@ -693,19 +777,18 @@ fn operation_progress(text: &str) -> Result<super::Progress, String> {
     }
 }
 
-/// When a resource is deleted, from its asset name: instances (and the groups
-/// that make them) first, then disks and forwarding rules, then other types,
-/// then addresses.
+/// When a resource is deleted, from its asset name: instances first, then
+/// disks and forwarding rules, then other types, then addresses. (An instance
+/// group manager takes no labels, so it is never found.)
 fn delete_rank(name: &str) -> u8 {
     let collection = name
         .strip_prefix("//compute.googleapis.com/")
         .and_then(|path| path.rsplit('/').nth(1));
     match collection {
-        Some("instanceGroupManagers") => 0,
-        Some("instances") => 1,
-        Some("disks" | "forwardingRules" | "globalForwardingRules") => 2,
-        Some("addresses" | "globalAddresses") => 4,
-        _ => 3,
+        Some("instances") => 0,
+        Some("disks" | "forwardingRules" | "globalForwardingRules") => 1,
+        Some("addresses" | "globalAddresses") => 3,
+        _ => 2,
     }
 }
 
@@ -802,7 +885,6 @@ mod tests {
     fn an_instance_goes_before_its_disk_and_the_address_last() {
         let name = |c: &str| format!("//compute.googleapis.com/projects/p/zones/z/{c}/x");
         let order = [
-            name("instanceGroupManagers"),
             name("instances"),
             name("disks"),
             "//storage.googleapis.com/b".to_owned(),
@@ -811,6 +893,26 @@ mod tests {
         for pair in order.windows(2) {
             assert!(delete_rank(&pair[0]) < delete_rank(&pair[1]), "{pair:?}");
         }
+    }
+
+    #[test]
+    fn an_instance_a_group_made_names_its_group() {
+        let managed = json!({
+            "name": "web-abcd",
+            "metadata": { "items": [
+                { "key": "startup-script", "value": "true" },
+                { "key": "created-by", "value": "projects/1/zones/z/instanceGroupManagers/web" }
+            ]}
+        });
+        assert_eq!(
+            managed_by(&managed.to_string()).as_deref(),
+            Some("projects/1/zones/z/instanceGroupManagers/web")
+        );
+        assert_eq!(
+            managed_by(r#"{"name":"web","metadata":{"items":[]}}"#),
+            None
+        );
+        assert_eq!(managed_by(r#"{"name":"web"}"#), None);
     }
 
     #[test]
