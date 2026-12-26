@@ -23,6 +23,7 @@ Latest release: **0.2.0**. [What changed, and how to upgrade from 0.1.0](referen
 | [Your first ResourceSet](quickstart/first-resourceset.md) | one document from validate to apply |
 | [A two-stage workflow](quickstart/first-two-stage.md) | one tool creates a machine, another configures it |
 | [Worked workflows](quickstart/workflows.md) | eight workflows across every target |
+| [Deploying a platform across tools](operations/deploying-a-platform.md) | Bicep, AKS, Kubernetes, DSC and Ansible in one workflow, run from Meridian's container image |
 | [Importing existing configuration](operations/importing.md) | `meridian import` |
 | [Adopting what exists](reference/dsl/resources.md#adopting-what-exists) | `adopt` an existing thing instead of creating another |
 | [Moving a document to another tool](operations/retargeting.md) | `meridian retarget` |

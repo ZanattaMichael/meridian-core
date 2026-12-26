@@ -1,0 +1,383 @@
+# A platform on Azure across four tools, as one workflow: Bicep provisions,
+# DSC configures Windows, Ansible configures Linux, and the Kubernetes target
+# deploys the application to the cluster Bicep made.
+#
+#   1. platform (Bicep): the network, a Linux proxy, a Windows application
+#      server and an AKS cluster. Common types (network, subnet, firewall,
+#      address, vm) sit beside Azure's own (the Windows VM, its NIC, AKS).
+#   2. shop (Kubernetes): the application's objects on that cluster.
+#   3. windows-app (DSC): IIS and the site on the Windows server.
+#   4. proxy (Ansible): nginx on the Linux proxy, shared types beside
+#      Ansible's own modules.
+#
+# Infrastructure documents run before ResourceSets, in the order given. The
+# two ResourceSets take their hosts from outputs of `platform`, so `plan`
+# shows them deferred until it has been applied. The cluster is reached by
+# its kubeconfig context, which `az aks get-credentials` writes after
+# `platform` is applied; docs/operations/deploying-a-platform.md runs the
+# workflow layer by layer for that reason:
+#
+#   meridian apply azure-platform.yaml -l layer=cloud      # Bicep
+#   az aks get-credentials -g platform-prod -n platform-aks
+#   meridian apply azure-platform.yaml -l layer=workload   # Kubernetes
+#   meridian apply azure-platform.yaml -l layer=hosts,os=linux    # Ansible
+#   meridian apply azure-platform.yaml -l layer=hosts,os=windows  # DSC
+#
+# The Windows administrator password is a secret read from the environment
+# of the run (PLATFORM_WIN_ADMIN_PASSWORD), never written in this file.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: platform
+  labels:
+    layer: cloud
+spec:
+  target: bicep
+  secrets:
+    - name: win_admin_password
+      from: env
+      key: PLATFORM_WIN_ADMIN_PASSWORD
+  resources:
+    - id: target
+      type: deployment
+      params:
+        resourceGroup: platform-prod
+
+    # Common types: the same resources compile for Terraform on Azure.
+    - id: net
+      type: network
+      params:
+        cidr: 10.40.0.0/16
+
+    - id: aks_subnet
+      type: subnet
+      params:
+        network: ${net}
+        cidr: 10.40.0.0/20
+
+    - id: linux_subnet
+      type: subnet
+      params:
+        network: ${net}
+        cidr: 10.40.16.0/24
+
+    - id: windows_subnet
+      type: subnet
+      params:
+        network: ${net}
+        cidr: 10.40.17.0/24
+
+    - id: proxy_fw
+      type: firewall
+      params:
+        network: ${net}
+        rules:
+          - {port: "22", cidr: 203.0.113.0/24}
+          - {port: "80", cidr: 0.0.0.0/0}
+          - {port: "443", cidr: 0.0.0.0/0}
+
+    - id: windows_fw
+      type: firewall
+      params:
+        network: ${net}
+        rules:
+          - {port: "5986", cidr: 203.0.113.0/24}
+          - {port: "443", cidr: 10.40.16.0/24}
+
+    - id: proxy_ip
+      type: address
+
+    - id: windows_ip
+      type: address
+
+    # The Linux proxy: a common vm, which on Azure is a Linux machine.
+    - id: proxy
+      type: vm
+      params:
+        subnet: ${linux_subnet}
+        firewalls: ["${proxy_fw}"]
+        address: ${proxy_ip}
+        size: {cpus: 2, memoryGb: 4}
+        image: {family: ubuntu, version: "24.04"}
+        sshKey: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCy3ccG4bHhpvuPdv4+wFBzkP+U7qF4nTg+rghAkKjOLbSJa/yUPZ0EwpJaXm+rtItFerUJK41JH4bArOJJazkHMdWR6iXYQtu5BB/CZALQHiS0LYg5zUhKMxISCESlzNDWFBza28pPjfpj3gnmrPc8D1bAsnKSaHGOffZxtJ62q3Rq0ESwzN/9ahvaiBW707kT/9NC9GqMcSk1HS1Z7Wz6sJEiCC/qIfbS3TAjJ+SloXlTC8+FIdptsxJ3KgWczg4q6Z1aiv9agASdEXMJTo+sUNt7C6qNKY1W03VxFf0cj59Zh6YIo2/ZQ1NyyUOB3rO2U2pbVGLaTvEnF6GSc0TH admin@example.com
+
+    # The Windows server: Azure's own types, since the common vm is Linux
+    # only. They read the common subnet, address and firewall by id.
+    - id: windows_nic
+      type: Microsoft.Network/networkInterfaces@2023-09-01
+      params:
+        name: windows-app-nic
+        location: ${resourceGroup().location}
+        properties:
+          networkSecurityGroup:
+            id: ${windows_fw.id}
+          ipConfigurations:
+            - name: primary
+              properties:
+                privateIPAllocationMethod: Dynamic
+                subnet:
+                  id: ${windows_subnet.id}
+                publicIPAddress:
+                  id: ${windows_ip.id}
+
+    - id: windows_vm
+      type: Microsoft.Compute/virtualMachines@2024-03-01
+      params:
+        name: windows-app
+        location: ${resourceGroup().location}
+        properties:
+          hardwareProfile:
+            vmSize: Standard_B2ms
+          osProfile:
+            computerName: windows-app
+            adminUsername: platformadmin
+            adminPassword: ${{ secret.win_admin_password }}
+          storageProfile:
+            imageReference:
+              publisher: MicrosoftWindowsServer
+              offer: WindowsServer
+              sku: 2022-datacenter-azure-edition
+              version: latest
+            osDisk:
+              createOption: FromImage
+          networkProfile:
+            networkInterfaces:
+              - id: ${windows_nic.id}
+
+    # The cluster: Azure's own type. Its nodes join the common subnet.
+    - id: aks
+      type: Microsoft.ContainerService/managedClusters@2024-05-01
+      params:
+        name: platform-aks
+        location: ${resourceGroup().location}
+        identity:
+          type: SystemAssigned
+        properties:
+          dnsPrefix: platform
+          agentPoolProfiles:
+            - name: system
+              mode: System
+              count: 2
+              vmSize: Standard_D2s_v5
+              osType: Linux
+              vnetSubnetID: ${aks_subnet.id}
+          networkProfile:
+            networkPlugin: azure
+            serviceCidr: 10.41.0.0/16
+            dnsServiceIP: 10.41.0.10
+
+  outputs:
+    - name: proxy_address
+      value: ${proxy.publicAddress}
+    - name: windows_address
+      value: ${windows_ip.address}
+    - name: cluster_name
+      value: ${aks.name}
+---
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: shop
+  labels:
+    layer: workload
+spec:
+  target: kubernetes
+  resources:
+    # Not a manifest: the context `az aks get-credentials` writes for the
+    # cluster, and the namespace the objects go to.
+    - id: target
+      type: cluster
+      params:
+        context: platform-aks
+        namespace: shop
+
+    # Applied after the cluster exists: an edge to the other document.
+    - id: shop
+      type: v1/Namespace
+      params: {}
+      dependsOn:
+        - resource: aks
+          document: platform
+
+    - id: api_config
+      type: v1/ConfigMap
+      params:
+        data:
+          ORDERS_URL: https://windows-app.internal/orders
+      dependsOn:
+        - resource: shop
+      notifies:
+        - resource: api
+          action: restart
+
+    - id: api
+      type: apps/v1/Deployment
+      params:
+        metadata:
+          labels:
+            app: api
+        spec:
+          replicas: 3
+          selector:
+            matchLabels:
+              app: api
+          template:
+            metadata:
+              labels:
+                app: api
+            spec:
+              containers:
+                - name: api
+                  image: ghcr.io/example/shop-api:2.3.0
+                  ports:
+                    - containerPort: 8080
+                  envFrom:
+                    - configMapRef:
+                        name: ${api_config}
+      dependsOn:
+        - resource: api_config
+
+    - id: api_svc
+      type: v1/Service
+      params:
+        spec:
+          type: LoadBalancer
+          selector:
+            app: api
+          ports:
+            - port: 80
+              targetPort: 8080
+      dependsOn:
+        - resource: api
+---
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: windows-app
+  labels:
+    layer: hosts
+    os: windows
+spec:
+  target: dsc
+  targetHost:
+    from: infrastructure
+    ref: platform
+    output: windows_address
+  # How the configuration is run. The credential is a name the runner
+  # resolves itself; the secret is never in this file.
+  settings:
+    engine: DscV2
+    target: WinRM
+    credential: svcDeploy
+  resources:
+    - id: iis
+      type: PSDscResources/WindowsFeature
+      params:
+        Name: Web-Server
+        Ensure: Present
+
+    - id: aspnet
+      type: PSDscResources/WindowsFeature
+      params:
+        Name: Web-Asp-Net45
+        Ensure: Present
+      dependsOn:
+        - resource: iis
+
+    - id: site_root
+      type: PSDesiredStateConfiguration/File
+      params:
+        DestinationPath: C:\inetpub\orders
+        Type: Directory
+        Ensure: Present
+      dependsOn:
+        - resource: iis
+
+    - id: site
+      type: WebAdministrationDsc/WebSite
+      params:
+        Name: orders
+        PhysicalPath: C:\inetpub\orders
+        State: Started
+        Ensure: Present
+      dependsOn:
+        - resource: site_root
+        - resource: aspnet
+
+    - id: w3svc
+      type: PSDscResources/Service
+      params:
+        Name: W3SVC
+        State: Running
+        StartupType: Automatic
+      dependsOn:
+        - resource: iis
+---
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: proxy
+  labels:
+    layer: hosts
+    os: linux
+spec:
+  target: ansible
+  targetHost:
+    from: infrastructure
+    ref: platform
+    output: proxy_address
+  resources:
+    # Shared types: these compile for any configuration management target.
+    - id: nginx_pkg
+      type: package
+      params:
+        name: nginx
+
+    - id: site_conf
+      type: file
+      params:
+        path: /etc/nginx/conf.d/shop.conf
+        content: |
+          server {
+            listen 80;
+            location /orders/ { proxy_pass https://windows-app.internal/orders/; }
+          }
+        mode: "0644"
+      dependsOn:
+        - resource: nginx_pkg
+      notifies:
+        - resource: nginx_svc
+          action: reload
+
+    - id: nginx_svc
+      type: service
+      state: running
+      params:
+        name: nginx
+        enabled: true
+      dependsOn:
+        - resource: nginx_pkg
+
+    - id: log_cleanup
+      type: cron
+      params:
+        name: nginx-log-cleanup
+        command: find /var/log/nginx -name '*.gz' -mtime +14 -delete
+        hour: "4"
+        minute: "0"
+
+    # Ansible's own modules, by their full names: from here on the document
+    # compiles for Ansible only.
+    - id: allow_http
+      type: community.general.ufw
+      params:
+        rule: allow
+        port: "80"
+        proto: tcp
+
+    - id: backlog
+      type: ansible.posix.sysctl
+      params:
+        name: net.core.somaxconn
+        value: "4096"
+        sysctl_set: true

@@ -48,6 +48,9 @@ and apply it. If a tool cannot do what a document asks, the compile fails and sa
   Ansible, Compose, Kubernetes and DSC configuration.
 - [How it fits together](docs/reference/dsl/how-it-fits-together.md) follows one document
   from file to running tool.
+- [Deploying a platform across tools](docs/operations/deploying-a-platform.md): Bicep makes
+  an AKS cluster and two servers, then Kubernetes, DSC and Ansible take over, from Meridian's
+  container image.
 
 <p align="center"><img src="docs/graphics/meridian-common-types.svg" alt="The common infrastructure types: network, subnet, firewall, address, vm, disk, objectStore and dnsRecord written once, and what Terraform for AWS, CloudFormation, Terraform for Azure, Bicep and ARM compile each to" width="100%"></p>
 

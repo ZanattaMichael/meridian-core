@@ -14,6 +14,7 @@ real cluster, Terraform and Ansible.
 | [Environments](#environments) | Terraform, Ansible, Kubernetes | one workflow for every environment, decided by `--data` |
 | [Tenants](#tenants) | Terraform, Salt, Kubernetes, Chef | one workflow for every customer: the plan decides which documents run, which resources they hold and what size they are |
 | [Vertical slice](#vertical-slice) | Kubernetes, Terraform, Ansible | the one that runs for real in CI: an output imported by Terraform, a host read by Ansible, and a second plan that changes nothing |
+| [Azure platform](../operations/deploying-a-platform.md) | Bicep, Kubernetes, DSC, Ansible | an AKS cluster made by Bicep, then workloads and hosts by layer; common and Azure types in one document; run from Meridian's container image. Under [`examples/platform/`](../../examples/platform) |
 
 Rules ([full list](../reference/dsl/index.md#workflows-several-documents)):
 
