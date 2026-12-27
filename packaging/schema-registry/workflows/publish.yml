@@ -245,6 +245,7 @@ jobs:
                 type: registry
                 server: ghcr.io
                 user: ${{ github.actor }}
+                allowPassword: true
                 password:
                   from: env
                   key: GHCR_TOKEN
