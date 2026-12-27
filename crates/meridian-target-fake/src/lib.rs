@@ -179,6 +179,10 @@ impl Emitter for Fake {
         // A secret is written as a reference its tool resolves when it runs,
         // never as a value: the emitter has none.
         let graph = graph.secrets_written_as(|name| format!("<<secret {name}>>"));
+        // A value imported from another document is written the same way: as
+        // the reference this stand-in's tool resolves when it runs, so a
+        // document can read `${greeting}` on a target that takes inputs.
+        let graph = graph.imports_written_as(|name| format!("<<input {name}>>"));
         for resource in &graph.resources {
             if resource.r#type != "file" {
                 return Err(CompileError::for_resource(

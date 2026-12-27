@@ -155,6 +155,80 @@ fn a_secret_handed_to_a_module_is_the_variable_and_the_task_is_quiet() {
     assert!(playbook.contains("    no_log: true\n"), "{playbook}");
 }
 
+// ---- values imported from another document ------------------------------
+
+/// A resource set compiled with the imports the host hands the plugin.
+fn compile_importing(resources: &str, imports: &[&str]) -> Result<Emitted, CompileError> {
+    let text = format!(
+        "apiVersion: meridian/v1\nkind: ResourceSet\nmetadata:\n  name: web\nspec:\n  target: ansible\n  targetHost:\n    from: inline\n    host: web01.example.com\n  resources:\n{resources}"
+    );
+    let mut graph = graph_from_text("site.yaml", &text, "ansible");
+    graph.imports = imports.iter().map(|name| (*name).to_owned()).collect();
+    emit(&graph)
+}
+
+fn playbook_of(emitted: Emitted) -> String {
+    emitted.artifact.files["playbook.yml"].clone()
+}
+
+#[test]
+fn an_imported_value_is_the_variable_the_runner_hands_over() {
+    let playbook = playbook_of(
+        compile_importing(
+            "    - id: motd\n      type: ansible.builtin.copy\n      params:\n        dest: /etc/motd\n        content: \"${greeting}\"\n",
+            &["greeting"],
+        )
+        .unwrap(),
+    );
+    assert!(playbook.contains("'{{ greeting }}'"), "{playbook}");
+    // The playbook holds the reference, never a value.
+    assert!(!playbook.contains("${greeting}"), "{playbook}");
+}
+
+#[test]
+fn an_import_inside_longer_text_is_written_where_it_stands() {
+    let playbook = playbook_of(
+        compile_importing(
+            "    - id: motd\n      type: ansible.builtin.copy\n      params:\n        dest: /etc/motd\n        content: \"hi ${greeting}\"\n",
+            &["greeting"],
+        )
+        .unwrap(),
+    );
+    assert!(
+        playbook.contains("content: hi {{ greeting }}"),
+        "{playbook}"
+    );
+}
+
+#[test]
+fn a_document_with_no_imports_writes_no_reference() {
+    let err = refusal("    - id: motd\n      type: ansible.builtin.copy\n      params:\n        dest: /etc/motd\n        content: \"${greeting}\"\n");
+    assert_eq!(err.rule, "invalid-reference");
+    assert!(err.msg.contains("${greeting}"), "{}", err.msg);
+}
+
+#[test]
+fn a_resource_of_the_import_s_name_still_reads_that_resource() {
+    let playbook = playbook_of(
+        compile_importing(
+            "    - id: greeting\n      type: file\n      params:\n        path: /etc/greeting\n    - id: motd\n      type: ansible.builtin.copy\n      params:\n        dest: /etc/motd\n        content: \"${greeting.path}\"\n",
+            &["greeting"],
+        )
+        .unwrap(),
+    );
+    assert!(playbook.contains("/etc/greeting"), "{playbook}");
+}
+
+#[test]
+fn an_import_named_with_a_param_below_it_is_still_refused() {
+    let err = compile_importing(
+        "    - id: motd\n      type: ansible.builtin.copy\n      params:\n        dest: /etc/motd\n        content: \"${greeting.id}\"\n",
+        &["greeting"],
+    )
+    .expect_err("an import has no params to read");
+    assert_eq!(err.rule, "invalid-reference");
+}
+
 #[test]
 fn the_schemas_offer_any_module_as_an_open_pattern() {
     let schemas = Ansible.resource_schemas();

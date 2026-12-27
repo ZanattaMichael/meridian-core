@@ -8,7 +8,7 @@
 //! `$${` is the escape for a literal `${`.
 
 use crate::rules;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{CompileError, Resource, ResourceGraph, Value};
 
@@ -97,6 +97,68 @@ pub fn is_path(expr: &str) -> bool {
         && rest
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "._-[]\"'*".contains(c))
+}
+
+/// Writes every reference to an imported name as the text `write` gives, in a
+/// whole param value.
+///
+/// `names` are the document's imports that no resource declares. Every other
+/// reference, and any string without `${`, is left exactly as it was, so the
+/// pass that resolves references afterwards reports what it always did.
+pub(crate) fn imports_written(
+    value: &Value,
+    names: &BTreeSet<&str>,
+    write: &impl Fn(&str) -> String,
+) -> Value {
+    match value {
+        Value::String(text) => Value::String(text_imports_written(text, names, write)),
+        Value::List(items) => Value::List(
+            items
+                .iter()
+                .map(|item| imports_written(item, names, write))
+                .collect(),
+        ),
+        Value::Map(map) => Value::Map(
+            map.iter()
+                .map(|(key, item)| (key.clone(), imports_written(item, names, write)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// One string, with a reference to an imported name replaced by the text the
+/// tool reads it as. `$${` comes back out as `$${`, so a literal stays one.
+fn text_imports_written(
+    text: &str,
+    names: &BTreeSet<&str>,
+    write: &impl Fn(&str) -> String,
+) -> String {
+    if names.is_empty() || !text.contains("${") {
+        return text.to_owned();
+    }
+    // An unclosed `${` is left for the reference pass to refuse, which names
+    // the string and the rule.
+    let Ok(parts) = parse(text) else {
+        return text.to_owned();
+    };
+    let mut out = String::new();
+    for part in parts {
+        match part {
+            Part::Text(literal) => out.push_str(&literal.replace("${", "$${")),
+            Part::Expr(expr) => {
+                let name = expr.trim();
+                if names.contains(name) {
+                    out.push_str(&write(name));
+                } else {
+                    out.push_str("${");
+                    out.push_str(&expr);
+                    out.push('}');
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Resolves the references of a document whose resources are plain

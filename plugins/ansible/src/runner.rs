@@ -209,19 +209,41 @@ impl AnsibleRunner {
 }
 
 /// The extra-vars file: every secret of the document under its variable's
-/// name, and the credential's password as `ansible_password`. `None` when
-/// there is nothing to hand over.
+/// name, every value imported from another document under the name the
+/// document gave it, and the credential's password as `ansible_password`.
+/// `None` when there is nothing to hand over.
+///
+/// The file is written by [`SecretFile`], so it is readable by its owner
+/// alone and is removed when the run ends. An imported value arrives here,
+/// beside the secrets, because this is ansible's one external-data channel:
+/// a playbook reads it as `{{ user_data }}` and never holds the value.
 fn extra_vars_file(context: &RunContext) -> Result<Option<SecretFile>, RunError> {
-    let mut entries: Vec<(String, &meridian_sdk::SecretValue)> = context
+    /// One variable of the file: a secret, delivered from protected memory,
+    /// or a value that is not one, already written as JSON.
+    enum Entry<'a> {
+        Secret(&'a meridian_sdk::SecretValue),
+        Json(String),
+    }
+
+    let mut entries: Vec<(String, Entry<'_>)> = context
         .secrets
         .iter()
         .map(|(name, value)| {
             (
                 Value::String(crate::secret_variable(name)).canonical(),
-                value,
+                Entry::Secret(value),
             )
         })
         .collect();
+    // A value imported from another document: a string passes as it is,
+    // anything else as JSON, as the outputs page says.
+    for (name, value) in &context.inputs {
+        let text = match value {
+            Value::String(text) => Value::String(text.clone()).canonical(),
+            other => other.canonical(),
+        };
+        entries.push((Value::String(name.clone()).canonical(), Entry::Json(text)));
+    }
     if let Some(password) = context
         .credential
         .as_ref()
@@ -229,21 +251,34 @@ fn extra_vars_file(context: &RunContext) -> Result<Option<SecretFile>, RunError>
     {
         entries.push((
             Value::String(crate::PASSWORD_VARIABLE.to_owned()).canonical(),
-            password,
+            Entry::Secret(password),
         ));
     }
     if entries.is_empty() {
         return Ok(None);
     }
+    let keys: Vec<String> = entries
+        .iter()
+        .enumerate()
+        .map(|(i, (key, _))| {
+            if i == 0 {
+                format!("{key}:")
+            } else {
+                format!(",{key}:")
+            }
+        })
+        .collect();
     let mut parts = vec![Part::Text("{")];
-    for (i, (key, value)) in entries.iter().enumerate() {
-        if i > 0 {
-            parts.push(Part::Text(","));
+    for (i, (_, entry)) in entries.iter().enumerate() {
+        parts.push(Part::Text(keys[i].as_str()));
+        match entry {
+            Entry::Secret(value) => {
+                parts.push(Part::Text("\""));
+                parts.push(Part::JsonString(value));
+                parts.push(Part::Text("\""));
+            }
+            Entry::Json(text) => parts.push(Part::Text(text.as_str())),
         }
-        parts.push(Part::Text(key));
-        parts.push(Part::Text(":\""));
-        parts.push(Part::JsonString(value));
-        parts.push(Part::Text("\""));
     }
     parts.push(Part::Text("}\n"));
     let file = SecretFile::create("extra-vars.json", &parts)
@@ -282,6 +317,12 @@ impl Runner for AnsibleRunner {
             apply: true,
             outputs: false,
         }
+    }
+
+    /// A value from another document reaches a playbook as an extra variable,
+    /// in the same private extra-vars file the document's secrets arrive in.
+    fn accepts_inputs(&self) -> bool {
+        true
     }
 
     fn plan(

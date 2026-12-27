@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use meridian_plugin_testkit::{artifact, scratch, secrets, stand_in, KeptLog};
-use meridian_sdk::{Artifact, ChangeAction, RunContext, Runner, SecretRef};
+use meridian_sdk::{Artifact, ChangeAction, RunContext, Runner, SecretRef, Value};
 use meridian_target_ansible::AnsibleRunner;
 
 const TMP: &str = env!("CARGO_TARGET_TMPDIR");
@@ -236,6 +236,42 @@ fn secrets_reach_ansible_playbook_in_a_private_file_and_nowhere_else() {
         .unwrap();
     assert!(!Path::new(path).exists(), "{path} was left behind");
     assert!(!log.text().iter().any(|l| l.contains("hunter2")));
+}
+
+#[test]
+fn an_imported_value_reaches_ansible_playbook_in_the_private_extra_vars_file() {
+    let dir = scratch(TMP, "inputs");
+    // The stand-in keeps a copy of the extra-vars file it was pointed at and
+    // of its mode, as the secrets test does.
+    let body = format!(
+        "for a in \"$@\"; do case \"$a\" in @*) cp \"${{a#@}}\" \"{dir}/vars\"; stat -c %a \"${{a#@}}\" > \"{dir}/mode\" 2>/dev/null || stat -f %Lp \"${{a#@}}\" > \"{dir}/mode\";; esac; done\n{TWO_CHANGES}",
+        dir = dir.display()
+    );
+    let runner = runner(&dir, &body);
+    let mut context = context(&dir);
+    // A string passes as it is, anything else as JSON, under the name the
+    // document gave the import.
+    context.inputs = [
+        ("greeting".to_owned(), Value::from("hello")),
+        ("count".to_owned(), Value::Int(3)),
+    ]
+    .into_iter()
+    .collect();
+    let log = KeptLog::default();
+    runner.apply(&context, &compiled(), &log).unwrap();
+
+    assert_eq!(
+        fs::read_to_string(dir.join("vars")).unwrap(),
+        "{\"count\":3,\"greeting\":\"hello\"}\n"
+    );
+    #[cfg(unix)]
+    assert_eq!(fs::read_to_string(dir.join("mode")).unwrap().trim(), "600");
+    // The value is in the file the tool reads and nowhere the run can show
+    // it: not on the command line, not in the log.
+    let args = fs::read_to_string(dir.join("args")).unwrap();
+    assert!(args.contains("--extra-vars @"), "{args}");
+    assert!(!args.contains("hello"), "{args}");
+    assert!(!log.text().iter().any(|l| l.contains("hello")));
 }
 
 #[test]

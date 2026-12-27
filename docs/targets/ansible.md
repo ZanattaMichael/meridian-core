@@ -22,6 +22,7 @@ the machine Meridian runs on.
 | Apply | Yes |
 | Destroy | Yes: the document's inverse, compiled into a play at destroy time and applied. A resource with no absent state is left in place and named. See [Destroy](#destroy) |
 | Outputs | No. A play produces no values for a later stage to read |
+| Inputs | Yes: an imported value is a playbook variable, handed over in the same private extra-vars file as the secrets and read as `{{ user_data }}`. See [Values from other documents](#values-from-other-documents) |
 | Import | Yes: playbooks and task files. See [Importing](#importing) |
 | Editor schemas | Yes: `meridian schema sync` asks `ansible-doc` what each module takes. See [Editor schemas](#editor-schemas) |
 | Compiles to | `playbook.yml` and `inventory.ini` |
@@ -260,6 +261,42 @@ A host that is not a name is refused (`invalid-host`;
 A [secret](../reference/dsl/secrets.md#handing-a-secret-to-a-tool) compiles to
 `{{ meridian_secret_<name> }}` in a task marked `no_log: true`. The value goes in a private
 extra-vars file, passed as `--extra-vars @<path>` and removed after the run.
+
+### Values from other documents
+
+An [import](../reference/dsl/outputs-and-hand-offs.md#imports) is a playbook variable: the
+document reads it as `${user_data}`, the playbook holds `{{ user_data }}`, and the value
+arrives in the same private extra-vars file the secrets do — a string as it is, anything else
+as JSON. Nothing written into `playbook.yml` holds the value, so a document compiles to the
+same bytes whatever another document produced.
+
+```yaml
+spec:
+  target: ansible
+  imports:
+    - name: greeting
+      from: artifact
+      ref: bootstrap
+      file: user-data
+  resources:
+    - id: motd
+      type: ansible.builtin.copy
+      params:
+        dest: /etc/motd
+        content: ${greeting}
+```
+
+```
+    - name: motd
+      ansible.builtin.copy:
+        content: '{{ greeting }}'
+        dest: /etc/motd
+```
+
+The variable is `greeting`: unlike the five targets that declare a `variable` resource, an
+Ansible document declares nothing, because `${greeting}` names the import itself. An id the
+document does declare keeps the meaning it has everywhere else, so `${motd.dest}` still reads
+that task's param ([decision 0075](../decisions/0075-a-plugin-writes-an-import-name-as-its-own-tools-reference.md)).
 
 ## Destroy
 

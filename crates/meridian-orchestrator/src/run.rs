@@ -1364,6 +1364,13 @@ impl Run<'_> {
         // write a reference the operator recognises. Only a target that
         // takes secrets is read with any (see `read`).
         name_secrets(&mut graph, declared_secrets);
+        // An imported value reaches the plugin by name, so the target can
+        // write its own tool's reference for it inside a param (`{{ user_data }}`
+        // on ansible) and its runner can hand the value over at run time. A
+        // target that takes no inputs was already refused above.
+        if info.accepts_inputs {
+            graph.imports = stage.imports().iter().map(|i| i.name.clone()).collect();
+        }
         // A lab cell's tags go on everything it makes that takes tags, so
         // what it made can be told apart, and found, by run and cell.
         crate::lab_tags::apply(

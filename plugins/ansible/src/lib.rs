@@ -60,6 +60,14 @@ pub fn secret_reference(name: &str) -> String {
     format!("{{{{ {} }}}}", secret_variable(name))
 }
 
+/// How an imported value is written in a playbook: a Jinja reference to the
+/// variable of that name. The runner hands it over in the same private
+/// extra-vars file the document's secrets arrive in, whose path only the
+/// command line names.
+pub fn import_reference(name: &str) -> String {
+    format!("{{{{ {name} }}}}")
+}
+
 /// The Ansible variable a credential's password is handed over as, in the
 /// same private extra-vars file as the document's secrets.
 pub const PASSWORD_VARIABLE: &str = "ansible_password";
@@ -181,6 +189,10 @@ impl Emitter for Ansible {
         // A secret in a param is written as the variable the runner hands
         // ansible-playbook in a private extra-vars file; never as a value.
         let graph = graph.secrets_written_as(secret_reference);
+        // A value imported from another document is written as the variable
+        // the runner hands over with `--extra-vars`, so a param reads it as
+        // `${user_data}` and the playbook holds no value.
+        let graph = graph.imports_written_as(import_reference);
         let graph = &meridian_sdk::expr::resolve_declared(&graph, NAME)?;
         let playbook = transform::transform(graph)?;
         let warnings = sort::check_order(graph)?;
