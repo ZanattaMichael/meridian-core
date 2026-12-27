@@ -57,11 +57,13 @@ jobs:
       - name: Install ansible-core
         run: |
           python3 -m venv "$RUNNER_TEMP/ansible"
-          "$RUNNER_TEMP/ansible/bin/pip" install --quiet 'ansible-core==2.19.*'
-          echo "$RUNNER_TEMP/ansible/bin" >> "$GITHUB_PATH"
           # The shared mount type compiles to ansible.posix.mount, which
-          # ships in the ansible package but not in ansible-core.
-          "$RUNNER_TEMP/ansible/bin/ansible-galaxy" collection install ansible.posix
+          # ships in the ansible package but not in ansible-core. ansible 12
+          # is the package built on core 2.19; installing it from PyPI keeps
+          # the job independent of galaxy.ansible.com, which answered 503
+          # for a day on 2026-12-26.
+          "$RUNNER_TEMP/ansible/bin/pip" install --quiet 'ansible-core==2.19.*' 'ansible==12.*'
+          echo "$RUNNER_TEMP/ansible/bin" >> "$GITHUB_PATH"
 
       - name: Show the version under test
         run: ansible-playbook --version

@@ -171,8 +171,36 @@ pub fn environments(state_dir: &Path) -> Vec<PathBuf> {
 /// environment's directory is removed; one that fails stays, to try again.
 pub fn sweep(state_dir: &Path, registry: &Registry, older_than: Option<Duration>) -> Vec<Swept> {
     let now = now();
-    environments(state_dir)
-        .into_iter()
+    sweep_dirs(environments(state_dir), registry, |record| {
+        record.expires.is_some_and(|at| at <= now)
+            || older_than.is_some_and(|age| record.started + age.as_secs() <= now)
+    })
+}
+
+/// Destroys every environment one lab run left under
+/// `lab/<lab>/<run>/`, due or not: the run is over, so whatever a cell left
+/// is a leak. `lab run` calls this at its end unless `--keep` was given.
+pub fn sweep_run(state_dir: &Path, lab: &str, run: &str, registry: &Registry) -> Vec<Swept> {
+    let base = state_dir.join("lab").join(lab).join(run);
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&base)
+        .map(|entries| {
+            entries
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.join(RECORD_FILE).is_file())
+                .collect()
+        })
+        .unwrap_or_default();
+    dirs.sort();
+    sweep_dirs(dirs, registry, |_| true)
+}
+
+/// Destroys each environment in `dirs` that `due` says is due.
+fn sweep_dirs(
+    dirs: Vec<PathBuf>,
+    registry: &Registry,
+    due: impl Fn(&Record) -> bool,
+) -> Vec<Swept> {
+    dirs.into_iter()
         .map(|dir| {
             let record = match Record::read(&dir) {
                 Ok(record) => record,
@@ -185,9 +213,7 @@ pub fn sweep(state_dir: &Path, registry: &Registry, older_than: Option<Duration>
                     }
                 }
             };
-            let expired = record.expires.is_some_and(|at| at <= now);
-            let old = older_than.is_some_and(|age| record.started + age.as_secs() <= now);
-            let outcome = if expired || old {
+            let outcome = if due(&record) {
                 match destroy(&dir, &record, registry) {
                     Ok(()) => match std::fs::remove_dir_all(&dir) {
                         Ok(()) => SweepOutcome::Destroyed,

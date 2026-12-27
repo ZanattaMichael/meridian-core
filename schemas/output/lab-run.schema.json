@@ -208,6 +208,14 @@
         "flaky": {
           "type": "integer",
           "description": "Cells that failed and passed when rerun; counted on their own, and not a failure of the run"
+        },
+        "leaks": {
+          "type": "integer",
+          "description": "Environments a cell left, found by the run's own sweep"
+        },
+        "leftUp": {
+          "type": "integer",
+          "description": "Leaks the sweep could not destroy: still up"
         }
       },
       "additionalProperties": false,
@@ -216,8 +224,53 @@
         "passed",
         "failed",
         "errors",
-        "flaky"
+        "flaky",
+        "leaks",
+        "leftUp"
       ]
+    },
+    "swept": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "Its state directory"
+          },
+          "name": {
+            "type": "string",
+            "description": "The test and case, or the lab cell; empty when its record could not be read"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "destroyed",
+              "not-due",
+              "failed"
+            ],
+            "description": "destroyed: its directory is removed; not-due: its expiry has not passed and --older-than did not reach it; failed: kept, to try again"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "dir",
+          "name",
+          "runId",
+          "outcome",
+          "error"
+        ]
+      },
+      "description": "Every environment a cell of this run left, destroyed at the run's end (empty with --keep). Each is a leak and fails the run"
     }
   },
   "additionalProperties": false,
@@ -227,6 +280,7 @@
     "lab",
     "run",
     "cells",
-    "summary"
+    "summary",
+    "swept"
   ]
 }

@@ -23,6 +23,7 @@
 
 mod aws;
 mod azure;
+mod gcp;
 
 use std::time::{Duration, Instant};
 
@@ -45,17 +46,20 @@ pub enum Provider {
     Aws,
     /// Azure, through Resource Graph and Resource Manager.
     Azure,
+    /// Google Cloud, through Cloud Asset Inventory and each service's API.
+    Gcp,
 }
 
 impl Provider {
     /// Every provider this sweep knows, in the order it asks them.
-    pub const ALL: [Provider; 2] = [Provider::Aws, Provider::Azure];
+    pub const ALL: [Provider; 3] = [Provider::Aws, Provider::Azure, Provider::Gcp];
 
     /// The name the command line takes.
     pub fn name(self) -> &'static str {
         match self {
             Provider::Aws => "aws",
             Provider::Azure => "azure",
+            Provider::Gcp => "gcp",
         }
     }
 
@@ -73,8 +77,12 @@ pub struct Scope {
     /// The regions to ask. Empty: the credential's own region.
     pub regions: Vec<String>,
     /// Ask every region the credential's account has enabled, instead of the
-    /// one `regions` names. AWS only: Azure is asked by subscription.
+    /// one `regions` names. AWS only: Azure is asked by subscription and
+    /// Google Cloud by project.
     pub all_regions: bool,
+    /// The Google Cloud projects to ask (`--project`). Empty: the
+    /// environment's own project.
+    pub projects: Vec<String>,
     /// The lab runs to sweep (`--run`). Empty: every run the tags name. A
     /// resource belongs to run `R` when its run tag is `R` or `R-<cell>`.
     pub runs: Vec<String>,
@@ -331,6 +339,7 @@ pub fn sweep(scope: &Scope, older_than: Option<Duration>) -> Discovery {
         let swept = match provider {
             Provider::Aws => ask_aws(scope, older_than, at, &mut discovery.notes),
             Provider::Azure => ask_azure(&scope.runs, older_than, at),
+            Provider::Gcp => ask_gcp(scope, older_than, at, &mut discovery.notes),
         };
         match swept {
             Ok(mut found) => discovery.found.append(&mut found),
@@ -390,6 +399,24 @@ fn ask_azure(
 ) -> Result<Vec<SweptTag>, Note> {
     let client = azure::Client::from_env().map_err(Note::Skipped)?;
     client.sweep(runs, older_than, at).map_err(Note::Failed)
+}
+
+/// Every project asked, keeping what the projects that answered found.
+fn ask_gcp(
+    scope: &Scope,
+    older_than: Option<Duration>,
+    at: u64,
+    notes: &mut Vec<ProviderNote>,
+) -> Result<Vec<SweptTag>, Note> {
+    let client = gcp::Client::from_env(&scope.projects)?;
+    let (swept, errors) = client
+        .sweep(&scope.runs, older_than, at)
+        .map_err(Note::Failed)?;
+    notes.extend(errors.into_iter().map(|why| ProviderNote {
+        provider: Provider::Gcp,
+        note: Note::Failed(why),
+    }));
+    Ok(swept)
 }
 
 /// A tiny HTTP client over `ureq`, shared by the providers. Each provider's
@@ -575,8 +602,9 @@ mod tests {
     fn a_provider_is_named_the_way_it_is_asked_for() {
         assert_eq!(Provider::parse("aws"), Some(Provider::Aws));
         assert_eq!(Provider::parse("azure"), Some(Provider::Azure));
-        assert_eq!(Provider::parse("gcp"), None);
-        assert_eq!(Provider::ALL.map(Provider::name), ["aws", "azure"]);
+        assert_eq!(Provider::parse("gcp"), Some(Provider::Gcp));
+        assert_eq!(Provider::parse("google"), None);
+        assert_eq!(Provider::ALL.map(Provider::name), ["aws", "azure", "gcp"]);
     }
 
     #[test]

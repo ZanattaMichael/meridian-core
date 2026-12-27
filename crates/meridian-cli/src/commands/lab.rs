@@ -30,6 +30,7 @@ pub(crate) fn lab(command: LabCommand) -> Result<(), Failure> {
             provider,
             region,
             all_regions,
+            project,
             run,
             plugins,
             state_dir,
@@ -43,12 +44,17 @@ pub(crate) fn lab(command: LabCommand) -> Result<(), Failure> {
                             .to_owned(),
                     ));
                 }
-                Some(scope(&provider, &region, all_regions, &run)?)
-            } else if provider.is_empty() && region.is_empty() && !all_regions && run.is_empty() {
+                Some(scope(&provider, &region, all_regions, &project, &run)?)
+            } else if provider.is_empty()
+                && region.is_empty()
+                && !all_regions
+                && project.is_empty()
+                && run.is_empty()
+            {
                 None
             } else {
                 return Err(Failure::Usage(
-                    "--provider, --region, --all-regions and --run need --by-tag: a sweep reads the state \
+                    "--provider, --region, --all-regions, --project and --run need --by-tag: a sweep reads the state \
                      directory, and `--by-tag` asks the clouds as well"
                         .to_owned(),
                 ));
@@ -302,6 +308,13 @@ fn run(
     );
     let results = meridian_test::run_lab(&lab, &tests, &cells, &runner, &run);
     let reruns = rerun_failed(&lab, &tests, &cells, &results, &runner, &run);
+    // The run is over: whatever a cell left is a leak, destroyed now and
+    // failing the run, unless `--keep` asked for it to stay.
+    let swept = if keep {
+        Vec::new()
+    } else {
+        meridian_test::sweep_run(state_dir, &lab.name, &run, &registry)
+    };
     if let Err(e) = registry.close() {
         eprintln!("warning: {e}");
     }
@@ -319,9 +332,16 @@ fn run(
     let flaky = results.iter().filter(|r| settled(r) == "flaky").count();
     let failed = results.iter().filter(|r| settled(r) == "failed").count();
     let errors = results.iter().filter(|r| settled(r) == "error").count();
-    let ok = failed == 0 && errors == 0;
+    let left_up = swept
+        .iter()
+        .filter(|s| matches!(s.outcome, SweepOutcome::Failed(_)))
+        .count();
+    let ok = failed == 0 && errors == 0 && swept.is_empty();
     remember(state_dir, &lab, &run, &results, settled);
     keep_results(state_dir, &lab, &run, &results, &reruns);
+    for problem in crate::lab_report::record_swept(state_dir, &swept) {
+        eprintln!("warning: {problem}");
+    }
     let mut junit_problem = None;
     if let Some(path) = junit {
         match std::fs::write(path, junit_of(&lab.path, &results, &reruns)) {
@@ -351,7 +371,13 @@ fn run(
                         "failed": failed,
                         "errors": errors,
                         "flaky": flaky,
+                        "leaks": swept.len(),
+                        "leftUp": left_up,
                     }),
+                ),
+                (
+                    "swept",
+                    swept.iter().map(swept_json).collect::<Vec<_>>().into(),
                 ),
             ]),
         );
@@ -374,6 +400,16 @@ fn run(
             line.push_str(&format!(", {flaky} flaky"));
         }
         outln!("{line}");
+        if !swept.is_empty() {
+            for s in &swept {
+                print_swept(s);
+            }
+            outln!(
+                "swept: {} a cell left: {} destroyed, {left_up} still up",
+                count(swept.len(), "environment"),
+                swept.len() - left_up
+            );
+        }
     }
     if let Some(problem) = junit_problem {
         return Err(Failure::Message(problem));
@@ -604,6 +640,7 @@ fn scope(
     providers: &[String],
     regions: &[String],
     all_regions: bool,
+    projects: &[String],
     runs: &[String],
 ) -> Result<Scope, Failure> {
     if let Some(empty) = runs.iter().find(|run| run.trim().is_empty()) {
@@ -622,12 +659,13 @@ fn scope(
         providers: Vec::new(),
         regions: regions.to_vec(),
         all_regions,
+        projects: projects.to_vec(),
         runs: runs.to_vec(),
     };
     for name in providers {
         let provider = Provider::parse(name).ok_or_else(|| {
             Failure::Usage(format!(
-                "--provider {name}: name aws or azure, the clouds a sweep by tag can ask"
+                "--provider {name}: name aws, azure or gcp, the clouds a sweep by tag can ask"
             ))
         })?;
         if !scope.providers.contains(&provider) {
@@ -635,15 +673,53 @@ fn scope(
         }
     }
     // `--all-regions` widens one cloud's own default; Azure is asked by
-    // subscription, so the flag means nothing there.
+    // subscription and Google Cloud by project, so the flag means nothing
+    // there.
     if all_regions && !scope.providers.contains(&Provider::Aws) {
         return Err(Failure::Usage(
             "--all-regions asks every AWS region, so name --provider aws as well: Azure is \
-             asked by subscription, which has no regions to widen"
+             asked by subscription and Google Cloud by project, which have no regions to widen"
                 .to_owned(),
         ));
     }
+    if !projects.is_empty() && !scope.providers.contains(&Provider::Gcp) {
+        return Err(Failure::Usage(
+            "--project names Google Cloud projects, so name --provider gcp as well".to_owned(),
+        ));
+    }
     Ok(scope)
+}
+
+/// One environment a sweep found, as `lab sweep` and `lab run` print it.
+fn swept_json(s: &meridian_test::Swept) -> serde_json::Value {
+    let (outcome, error) = match &s.outcome {
+        SweepOutcome::Destroyed => ("destroyed", None),
+        SweepOutcome::NotDue => ("not-due", None),
+        SweepOutcome::Failed(why) => ("failed", Some(why.clone())),
+    };
+    serde_json::json!({
+        "dir": s.dir.display().to_string(),
+        "name": s.name,
+        "runId": s.run_id,
+        "outcome": outcome,
+        "error": error,
+    })
+}
+
+fn print_swept(s: &meridian_test::Swept) {
+    let what = if s.name.is_empty() {
+        s.dir.display().to_string()
+    } else {
+        format!("{} ({}, {})", s.name, s.run_id, s.dir.display())
+    };
+    match &s.outcome {
+        SweepOutcome::Destroyed => outln!("destroyed  {what}"),
+        SweepOutcome::NotDue => outln!("not due    {what}"),
+        SweepOutcome::Failed(why) => {
+            outln!("FAILED     {what}");
+            outln!("           - {why}");
+        }
+    }
 }
 
 fn sweep(
@@ -681,24 +757,7 @@ fn sweep(
         let mut object = body([
             (
                 "environments",
-                swept
-                    .iter()
-                    .map(|s| {
-                        let (outcome, error) = match &s.outcome {
-                            SweepOutcome::Destroyed => ("destroyed", None),
-                            SweepOutcome::NotDue => ("not-due", None),
-                            SweepOutcome::Failed(why) => ("failed", Some(why.clone())),
-                        };
-                        serde_json::json!({
-                            "dir": s.dir.display().to_string(),
-                            "name": s.name,
-                            "runId": s.run_id,
-                            "outcome": outcome,
-                            "error": error,
-                        })
-                    })
-                    .collect::<Vec<_>>()
-                    .into(),
+                swept.iter().map(swept_json).collect::<Vec<_>>().into(),
             ),
             (
                 "summary",
@@ -768,19 +827,7 @@ fn sweep(
         emit(ok, object);
     } else {
         for s in &swept {
-            let what = if s.name.is_empty() {
-                s.dir.display().to_string()
-            } else {
-                format!("{} ({}, {})", s.name, s.run_id, s.dir.display())
-            };
-            match &s.outcome {
-                SweepOutcome::Destroyed => outln!("destroyed  {what}"),
-                SweepOutcome::NotDue => outln!("not due    {what}"),
-                SweepOutcome::Failed(why) => {
-                    outln!("FAILED     {what}");
-                    outln!("           - {why}");
-                }
-            }
+            print_swept(s);
         }
         outln!(
             "{}: {destroyed} destroyed, {failed} failed, {left} not due",

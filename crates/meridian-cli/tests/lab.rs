@@ -725,3 +725,88 @@ fn a_kept_fault_with_a_probe_prints_its_skipped_phases_within_its_schema() {
     assert!(kept.exists());
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A lab whose `LOCKED` cell makes a file the fake target cannot destroy, so
+/// that cell leaves its environment behind.
+fn locked_lab() -> String {
+    r#"apiVersion: meridian/v1
+kind: Lab
+metadata:
+  name: nightly
+spec:
+  environments: [site.test.yaml]
+  matrix:
+    size: [small, LOCKED]
+    zone: [a]
+  concurrency: 2
+  expiry: 1h
+"#
+    .to_owned()
+}
+
+#[test]
+fn a_run_sweeps_what_its_cells_left_and_fails_when_it_cannot() {
+    let dir = scratch("run-sweeps", "1h");
+    fs::write(dir.join("nightly.lab.yaml"), locked_lab()).unwrap();
+    let out = meridian(
+        &dir,
+        &["lab", "run", "nightly.lab.yaml", "--output", "json"],
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    let result = valid(&out, "lab-run.schema.json");
+    let run = result["run"].as_str().unwrap().to_owned();
+    let swept = result["swept"].as_array().unwrap();
+    assert_eq!(
+        swept.len(),
+        1,
+        "only the locked cell left anything: {result:#}"
+    );
+    assert_eq!(swept[0]["outcome"], "failed", "{result:#}");
+    assert!(
+        swept[0]["dir"].as_str().unwrap().ends_with("2-network"),
+        "{result:#}"
+    );
+    assert_eq!(result["summary"]["leaks"], 1, "{result:#}");
+    assert_eq!(result["summary"]["leftUp"], 1, "{result:#}");
+    assert_eq!(result["ok"], false);
+    assert_eq!(left(&dir, &run), ["2-network"]);
+    // The report reads the run's own sweep as a leak.
+    let report = meridian(
+        &dir,
+        &["lab", "report", "--lab", "nightly", "--output", "json"],
+    );
+    assert_eq!(report.status.code(), Some(1), "{}", text(&report));
+    assert_eq!(
+        valid(&report, "lab-report.schema.json")["summary"]["leaks"],
+        1
+    );
+
+    let text_out = meridian(&dir, &["lab", "run", "nightly.lab.yaml"]);
+    assert_eq!(text_out.status.code(), Some(1));
+    assert!(
+        text(&text_out).contains("swept: 1 environment a cell left: 0 destroyed, 1 still up"),
+        "{}",
+        text(&text_out)
+    );
+}
+
+#[test]
+fn a_run_whose_cells_cleaned_up_sweeps_nothing() {
+    let dir = scratch("run-clean", "1h");
+    let out = meridian(
+        &dir,
+        &[
+            "lab",
+            "run",
+            "nightly.lab.yaml",
+            "--filter",
+            "size=small",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let result = valid(&out, "lab-run.schema.json");
+    assert_eq!(result["swept"], serde_json::json!([]), "{result:#}");
+    assert_eq!(result["summary"]["leaks"], 0, "{result:#}");
+}

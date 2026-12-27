@@ -3,6 +3,15 @@
 What each release changed. Versions follow [compatibility](compatibility.md); the plugin SDK
 and protocol numbers are on that page.
 
+## Unreleased
+
+- `lab sweep --by-tag --provider gcp` finds Google Cloud resources by the lab's labels (Cloud
+  Asset Inventory) and deletes Compute Engine resources and Cloud Storage buckets; `--project`
+  names the projects ([lab](../operations/lab.md#finding-what-a-lost-state-directory-left),
+  [decision 0072](../decisions/0072-a-sweep-by-tag-deletes-by-cloud-id-and-never-runs-a-plugin.md)).
+- `lab run` destroys what its cells left at its end and exits `1` on any such leak; its JSON
+  gains `swept`, `summary.leaks` and `summary.leftUp` ([lab](../operations/lab.md)).
+
 ## 0.2.0 (2026-12-26)
 
 Core `0.2.0`, plugin SDK `0.1.0`, plugin protocol `2`, language `meridian/v1`. A plugin built

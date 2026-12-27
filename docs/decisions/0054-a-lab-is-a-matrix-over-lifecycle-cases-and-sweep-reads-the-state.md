@@ -25,6 +25,9 @@ be swept — without a second kind of test document.
 - **Every lifecycle environment writes `environment.json`** (documents, data, selector, run
   id, expiry). `lab sweep` destroys from it alone, for lab cells and kept test cases alike.
 - **Expiry is the lab's**; a kept test case has none and is swept only with `--older-than`.
+- **`lab run` sweeps its own run at its end** (owner, 2026-12-27): every environment a cell
+  left is destroyed then, due or not, and is a leak that exits `1`, as `lab report` counts it.
+  `--keep` skips that sweep.
 - **Meridian adds the lab's tags** (`meridian-lab-run`, `meridian-lab-cell`,
   `meridian-lab-expires`) to every resource whose type, as the target describes it, takes a
   `tags` mapping, before the target compiles. The target writes them through its own tag
