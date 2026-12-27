@@ -35,7 +35,8 @@
       ],
       "name": "[format('{0}/web', 'net')]",
       "properties": {
-        "addressPrefix": "10.0.1.0/24"
+        "addressPrefix": "10.0.1.0/24",
+        "privateEndpointNetworkPolicies": "Disabled"
       },
       "type": "Microsoft.Network/virtualNetworks/subnets"
     },
@@ -229,7 +230,9 @@
         "[resourceId('Microsoft.Storage/storageAccounts/blobServices', split(format('{0}/default', 'files'), '/')[0], split(format('{0}/default', 'files'), '/')[1])]"
       ],
       "name": "[format('{0}/objects', format('{0}/default', 'files'))]",
-      "properties": {},
+      "properties": {
+        "publicAccess": "None"
+      },
       "type": "Microsoft.Storage/storageAccounts/blobServices/containers"
     },
     {

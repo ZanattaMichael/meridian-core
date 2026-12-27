@@ -265,7 +265,7 @@ Refused:
 
 | Operation | What the plugin runs |
 |---|---|
-| Plan | `az deployment group what-if --name <name> --resource-group <rg> --template-file template.json --mode <mode> --no-pretty-print`. A `Modify` that only removes a default Azure fills in on a subnet, `blobServices` or blob container (such as `privateEndpointNetworkPolicies`, `cors`, `publicAccess`), or touches a read-only (`NoEffect`) property, is no change. An update lists the properties that change |
+| Plan | `az deployment group what-if --name <name> --resource-group <rg> --template-file template.json --mode <mode> --no-pretty-print`. A `Modify` that only removes a default Azure fills in on a subnet, `blobServices` or blob container (such as `privateLinkServiceNetworkPolicies`, `publicAccess`; a list such as `delegations`, `serviceEndpoints` or `cors` only while empty), or touches a read-only (`NoEffect`) property, is no change. An update lists the properties that change |
 | Apply | the same preview, so the changes can be reported, then `az deployment group create` with the same arguments |
 | Outputs later | `az deployment group show --name <name> --resource-group <rg>` |
 | Destroy | `az deployment group|sub show` (the record's `outputResources`), then `az resource delete --ids` for each, last made first; a child whose parent is also deleted (a subnet, a storage account's `blobServices/default`) goes with its parent and is not deleted on its own, then `az deployment group|sub delete`; `plan --destroy` stops after `show`. A resource already gone is skipped. A resource the deployment did not make, or one made by a nested deployment that the record does not list, is kept. At subscription scope a resource group the deployment made is deleted last, with whatever it holds |

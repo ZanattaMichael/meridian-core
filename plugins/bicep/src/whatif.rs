@@ -47,6 +47,26 @@ const AZURE_DEFAULTS: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// Defaults that are lists: Azure's own default is empty, so a `Delete` of
+/// one is noise only while it holds nothing. One that holds something was
+/// set outside the template, and deploying again removes it.
+const EMPTY_DEFAULTS: &[&str] = &[
+    "properties.cors",
+    "properties.delegations",
+    "properties.serviceEndpoints",
+];
+
+/// Whether a value holds nothing: absent, null, an empty list, or a map of
+/// such values (`{"corsRules":[]}`).
+fn is_empty(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) => true,
+        Some(Value::List(items)) => items.is_empty(),
+        Some(Value::Map(map)) => map.values().all(|v| is_empty(Some(v))),
+        Some(_) => false,
+    }
+}
+
 /// The type of the resource an id names, such as
 /// `Microsoft.Network/virtualNetworks/subnets`; empty when it names none.
 pub fn resource_type(resource_id: &str) -> String {
@@ -104,14 +124,16 @@ fn real_paths(delta: &Value, prefix: &str, defaults: &[&str], into: &mut Vec<Str
         (prefix, "") => prefix.to_owned(),
         (prefix, own) => format!("{prefix}.{own}"),
     };
-    let filled_in = defaults.iter().any(|d| {
+    let under = |d: &str| {
         path.eq_ignore_ascii_case(d)
             || (path.len() > d.len()
                 && path.as_bytes()[d.len()] == b'.'
                 && path
                     .get(..d.len())
                     .is_some_and(|p| p.eq_ignore_ascii_case(d)))
-    });
+    };
+    let filled_in = defaults.iter().any(|d| under(d))
+        && (!EMPTY_DEFAULTS.iter().any(|d| under(d)) || is_empty(delta.get("before")));
     let kind = delta
         .get("propertyChangeType")
         .and_then(Value::as_str)
@@ -283,6 +305,28 @@ mod tests {
             real_changes(&change).unwrap(),
             ["properties.deleteRetentionPolicy.enabled"]
         );
+    }
+
+    #[test]
+    fn a_list_default_that_holds_something_is_a_change() {
+        // Set outside the template, so deploying again would remove it.
+        let change = value(&format!(
+            r#"{{"changeType":"Modify",
+                "resourceId":"{GROUP}/Microsoft.Network/virtualNetworks/net/subnets/a",
+                "delta":[
+                  {{"path":"properties.serviceEndpoints","propertyChangeType":"Delete","before":[{{"service":"Microsoft.Storage"}}]}},
+                  {{"path":"properties.delegations","propertyChangeType":"Delete","before":[]}}]}}"#
+        ));
+        assert_eq!(
+            real_changes(&change).unwrap(),
+            ["properties.serviceEndpoints"]
+        );
+        let change = value(&format!(
+            r#"{{"changeType":"Modify",
+                "resourceId":"{GROUP}/Microsoft.Storage/storageAccounts/st/blobServices/default",
+                "delta":[{{"path":"properties.cors","propertyChangeType":"Delete","before":{{"corsRules":[{{"allowedOrigins":["*"]}}]}}}}]}}"#
+        ));
+        assert_eq!(real_changes(&change).unwrap(), ["properties.cors"]);
     }
 
     #[test]

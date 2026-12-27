@@ -343,15 +343,11 @@ fn read_what_if(json: &str, deployment: &Deployment) -> Result<Plan, RunError> {
             _ => continue,
         };
         let resource_id = text("resourceId");
-        let azure_type = resource_id
-            .split_once("/providers/")
-            .map_or("", |(_, tail)| tail)
-            .rsplit_once('/')
-            .map_or("", |(azure_type, _)| azure_type);
+        let azure_type = crate::whatif::resource_type(resource_id);
         plan.changes.push(Change {
             resource: deployment.resource(resource_id),
             action,
-            summary: crate::whatif::summary(azure_type, &changed),
+            summary: crate::whatif::summary(&azure_type, &changed),
         });
     }
     Ok(plan)

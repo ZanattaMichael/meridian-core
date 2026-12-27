@@ -624,9 +624,9 @@ fn drift(report: &RunReport) -> Vec<String> {
                 stage.id.name,
                 plan.changes
                     .iter()
-                    .map(ToString::to_string)
+                    .map(|c| format!("{} {}", c.action.as_str(), c.resource))
                     .collect::<Vec<_>>()
-                    .join("; ")
+                    .join(", ")
             )),
             Outcome::LeftOut { .. } => {}
             _ => failures.push(format!(
