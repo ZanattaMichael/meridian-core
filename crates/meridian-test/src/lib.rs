@@ -43,4 +43,4 @@ pub use run::{
     run_fault, run_file, CaseResult, FaultResult, FileResult, PhaseResult, Resolver, Runner,
     StageSummary, Status, TEST_RUN_ID,
 };
-pub use sweep::{environments, now, sweep, Record, SweepOutcome, Swept, RECORD_FILE};
+pub use sweep::{environments, now, sweep, sweep_run, Record, SweepOutcome, Swept, RECORD_FILE};

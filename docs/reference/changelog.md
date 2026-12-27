@@ -9,6 +9,8 @@ and protocol numbers are on that page.
   Asset Inventory) and deletes Compute Engine resources and Cloud Storage buckets; `--project`
   names the projects ([lab](../operations/lab.md#finding-what-a-lost-state-directory-left),
   [decision 0072](../decisions/0072-a-sweep-by-tag-deletes-by-cloud-id-and-never-runs-a-plugin.md)).
+- `lab run` destroys what its cells left at its end and exits `1` on any such leak; its JSON
+  gains `swept`, `summary.leaks` and `summary.leftUp` ([lab](../operations/lab.md)).
 
 ## 0.2.0 (2026-12-26)
 

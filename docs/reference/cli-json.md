@@ -562,7 +562,10 @@ empty otherwise) and `millis`; then a `summary` of `files`, `cases`, `passed`,
 
 `lab run`: `lab`, `run` (the run id), `cells` (each a [test case](#test) with `cell`, its
 number, `name` and `values`, the matrix value of each axis, and `rerun`, the second attempt of
-a cell that failed) and a `summary` of `cells`, `passed`, `failed`, `errors` and `flaky`.
+a cell that failed), `swept` (each environment a cell left, destroyed by the run's own sweep,
+with `dir`, `name`, `runId`, `outcome` and `error` as in `lab sweep`; empty under `--keep`) and a
+`summary` of `cells`, `passed`, `failed`, `errors`, `flaky`, `leaks` (the length of `swept`)
+and `leftUp` (leaks it could not destroy). `ok` is false when a cell failed or `leaks` is not 0.
 Schema: `schemas/output/lab-run.schema.json`.
 
 `lab list`: `lab`, `lastRun` (or `null`) and `cells`, each with `cell`, `name`, `values` and

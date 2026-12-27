@@ -308,6 +308,13 @@ fn run(
     );
     let results = meridian_test::run_lab(&lab, &tests, &cells, &runner, &run);
     let reruns = rerun_failed(&lab, &tests, &cells, &results, &runner, &run);
+    // The run is over: whatever a cell left is a leak, destroyed now and
+    // failing the run, unless `--keep` asked for it to stay.
+    let swept = if keep {
+        Vec::new()
+    } else {
+        meridian_test::sweep_run(state_dir, &lab.name, &run, &registry)
+    };
     if let Err(e) = registry.close() {
         eprintln!("warning: {e}");
     }
@@ -325,9 +332,16 @@ fn run(
     let flaky = results.iter().filter(|r| settled(r) == "flaky").count();
     let failed = results.iter().filter(|r| settled(r) == "failed").count();
     let errors = results.iter().filter(|r| settled(r) == "error").count();
-    let ok = failed == 0 && errors == 0;
+    let left_up = swept
+        .iter()
+        .filter(|s| matches!(s.outcome, SweepOutcome::Failed(_)))
+        .count();
+    let ok = failed == 0 && errors == 0 && swept.is_empty();
     remember(state_dir, &lab, &run, &results, settled);
     keep_results(state_dir, &lab, &run, &results, &reruns);
+    for problem in crate::lab_report::record_swept(state_dir, &swept) {
+        eprintln!("warning: {problem}");
+    }
     let mut junit_problem = None;
     if let Some(path) = junit {
         match std::fs::write(path, junit_of(&lab.path, &results, &reruns)) {
@@ -357,7 +371,13 @@ fn run(
                         "failed": failed,
                         "errors": errors,
                         "flaky": flaky,
+                        "leaks": swept.len(),
+                        "leftUp": left_up,
                     }),
+                ),
+                (
+                    "swept",
+                    swept.iter().map(swept_json).collect::<Vec<_>>().into(),
                 ),
             ]),
         );
@@ -380,6 +400,16 @@ fn run(
             line.push_str(&format!(", {flaky} flaky"));
         }
         outln!("{line}");
+        if !swept.is_empty() {
+            for s in &swept {
+                print_swept(s);
+            }
+            outln!(
+                "swept: {} a cell left: {} destroyed, {left_up} still up",
+                count(swept.len(), "environment"),
+                swept.len() - left_up
+            );
+        }
     }
     if let Some(problem) = junit_problem {
         return Err(Failure::Message(problem));
@@ -660,6 +690,38 @@ fn scope(
     Ok(scope)
 }
 
+/// One environment a sweep found, as `lab sweep` and `lab run` print it.
+fn swept_json(s: &meridian_test::Swept) -> serde_json::Value {
+    let (outcome, error) = match &s.outcome {
+        SweepOutcome::Destroyed => ("destroyed", None),
+        SweepOutcome::NotDue => ("not-due", None),
+        SweepOutcome::Failed(why) => ("failed", Some(why.clone())),
+    };
+    serde_json::json!({
+        "dir": s.dir.display().to_string(),
+        "name": s.name,
+        "runId": s.run_id,
+        "outcome": outcome,
+        "error": error,
+    })
+}
+
+fn print_swept(s: &meridian_test::Swept) {
+    let what = if s.name.is_empty() {
+        s.dir.display().to_string()
+    } else {
+        format!("{} ({}, {})", s.name, s.run_id, s.dir.display())
+    };
+    match &s.outcome {
+        SweepOutcome::Destroyed => outln!("destroyed  {what}"),
+        SweepOutcome::NotDue => outln!("not due    {what}"),
+        SweepOutcome::Failed(why) => {
+            outln!("FAILED     {what}");
+            outln!("           - {why}");
+        }
+    }
+}
+
 fn sweep(
     older_than: Option<Duration>,
     by_tag: Option<Scope>,
@@ -695,24 +757,7 @@ fn sweep(
         let mut object = body([
             (
                 "environments",
-                swept
-                    .iter()
-                    .map(|s| {
-                        let (outcome, error) = match &s.outcome {
-                            SweepOutcome::Destroyed => ("destroyed", None),
-                            SweepOutcome::NotDue => ("not-due", None),
-                            SweepOutcome::Failed(why) => ("failed", Some(why.clone())),
-                        };
-                        serde_json::json!({
-                            "dir": s.dir.display().to_string(),
-                            "name": s.name,
-                            "runId": s.run_id,
-                            "outcome": outcome,
-                            "error": error,
-                        })
-                    })
-                    .collect::<Vec<_>>()
-                    .into(),
+                swept.iter().map(swept_json).collect::<Vec<_>>().into(),
             ),
             (
                 "summary",
@@ -782,19 +827,7 @@ fn sweep(
         emit(ok, object);
     } else {
         for s in &swept {
-            let what = if s.name.is_empty() {
-                s.dir.display().to_string()
-            } else {
-                format!("{} ({}, {})", s.name, s.run_id, s.dir.display())
-            };
-            match &s.outcome {
-                SweepOutcome::Destroyed => outln!("destroyed  {what}"),
-                SweepOutcome::NotDue => outln!("not due    {what}"),
-                SweepOutcome::Failed(why) => {
-                    outln!("FAILED     {what}");
-                    outln!("           - {why}");
-                }
-            }
+            print_swept(s);
         }
         outln!(
             "{}: {destroyed} destroyed, {failed} failed, {left} not due",

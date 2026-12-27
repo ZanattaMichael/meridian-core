@@ -100,9 +100,12 @@ Each cell provisions, verifies and destroys, as `meridian test` does, under
 `<state>/lab/<lab>/<run>/<cell>-<case>/`. One cell failing does not stop the others. A cell
 that failed or could not run is run once more, so a flake is told apart from a failure: one
 that passes the second time is **flaky** — counted on its own, and not a failure of the run.
-The run exits `1` if any cell failed or could not run, after its second attempt. `--keep`
-leaves every cell's environment, and no cell is rerun under it. A cell whose destroy did not
-finish is not rerun either: its environment is still up, and `lab sweep` removes it. A rerun
+At its end the run sweeps its own directory: every environment a cell left (a destroy that
+did not finish) is destroyed then, due or not, and printed as `destroyed` or `FAILED`. Each is
+a leak. The run exits `1` if any cell failed or could not run after its second attempt, or if
+a cell left an environment. `--keep` leaves every cell's environment and skips that sweep, and
+no cell is rerun under it. A cell whose destroy did not finish is not rerun either: its
+environment is still up, and the run's sweep, or a later `lab sweep`, removes it. A rerun
 uses the cell's run id again, so it recreates the names the first attempt destroyed; a
 provider that holds a name after deletion (Key Vault soft delete, a Secrets Manager recovery
 window, an S3 bucket name) can fail the rerun. `--junit` writes a flaky cell as its passing
@@ -123,8 +126,8 @@ nightly.lab.yaml (nightly, last run l3f9a2c1d)
 
 ## Sweeping
 
-A cell's directory is removed after its destroy succeeds. It stays when the destroy fails,
-`--keep` was given, or the run was killed. Its `environment.json` records the documents, data,
+A cell's directory is removed after its destroy succeeds. It stays when the destroy and the
+run's own sweep both fail, `--keep` was given, or the run was killed. Its `environment.json` records the documents, data,
 selector, run id and expiry.
 
 ```

@@ -629,7 +629,8 @@ nightly.lab.yaml (nightly, run l3f9a2c1d)
 1 cell: 1 passed
 ```
 
-`lab run` exits `1` if any cell fails. `--filter AXIS=VALUE` (repeatable) picks cells;
+`lab run` destroys, at its end, every environment a cell left, and exits `1` if any cell
+fails or a cell left an environment (`--keep` skips that sweep). `--filter AXIS=VALUE` (repeatable) picks cells;
 `--junit FILE` writes a testsuite per cell; `--keep` leaves every cell's environment.
 `lab list FILE` shows each cell and how it ended in the last run. `lab sweep` destroys every
 environment under `lab/` and `tests/` in the state directory whose expiry has passed, or, with
