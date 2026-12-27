@@ -680,7 +680,7 @@ fn login_file(root: &Path) -> PathBuf {
 /// A `spec.credentials` list with one credential, named `registry`.
 fn declared(kind: &str, fields: &str, held_in: &Path) -> String {
     format!(
-        "  credentials:\n    - name: registry\n      type: {kind}\n{fields}      password:\n        \
+        "  credentials:\n    - name: registry\n      type: {kind}\n{fields}      allowPassword: true\n      password:\n        \
          from: file\n        path: {}\n",
         held_in.display()
     )

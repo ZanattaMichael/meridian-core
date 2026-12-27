@@ -17,6 +17,28 @@ use crate::{FetchError, SecretValue, Source};
 /// [`credential_types`].
 pub const CREDENTIAL_TYPES: &[&str] = &["registry", "token", "usernamePassword"];
 
+/// The flag a credential sets to say it means to use a password
+/// (decision 0047): without it, a `password` or `passphrase` field is
+/// refused.
+pub const ALLOW_PASSWORD: &str = "allowPassword";
+
+/// The secret fields that are a password, and so need [`ALLOW_PASSWORD`].
+pub const PASSWORD_FIELDS: &[&str] = &["passphrase", "password"];
+
+/// The name of the refusal of a password without [`ALLOW_PASSWORD`], as the
+/// registry of refusal rules lists it (`meridian_sdk::rules`).
+pub const PASSWORD_NOT_ALLOWED: &str = "password-not-allowed";
+
+/// Why a credential's password is refused: it names the credential, the
+/// field and the flag, and what to use instead.
+pub fn password_refusal(credential: &str, kind: &str, field: &str) -> String {
+    format!(
+        "the {kind} credential {credential:?} has a {field}, and a password is used only \
+         when the credential says {ALLOW_PASSWORD}: true ({PASSWORD_NOT_ALLOWED}); a key, a \
+         token or a federated login is better practice"
+    )
+}
+
 /// A credential type: what it is made of, and what it is for.
 ///
 /// A type is a fixed list of fields, so a misspelt one is refused when the
@@ -70,6 +92,22 @@ impl CredentialType {
     /// Whether `field` is a yes or a no.
     pub fn is_flag(&self, field: &str) -> bool {
         self.flags.contains(&field)
+    }
+
+    /// The first of the type's password fields that `given` holds, when
+    /// the credential does not set [`ALLOW_PASSWORD`] to yes.
+    pub fn unallowed_password(
+        &self,
+        given: impl Fn(&str) -> bool,
+        allowed: bool,
+    ) -> Option<&'static str> {
+        if allowed {
+            return None;
+        }
+        self.secret
+            .iter()
+            .copied()
+            .find(|field| PASSWORD_FIELDS.contains(field) && given(field))
     }
 
     /// Whether the fields `given` complete the credential: one of the
@@ -161,7 +199,7 @@ const TYPES: &[CredentialType] = &[
         name: "registry",
         plain: &["server", "user"],
         secret: &["password"],
-        flags: &[],
+        flags: &[ALLOW_PASSWORD],
         one_of: &[&["password"]],
         outside_run: true,
         used_for: "daemon endpoints, image pulls, and module registries",
@@ -170,7 +208,7 @@ const TYPES: &[CredentialType] = &[
         name: "ssh",
         plain: &["certificate", "user"],
         secret: &["passphrase", "password", "privateKey"],
-        flags: &["agent"],
+        flags: &["agent", ALLOW_PASSWORD],
         one_of: &[&["privateKey"], &["password"], &["agent"]],
         outside_run: false,
         used_for: "host endpoints over SSH",
@@ -188,7 +226,7 @@ const TYPES: &[CredentialType] = &[
         name: "usernamePassword",
         plain: &["domain", "user"],
         secret: &["password"],
-        flags: &[],
+        flags: &[ALLOW_PASSWORD],
         one_of: &[&["password"]],
         outside_run: true,
         used_for: "WinRM hosts, registries, and basic authentication",
@@ -271,6 +309,11 @@ impl CredentialDeclaration {
                         shape.fields().join(", ")
                     ),
                 )),
+                FieldSource::Text(text)
+                    if shape.is_flag(field) && text != "true" && text != "false" =>
+                {
+                    found.push((field.clone(), format!("{field} is true or false")));
+                }
                 FieldSource::Text(_) if is_secret => found.push((
                     field.clone(),
                     format!(
@@ -289,6 +332,20 @@ impl CredentialDeclaration {
                 }
                 FieldSource::Text(_) => {}
             }
+        }
+        let allowed = matches!(
+            self.fields.get(ALLOW_PASSWORD),
+            Some(FieldSource::Text(text)) if text == "true"
+        );
+        // A password written in the file is refused above already.
+        if let Some(field) = shape
+            .unallowed_password(|field| self.fields.contains_key(field), allowed)
+            .filter(|field| !found.iter().any(|(at, _)| at == field))
+        {
+            found.push((
+                field.to_owned(),
+                password_refusal(&self.name, &self.kind, field),
+            ));
         }
         if !shape.complete(|field| self.fields.contains_key(field)) {
             let needed = shape.one_of[0][0];

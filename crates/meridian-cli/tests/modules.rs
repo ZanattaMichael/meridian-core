@@ -533,7 +533,7 @@ fn push_takes_a_declared_credential_and_a_secret_is_fetched_only_when_used() {
         &root.join("meridian.yaml"),
         "apiVersion: meridian/v1\nkind: Module\nmetadata:\n  name: acme/login\n  version: 1.0.0\n\
          spec:\n  credentials:\n    - name: internal\n      type: registry\n      \
-         server: registry.example.com\n      user: ci\n      password:\n        from: env\n        \
+         server: registry.example.com\n      user: ci\n      allowPassword: true\n      password:\n        from: env\n        \
          key: MERIDIAN_TEST_A_VARIABLE_THAT_IS_NOT_SET\n",
     );
     // Nothing names the credential, so nothing fetches its secret.

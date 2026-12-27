@@ -288,7 +288,9 @@ A rollback fetches the secrets again at the stage's turn.
 
 A [credential](credentials.md)'s secret fields are each exactly `${{ secret.<name> }}`
 and reach the tool through its identity channel (for Ansible, `--private-key <private
-file>` and the extra-vars file). A literal is refused.
+file>` and the extra-vars file). A literal is refused. A secret in a `password` or
+`passphrase` field needs `allowPassword: true` on its credential
+([passwords](credentials.md#passwords-allowpassword)).
 
 ## When a secret is fetched
 
@@ -371,6 +373,7 @@ No error holds a secret's value, a command's output or its arguments.
 | No provider, or one this version does not have | `validate` | `"vault" is not a provider this version has; from is one of env, exec, file, keychain, keyring, secret-service, systemd-creds` |
 | The provider's field is missing | `validate` | `spec.secrets[0].key: from: env needs key, the environment variable to read` |
 | A field the provider does not use | `validate` | `spec.secrets[0].path: path means nothing to from: env; remove it` |
+| A credential's `password` or `passphrase` without `allowPassword: true` | `validate` | `spec.credentials[0].password: the ssh credential "deploy" has a password, and a password is used only when the credential says allowPassword: true (password-not-allowed); …` |
 | A further place that is wrong | `validate` | `spec.secrets[0].fallback[1].key: from: keyring needs key, the description of the key in the kernel keyring` |
 | An interpolation in a declaration | `validate` | `where a secret comes from is written out, so that it can be read without any data; it cannot be interpolated` |
 | A secret that is read and not declared | `validate` | `secret.x is not declared (spec.secrets declares none)` |

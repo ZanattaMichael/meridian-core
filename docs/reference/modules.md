@@ -193,6 +193,7 @@ spec:
       type: registry
       server: registry.example.com
       user: ci-reader
+      allowPassword: true
       password:
         from: env
         key: REGISTRY_PASSWORD
@@ -208,8 +209,8 @@ Registries take two types:
 
 | `type` | Fields | Use it when |
 |---|---|---|
-| `registry` | `server`, `user`, `password` | The login is for one registry. `server` is the registry's host as it is written in `oci` (`registry.example.com`, `localhost:5000`), and the login is only ever sent to that host |
-| `usernamePassword` | `user`, `password` (`domain` is not used) | One login serves several registries. It is sent to the registry of every requirement that names it |
+| `registry` | `server`, `user`, `password`, `allowPassword` | The login is for one registry. `server` is the registry's host as it is written in `oci` (`registry.example.com`, `localhost:5000`), and the login is only ever sent to that host |
+| `usernamePassword` | `user`, `password`, `allowPassword` (`domain` is not used) | One login serves several registries. It is sent to the registry of every requirement that names it |
 
 `token` is refused; for GitHub or GitLab tokens use `registry` with the token as `password`.
 `password` says where the secret is:
@@ -221,6 +222,9 @@ Registries take two types:
 | `exec` | `command: [PROGRAM, ARG, …]` | What the program prints, without its final newline. This is how a password manager or a cloud's token command is used: `command: [pass, show, registry/ci]` |
 
 - A literal password is refused.
+- `password` needs `allowPassword: true` on the credential, a token in `password` too; without it
+  the manifest is refused (`password-not-allowed`,
+  [passwords](dsl/credentials.md#passwords-allowpassword)).
 - `credential` must be declared in the same file, and only on `oci`.
 - Only the project's own manifest counts; to log in for a transitive dependency, require it
   yourself.
@@ -653,6 +657,7 @@ A cache; safe to delete, not to edit.
 | `the credential X is for the registry A, and … is on B; it was not sent` | A `registry` credential's `server` is not the host in `oci` | Fix `server`, or declare a credential for that registry |
 | `the credential X is a token credential; …` | A registry is logged in to with a user and a password | Declare it as `registry`, with the token as `password` |
 | `spec.modules[N].credential: no credential named X is declared in spec.credentials` | The requirement names a credential the file does not declare | Declare it under `spec.credentials`, or fix the name |
+| `spec.credentials[N].password: the registry credential X has a password, and a password is used only when the credential says allowPassword: true (password-not-allowed); …` | The login has a password and no `allowPassword: true` | Add `allowPassword: true` to the credential to mean it |
 | `spec.credentials[N].password: a password is written in the file; …` | The secret itself is in `meridian.yaml` | Replace it with where it comes from, such as `{from: env, key: NAME}`, and change the password that was written down |
 | `the credential X: …` | The secret could not be fetched: a variable that is not set, a file that is missing or readable by others, a command that failed | The rest of the message names the provider and what went wrong |
 | `… is already published in … with different content` | A push of a version that exists, with other files | Raise `metadata.version` and push again |

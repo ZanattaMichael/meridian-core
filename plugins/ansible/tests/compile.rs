@@ -560,7 +560,7 @@ fn a_credentials_user_is_written_into_the_inventory_and_its_secrets_are_not() {
     // A password credential is the same in the inventory; the password
     // goes in the private extra-vars file at run time.
     let graph = with_credential(
-        "{name: deploy, type: usernamePassword, user: admin, password: \"${{ secret.deploy_password }}\"}",
+        "{name: deploy, type: usernamePassword, user: admin, allowPassword: true, password: \"${{ secret.deploy_password }}\"}",
     );
     assert_eq!(
         inventory(&graph),
@@ -581,7 +581,7 @@ fn a_credentials_user_is_written_into_the_inventory_and_its_secrets_are_not() {
 fn what_ansible_playbook_cannot_take_of_a_credential_is_refused_with_the_reason() {
     for (entry, reason) in [
         (
-            "{name: deploy, type: ssh, user: deploy, privateKey: \"${{ secret.deploy_key }}\", passphrase: \"${{ secret.deploy_password }}\"}",
+            "{name: deploy, type: ssh, user: deploy, privateKey: \"${{ secret.deploy_key }}\", allowPassword: true, passphrase: \"${{ secret.deploy_password }}\"}",
             "takes no passphrase for a private key",
         ),
         (
@@ -589,7 +589,7 @@ fn what_ansible_playbook_cannot_take_of_a_credential_is_refused_with_the_reason(
             "takes no certificate for a key",
         ),
         (
-            "{name: deploy, type: usernamePassword, user: admin, domain: CORP, password: \"${{ secret.deploy_password }}\"}",
+            "{name: deploy, type: usernamePassword, user: admin, domain: CORP, allowPassword: true, password: \"${{ secret.deploy_password }}\"}",
             "takes no domain",
         ),
         (

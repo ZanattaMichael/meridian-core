@@ -5,6 +5,13 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- **Breaking:** a credential's `password` or `passphrase` is refused unless the credential says
+  `allowPassword: true` (rule `password-not-allowed`,
+  [decision 0047](../decisions/0047-credentials-come-from-providers-and-passwords-only-on-request.md)).
+  This covers `ssh`, `usernamePassword` and `registry` credentials in documents and in a project
+  manifest's registry logins. To keep a password, add `allowPassword: true` to its credential; the
+  plan line then names it with a not-best-practice warning
+  ([passwords](dsl/credentials.md#passwords-allowpassword)).
 - Bicep and ARM: a plan after a deploy no longer reports Azure's defaults on subnets,
   `blobServices` and blob containers, or read-only properties, as updates; an update names the
   properties that change. A subnet is written with `privateEndpointNetworkPolicies: Disabled` and a
