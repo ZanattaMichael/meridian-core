@@ -269,7 +269,12 @@ fn expand(azure: Azure, r: &Resource, graph: &ResourceGraph) -> Result<Expansion
             let network = ref_param(r, "network").unwrap_or_default();
             let properties = (
                 "properties",
-                Value::Map(map(vec![("addressPrefix", param(r, "cidr"))])),
+                // Azure's own setting, written out: what-if assumes another
+                // when it is left out, and reports every plan as a change.
+                Value::Map(map(vec![
+                    ("addressPrefix", param(r, "cidr")),
+                    ("privateEndpointNetworkPolicies", Value::from("Disabled")),
+                ])),
             );
             let body = match azure.dialect {
                 // Bicep nests a child under its parent's symbol.
@@ -476,7 +481,13 @@ fn expand(azure: Azure, r: &Resource, graph: &ResourceGraph) -> Result<Expansion
                         Some("objects"),
                         "Microsoft.Storage/storageAccounts/blobServices/containers",
                         STORAGE_API,
-                        child(&blobs, "objects", BTreeMap::new()),
+                        // A private container, as Azure makes one. An empty
+                        // `properties` reads to what-if as removing them all.
+                        child(
+                            &blobs,
+                            "objects",
+                            map(vec![("publicAccess", Value::from("None"))]),
+                        ),
                     ),
                 ],
                 outputs: own_id(),

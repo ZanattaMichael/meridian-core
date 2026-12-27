@@ -285,24 +285,7 @@ fn secrets_file(context: &RunContext) -> Result<Option<SecretFile>, RunError> {
         .map_err(|e| RunError::new(format!("writing the parameters file: {e}")))
 }
 
-/// The resources a deployment's record says it made
-/// (`properties.outputResources`), in the order to delete them: children
-/// before their parents, and otherwise last made first.
-pub(crate) fn removal_order(record: &Value) -> Vec<String> {
-    let mut ids: Vec<String> = record
-        .as_map()
-        .and_then(|m| m.get("properties"))
-        .and_then(Value::as_map)
-        .and_then(|p| p.get("outputResources"))
-        .and_then(Value::as_list)
-        .unwrap_or(&[])
-        .iter()
-        .filter_map(|r| Some(r.as_map()?.get("id")?.as_str()?.to_owned()))
-        .collect();
-    ids.reverse();
-    ids.sort_by_key(|id| std::cmp::Reverse(id.trim_end_matches('/').matches('/').count()));
-    ids
-}
+use crate::whatif::removal_order;
 
 /// Whether Azure said what was asked for is not there.
 fn not_found(stderr: &str) -> bool {
@@ -338,10 +321,18 @@ fn read_what_if(json: &str, deployment: &Deployment) -> Result<Plan, RunError> {
             continue;
         };
         let text = |key: &str| change.get(key).and_then(Value::as_str).unwrap_or("");
+        let mut changed = Vec::new();
         let action = match text("changeType") {
             "Create" => ChangeAction::Create,
             "Delete" => ChangeAction::Delete,
-            "Modify" => ChangeAction::Update,
+            // Azure's own noise alone is no change.
+            "Modify" => {
+                match crate::whatif::real_changes(&Value::Map(change.clone())) {
+                    Some(paths) if paths.is_empty() => continue,
+                    paths => changed = paths.unwrap_or_default(),
+                }
+                ChangeAction::Update
+            }
             // Azure will deploy the resource but cannot say whether that
             // changes it, or cannot analyse the resource type at all.
             "Deploy" | "Unsupported" => {
@@ -352,15 +343,11 @@ fn read_what_if(json: &str, deployment: &Deployment) -> Result<Plan, RunError> {
             _ => continue,
         };
         let resource_id = text("resourceId");
-        let azure_type = resource_id
-            .split_once("/providers/")
-            .map_or("", |(_, tail)| tail)
-            .rsplit_once('/')
-            .map_or("", |(azure_type, _)| azure_type);
+        let azure_type = crate::whatif::resource_type(resource_id);
         plan.changes.push(Change {
             resource: deployment.resource(resource_id),
             action,
-            summary: azure_type.to_owned(),
+            summary: crate::whatif::summary(&azure_type, &changed),
         });
     }
     Ok(plan)
