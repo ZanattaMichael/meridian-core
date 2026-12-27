@@ -39,6 +39,8 @@ const AZURE_DEFAULTS: &[(&str, &[&str])] = &[
         &[
             "properties.defaultEncryptionScope",
             "properties.denyEncryptionScopeOverride",
+            "properties.enableNfsV3AllSquash",
+            "properties.enableNfsV3RootSquash",
             "properties.immutableStorageWithVersioning",
             "properties.publicAccess",
         ],
