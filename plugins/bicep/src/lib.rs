@@ -34,6 +34,7 @@ pub mod schemas;
 mod sort;
 mod transform;
 mod validate;
+pub mod whatif;
 
 use std::collections::BTreeSet;
 

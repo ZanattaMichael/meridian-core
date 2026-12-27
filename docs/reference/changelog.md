@@ -5,6 +5,11 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- Bicep and ARM: a plan after a deploy no longer reports Azure's defaults on subnets,
+  `blobServices` and blob containers, or read-only properties, as updates; an update names the
+  properties that change. Destroy deletes a child with its parent, so an `objectStore`'s
+  `blobServices/default` no longer fails it ([Bicep](../targets/bicep.md#running),
+  [ARM](../targets/arm.md)).
 - `lab sweep --by-tag --provider gcp` finds Google Cloud resources by the lab's labels (Cloud
   Asset Inventory) and deletes Compute Engine resources and Cloud Storage buckets; `--project`
   names the projects ([lab](../operations/lab.md#finding-what-a-lost-state-directory-left),
