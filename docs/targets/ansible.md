@@ -260,15 +260,25 @@ A host that is not a name is refused (`invalid-host`;
 
 A [secret](../reference/dsl/secrets.md#handing-a-secret-to-a-tool) compiles to
 `{{ meridian_secret_<name> }}` in a task marked `no_log: true`. The value goes in a private
-extra-vars file, passed as `--extra-vars @<path>` and removed after the run.
+extra-vars file, passed as `--extra-vars @<path>` and removed after the run. Every string in
+that file is tagged `!unsafe`, so Ansible never renders a value as a template.
 
 ### Values from other documents
 
 An [import](../reference/dsl/outputs-and-hand-offs.md#imports) is a playbook variable: the
 document reads it as `${user_data}`, the playbook holds `{{ user_data }}`, and the value
 arrives in the same private extra-vars file the secrets do — a string as it is, anything else
-as JSON. Nothing written into `playbook.yml` holds the value, so a document compiles to the
-same bytes whatever another document produced.
+as a structure. Nothing written into `playbook.yml` holds the value, so a document compiles to
+the same bytes whatever another document produced.
+
+- **Never rendered.** Every string of the value is `!unsafe`, so `{{ ... }}` in imported text
+  (a cloud-init template, a tool's output) reaches the task literally and never runs on the
+  control machine.
+- **Sensitive imports are quiet.** A task that reads an import marked `sensitive`, or one of a
+  sensitive output, gets `no_log: true`, as one handed a secret does.
+- **Reserved names.** An extra variable outranks every other, so an import named `ansible_*`,
+  `meridian_secret_*` or one of Ansible's magic variables (`hostvars`, `groups`,
+  `inventory_hostname`, `omit`, `vars`, …) is refused (`reserved-name`).
 
 ```yaml
 spec:

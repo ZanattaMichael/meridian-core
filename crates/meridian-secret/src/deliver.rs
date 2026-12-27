@@ -301,7 +301,12 @@ fn write_json_string(out: &mut impl Write, bytes: &[u8]) -> std::io::Result<()> 
             '\n' => Some(b"\\n".as_slice().into()),
             '\r' => Some(b"\\r".as_slice().into()),
             '\t' => Some(b"\\t".as_slice().into()),
-            c if (c as u32) < 0x20 => Some(format!("\\u{:04x}", c as u32).into_bytes().into()),
+            // Below space, and the characters YAML does not allow raw, so
+            // the string reads back the same in a YAML file (ansible's
+            // extra-vars file is one). Each is a valid JSON escape too.
+            c if (c as u32) < 0x20 || matches!(c as u32, 0x7f..=0x9f | 0xfffe | 0xffff) => {
+                Some(format!("\\u{:04x}", c as u32).into_bytes().into())
+            }
             _ => None,
         };
         if let Some(escaped) = escaped {

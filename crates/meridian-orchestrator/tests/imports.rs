@@ -284,6 +284,24 @@ fn a_param_that_names_an_import_is_written_as_the_tools_own_reference() {
 }
 
 #[test]
+fn the_plugin_is_told_which_import_is_sensitive() {
+    let registry = registry();
+    let options = options("sensitive-import-in-a-param");
+    let text = MACHINE_READS_AN_IMPORT.replace(
+        "      file: files/seed\n",
+        "      file: files/seed\n      sensitive: true\n",
+    );
+    let workflow = bundle(&text);
+    let mut logs = Logs::default();
+    let report = run(&workflow, &registry, Mode::Apply, &options, &mut logs);
+    assert!(report.succeeded(), "{report:?}");
+    assert_eq!(
+        output(&report, "machine", "carried"),
+        Value::from("<<sensitive input greeting>>")
+    );
+}
+
+#[test]
 fn a_document_the_run_leaves_out_is_still_compiled_for_the_one_that_imports_it() {
     let registry = registry();
     let options = options("unselected");

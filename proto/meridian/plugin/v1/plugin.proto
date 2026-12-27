@@ -168,6 +168,11 @@ message ResourceGraph {
   // run time, never into a compiled file. Empty for a document that imports
   // nothing, and for a target that takes no inputs.
   repeated string imports = 11;
+  // sensitive_imports names the imports in imports whose value is masked
+  // wherever Meridian prints: an import marked sensitive, or one of an output
+  // its tool marked so. A target keeps its tool from printing what reads one
+  // (no_log on ansible).
+  repeated string sensitive_imports = 12;
 }
 
 // Credential is an identity a document declares, as a compile sees it: its

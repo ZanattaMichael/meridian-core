@@ -91,6 +91,7 @@ fn graph(resources: Vec<Resource>) -> ResourceGraph {
         edges: Vec::new(),
         outputs: Vec::new(),
         imports: Vec::new(),
+        sensitive_imports: Vec::new(),
         secrets: Vec::new(),
         credential: None,
         settings: BTreeMap::new(),

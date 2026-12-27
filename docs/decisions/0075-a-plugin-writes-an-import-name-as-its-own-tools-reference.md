@@ -29,7 +29,9 @@ answered the question on 2026-12-22 (option C): the target resolves it, at compi
   additive `ResourceGraph.imports` (protocol field 11, `repeated string`) carries the
   name of every value the document imports, filled from the stage's `spec.imports`
   only for a target whose `accepts_inputs` is true. A target that takes no inputs is
-  refused before compile, as before.
+  refused before compile, as before. `ResourceGraph.sensitive_imports` (field 12) names
+  the ones whose value is sensitive, so the target can keep its tool from printing a
+  task that reads one (`no_log` on `ansible`).
 - **The plugin writes its tool's own reference for a name, inside `emit`.** It calls
   `ResourceGraph::imports_written_as(write)` one line before the pass that resolves
   references. `ansible` writes `{{ user_data }}`; a target whose tool reads a pillar
@@ -37,7 +39,13 @@ answered the question on 2026-12-22 (option C): the target resolves it, at compi
 - **The value still binds at run time, never in a compiled file.** The runner hands
   it over through the tool's own external-data channel — for `ansible`, the same
   mode-0600 extra-vars file the document's secrets arrive in, removed after the run.
-  A string passes as it is, anything else as JSON.
+  A string passes as it is, anything else as a structure.
+- **The tool never evaluates an imported value.** An import is data, often another
+  tool's output or file, and may hold the tool's own expression syntax. `ansible`
+  tags every string in the extra-vars file `!unsafe` (secrets too), so `{{ ... }}`
+  in a value is never rendered. An import named as one of the tool's own variables
+  (`ansible_*`, `hostvars`, `omit`, …) or one Meridian hands over
+  (`meridian_secret_*`) is refused (`reserved-name`).
 - **A declared resource keeps the meaning it has everywhere else.** `${user_data}` is
   rewritten only when the document declares no resource of that id; `${user_data.id}`
   is a path and is never rewritten, so it is refused exactly as before.

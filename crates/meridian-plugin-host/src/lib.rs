@@ -438,6 +438,7 @@ pub fn to_sdk(graph: &meridian_ast::ResourceGraph) -> meridian_sdk::ResourceGrap
         // The host fills these in for the stage it compiles: a secret's slot,
         // and the names of the values it imports.
         imports: Vec::new(),
+        sensitive_imports: Vec::new(),
         secrets: Vec::new(),
         credential: graph.credential.as_ref().map(|c| {
             // A field is secret by the type's say-so, not by what it holds:

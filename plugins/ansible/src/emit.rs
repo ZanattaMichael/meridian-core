@@ -14,14 +14,18 @@ pub const INVENTORY_PATH: &str = "inventory.ini";
 /// Renders a playbook. This stage performs no mapping and no ordering:
 /// everything it writes was decided by transform and sort, so the same play
 /// always renders to the same bytes.
-pub(crate) fn serialise(playbook: &Playbook) -> BTreeMap<String, String> {
+///
+/// `quiet` holds the references of sensitive imports, such as
+/// `{{ user_data }}`: a task that reads one gets `no_log`, as one handed a
+/// secret does.
+pub(crate) fn serialise(playbook: &Playbook, quiet: &[String]) -> BTreeMap<String, String> {
     let mut play = vec![
         ("name".to_owned(), Yaml::str(&playbook.name)),
         ("hosts".to_owned(), Yaml::str(&playbook.hosts)),
-        ("tasks".to_owned(), task_list(&playbook.tasks)),
+        ("tasks".to_owned(), task_list(&playbook.tasks, quiet)),
     ];
     if !playbook.handlers.is_empty() {
-        play.push(("handlers".to_owned(), task_list(&playbook.handlers)));
+        play.push(("handlers".to_owned(), task_list(&playbook.handlers, quiet)));
     }
     let document = Yaml::Seq(vec![Yaml::Map(play)]);
 
@@ -47,14 +51,14 @@ pub(crate) fn serialise(playbook: &Playbook) -> BTreeMap<String, String> {
     ])
 }
 
-fn task_list(tasks: &[Task]) -> Yaml {
-    Yaml::Seq(tasks.iter().map(task_node).collect())
+fn task_list(tasks: &[Task], quiet: &[String]) -> Yaml {
+    Yaml::Seq(tasks.iter().map(|t| task_node(t, quiet)).collect())
 }
 
 /// Lays a task out in a fixed key order: name, module, then the structural
 /// keys. Key order is part of the output's identity, so it is decided here
 /// once.
-fn task_node(task: &Task) -> Yaml {
+fn task_node(task: &Task, quiet: &[String]) -> Yaml {
     let args = task
         .args
         .iter()
@@ -73,20 +77,24 @@ fn task_node(task: &Task) -> Yaml {
     if !task.when.is_empty() {
         pairs.push(("when".to_owned(), Yaml::str(&task.when)));
     }
-    // A task handed a secret is not allowed to print its arguments, its
-    // diff or its result, however the run was asked for them.
-    if task.args.values().any(holds_secret) {
+    // A task handed a secret, or a sensitive import, is not allowed to print
+    // its arguments, its diff or its result, however the run was asked for
+    // them.
+    if task.args.values().any(|v| holds_secret(v, quiet)) {
         pairs.push(("no_log".to_owned(), Yaml::Bool(true)));
     }
     Yaml::Map(pairs)
 }
 
-/// Whether a value refers to a secret the runner hands over.
-fn holds_secret(value: &Value) -> bool {
+/// Whether a value refers to a secret the runner hands over, or to one of
+/// the sensitive imports' references in `quiet`.
+fn holds_secret(value: &Value, quiet: &[String]) -> bool {
     match value {
-        Value::String(s) => s.contains(crate::SECRET_VARIABLE_PREFIX),
-        Value::List(items) => items.iter().any(holds_secret),
-        Value::Map(map) => map.values().any(holds_secret),
+        Value::String(s) => {
+            s.contains(crate::SECRET_VARIABLE_PREFIX) || quiet.iter().any(|r| s.contains(r))
+        }
+        Value::List(items) => items.iter().any(|v| holds_secret(v, quiet)),
+        Value::Map(map) => map.values().any(|v| holds_secret(v, quiet)),
         _ => false,
     }
 }

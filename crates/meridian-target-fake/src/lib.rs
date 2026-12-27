@@ -182,7 +182,15 @@ impl Emitter for Fake {
         // A value imported from another document is written the same way: as
         // the reference this stand-in's tool resolves when it runs, so a
         // document can read `${greeting}` on a target that takes inputs.
-        let graph = graph.imports_written_as(|name| format!("<<input {name}>>"));
+        // A sensitive one says so, so a test can see the host told it.
+        let sensitive = graph.sensitive_imports.clone();
+        let graph = graph.imports_written_as(|name| {
+            if sensitive.iter().any(|s| s == name) {
+                format!("<<sensitive input {name}>>")
+            } else {
+                format!("<<input {name}>>")
+            }
+        });
         for resource in &graph.resources {
             if resource.r#type != "file" {
                 return Err(CompileError::for_resource(

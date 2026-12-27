@@ -229,6 +229,49 @@ fn an_import_named_with_a_param_below_it_is_still_refused() {
     assert_eq!(err.rule, "invalid-reference");
 }
 
+const MOTD_READS_GREETING: &str = "    - id: motd\n      type: ansible.builtin.copy\n      params:\n        dest: /etc/motd\n        content: \"${greeting}\"\n";
+
+#[test]
+fn a_task_reading_a_sensitive_import_is_quiet_and_one_reading_another_is_not() {
+    let text = format!(
+        "apiVersion: meridian/v1\nkind: ResourceSet\nmetadata:\n  name: web\nspec:\n  target: ansible\n  targetHost:\n    from: inline\n    host: web01.example.com\n  resources:\n{MOTD_READS_GREETING}    - id: issue\n      type: ansible.builtin.copy\n      params:\n        dest: /etc/issue\n        content: \"${{banner}}\"\n"
+    );
+    let mut graph = graph_from_text("site.yaml", &text, "ansible");
+    graph.imports = vec!["greeting".to_owned(), "banner".to_owned()];
+    graph.sensitive_imports = vec!["greeting".to_owned()];
+    let playbook = playbook_of(emit(&graph).unwrap());
+    let motd = playbook
+        .split("- name: ")
+        .find(|t| t.contains("/etc/motd"))
+        .unwrap();
+    let issue = playbook
+        .split("- name: ")
+        .find(|t| t.contains("/etc/issue"))
+        .unwrap();
+    assert!(motd.contains("no_log: true"), "{playbook}");
+    assert!(!issue.contains("no_log"), "{playbook}");
+}
+
+#[test]
+fn an_import_named_as_ansible_s_own_variable_or_a_meridian_one_is_refused() {
+    for name in [
+        "ansible_host",
+        "ansible_become",
+        "ansible_password",
+        "meridian_secret_db",
+        "hostvars",
+        "omit",
+        "inventory_hostname",
+    ] {
+        let err = compile_importing(MOTD_READS_GREETING, &["greeting", name])
+            .expect_err("a reserved import name is refused");
+        assert_eq!(err.rule, "reserved-name", "{name}");
+        assert!(err.msg.contains(name), "{}", err.msg);
+    }
+    // A name that only resembles one is fine.
+    compile_importing(MOTD_READS_GREETING, &["greeting", "my_ansible_host"]).unwrap();
+}
+
 #[test]
 fn the_schemas_offer_any_module_as_an_open_pattern() {
     let schemas = Ansible.resource_schemas();

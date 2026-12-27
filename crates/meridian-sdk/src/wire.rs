@@ -109,6 +109,7 @@ pub fn graph_to_wire(g: &ResourceGraph) -> pb::ResourceGraph {
             })
             .collect(),
         imports: g.imports.clone(),
+        sensitive_imports: g.sensitive_imports.clone(),
     }
 }
 
@@ -147,6 +148,7 @@ pub fn graph_from_wire(g: pb::ResourceGraph) -> Result<ResourceGraph, String> {
         out.settings = decode_map(&g.settings_json).map_err(|e| format!("settings: {e}"))?;
     }
     out.imports = g.imports;
+    out.sensitive_imports = g.sensitive_imports;
     for r in g.resources {
         let mut params =
             decode_map(&r.params_json).map_err(|e| format!("resource {:?}: {e}", r.id))?;
@@ -1845,10 +1847,12 @@ mod tests {
         let graph = ResourceGraph {
             name: "web".to_owned(),
             imports: vec!["user_data".to_owned(), "vpc_id".to_owned()],
+            sensitive_imports: vec!["user_data".to_owned()],
             ..ResourceGraph::default()
         };
         let wire = graph_to_wire(&graph);
         assert_eq!(wire.imports, ["user_data", "vpc_id"]);
+        assert_eq!(wire.sensitive_imports, ["user_data"]);
         assert_eq!(graph_from_wire(wire).unwrap(), graph);
         // A graph without one sends nothing, as a plugin before imports did.
         assert!(graph_to_wire(&ResourceGraph::default()).imports.is_empty());

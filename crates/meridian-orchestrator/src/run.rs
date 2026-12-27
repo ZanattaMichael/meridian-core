@@ -1368,8 +1368,17 @@ impl Run<'_> {
         // write its own tool's reference for it inside a param (`{{ user_data }}`
         // on ansible) and its runner can hand the value over at run time. A
         // target that takes no inputs was already refused above.
+        // Which of them is sensitive goes too, so the target can keep its tool
+        // from printing what reads one.
         if info.accepts_inputs {
             graph.imports = stage.imports().iter().map(|i| i.name.clone()).collect();
+            let sensitive = self.sensitive_inputs(stage, stage);
+            graph.sensitive_imports = graph
+                .imports
+                .iter()
+                .filter(|name| sensitive.contains(name.as_str()))
+                .cloned()
+                .collect();
         }
         // A lab cell's tags go on everything it makes that takes tags, so
         // what it made can be told apart, and found, by run and cell.

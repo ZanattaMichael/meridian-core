@@ -134,6 +134,10 @@ pub struct ResourceGraph {
     /// one only to a target whose
     /// [`Runner::accepts_inputs`](crate::Runner::accepts_inputs) is true.
     pub imports: Vec<String>,
+    /// The names in [`imports`](Self::imports) whose value is sensitive: an
+    /// import marked `sensitive`, or one of an output its tool marked so. A
+    /// target keeps its tool from printing what reads one.
+    pub sensitive_imports: Vec<String>,
     /// Every secret the resources' params refer to, by the slot a
     /// [`Value::Secret`] in them holds and the name the document declared
     /// it under. Empty for a document without one. The host sends a secret
@@ -255,7 +259,12 @@ impl ResourceGraph {
             let _ = writeln!(out, "settings={}", canonical_map(&self.settings));
         }
         for name in &self.imports {
-            let _ = writeln!(out, "import {name}");
+            let sensitive = if self.sensitive_imports.contains(name) {
+                " sensitive"
+            } else {
+                ""
+            };
+            let _ = writeln!(out, "import {name}{sensitive}");
         }
         for s in &self.secrets {
             let _ = writeln!(out, "secret {} slot={}", s.name, s.secret.slot());
