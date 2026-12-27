@@ -60,6 +60,69 @@ pub fn secret_reference(name: &str) -> String {
     format!("{{{{ {} }}}}", secret_variable(name))
 }
 
+/// How an imported value is written in a playbook: a Jinja reference to the
+/// variable of that name. The runner hands it over in the same private
+/// extra-vars file the document's secrets arrive in, whose path only the
+/// command line names.
+pub fn import_reference(name: &str) -> String {
+    format!("{{{{ {name} }}}}")
+}
+
+/// Ansible's own variables, which an import of the same name would replace:
+/// an extra variable outranks every other, so `hostvars` or `omit` would no
+/// longer mean what Ansible makes them.
+const MAGIC_VARIABLES: &[&str] = &[
+    "environment",
+    "group_names",
+    "groups",
+    "hostvars",
+    "inventory_dir",
+    "inventory_file",
+    "inventory_hostname",
+    "inventory_hostname_short",
+    "item",
+    "lookup",
+    "omit",
+    "play_hosts",
+    "playbook_dir",
+    "q",
+    "query",
+    "role_name",
+    "role_names",
+    "role_path",
+    "vars",
+];
+
+/// Refuses an import whose name Ansible or this target already uses. It
+/// arrives as an extra variable, which outranks every other: `ansible_host`
+/// or `ansible_become` would retarget or re-privilege the play, and
+/// `meridian_secret_<x>` or `ansible_password` would collide with a value
+/// the runner hands over in the same file.
+fn check_import_names(graph: &ResourceGraph) -> Result<(), CompileError> {
+    for name in &graph.imports {
+        let reserved = name.starts_with("ansible_")
+            || name.starts_with(SECRET_VARIABLE_PREFIX)
+            || MAGIC_VARIABLES.contains(&name.as_str());
+        if reserved {
+            return Err(CompileError {
+                target: NAME.to_owned(),
+                ..CompileError::at(
+                    "",
+                    &meridian_sdk::Position::default(),
+                    &meridian_sdk::rules::RESERVED_NAME,
+                    format!(
+                        "import {name:?} would replace Ansible's own variable of that name, or \
+                         one Meridian hands over, because an imported value arrives as an extra \
+                         variable, which outranks every other; names starting with `ansible_` \
+                         or `{SECRET_VARIABLE_PREFIX}` and Ansible's magic variables are taken"
+                    ),
+                )
+            });
+        }
+    }
+    Ok(())
+}
+
 /// The Ansible variable a credential's password is handed over as, in the
 /// same private extra-vars file as the document's secrets.
 pub const PASSWORD_VARIABLE: &str = "ansible_password";
@@ -181,6 +244,11 @@ impl Emitter for Ansible {
         // A secret in a param is written as the variable the runner hands
         // ansible-playbook in a private extra-vars file; never as a value.
         let graph = graph.secrets_written_as(secret_reference);
+        // A value imported from another document is written as the variable
+        // the runner hands over with `--extra-vars`, so a param reads it as
+        // `${user_data}` and the playbook holds no value.
+        check_import_names(&graph)?;
+        let graph = graph.imports_written_as(import_reference);
         let graph = &meridian_sdk::expr::resolve_declared(&graph, NAME)?;
         let playbook = transform::transform(graph)?;
         let warnings = sort::check_order(graph)?;
@@ -188,7 +256,13 @@ impl Emitter for Ansible {
         // The tasks arrive in the tree's apply order, which the sort stage
         // just confirmed is a valid linear sequence. Leaving them as they are
         // keeps one ordering decision in the codebase instead of two.
-        let files = emit::serialise(&playbook);
+        // A task that reads a sensitive import prints none of it.
+        let quiet: Vec<String> = graph
+            .sensitive_imports
+            .iter()
+            .map(|name| import_reference(name))
+            .collect();
+        let files = emit::serialise(&playbook, &quiet);
         Ok(Emitted {
             artifact: Artifact { files },
             warnings,

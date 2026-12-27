@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use meridian_plugin_testkit::{artifact, scratch, secrets, stand_in, KeptLog};
-use meridian_sdk::{Artifact, ChangeAction, RunContext, Runner, SecretRef};
+use meridian_sdk::{Artifact, ChangeAction, RunContext, Runner, SecretRef, Value};
 use meridian_target_ansible::AnsibleRunner;
 
 const TMP: &str = env!("CARGO_TARGET_TMPDIR");
@@ -214,10 +214,11 @@ fn secrets_reach_ansible_playbook_in_a_private_file_and_nowhere_else() {
     let log = KeptLog::default();
     runner.apply(&context, &compiled(), &log).unwrap();
 
-    // The tool read the value from the file, under the variable's name.
+    // The tool read the value from the file, under the variable's name,
+    // tagged so Ansible never renders it as a template.
     assert_eq!(
         fs::read_to_string(dir.join("vars")).unwrap(),
-        "{\"meridian_secret_db_password\":\"hunter2\"}\n"
+        "{!unsafe \"meridian_secret_db_password\": !unsafe \"hunter2\"}\n"
     );
     // Only the owner may read the file. Windows has no Unix mode to read.
     #[cfg(unix)]
@@ -236,6 +237,57 @@ fn secrets_reach_ansible_playbook_in_a_private_file_and_nowhere_else() {
         .unwrap();
     assert!(!Path::new(path).exists(), "{path} was left behind");
     assert!(!log.text().iter().any(|l| l.contains("hunter2")));
+}
+
+#[test]
+fn an_imported_value_reaches_ansible_playbook_in_the_private_extra_vars_file() {
+    let dir = scratch(TMP, "inputs");
+    // The stand-in keeps a copy of the extra-vars file it was pointed at and
+    // of its mode, as the secrets test does.
+    let body = format!(
+        "for a in \"$@\"; do case \"$a\" in @*) cp \"${{a#@}}\" \"{dir}/vars\"; stat -c %a \"${{a#@}}\" > \"{dir}/mode\" 2>/dev/null || stat -f %Lp \"${{a#@}}\" > \"{dir}/mode\";; esac; done\n{TWO_CHANGES}",
+        dir = dir.display()
+    );
+    let runner = runner(&dir, &body);
+    let mut context = context(&dir);
+    // A string passes as it is, anything else as a structure, under the
+    // name the document gave the import. Every string in it is `!unsafe`,
+    // so a value that holds `{{ 7 * 6 }}` is never rendered by Ansible.
+    context.inputs = [
+        ("greeting".to_owned(), Value::from("hello")),
+        ("count".to_owned(), Value::Int(3)),
+        ("template".to_owned(), Value::from("{{ 7 * 6 }}")),
+        (
+            "nested".to_owned(),
+            Value::Map(
+                [(
+                    "k{{ 1 }}".to_owned(),
+                    Value::List(vec![Value::from("{% x %}"), Value::Bool(true)]),
+                )]
+                .into_iter()
+                .collect(),
+            ),
+        ),
+    ]
+    .into_iter()
+    .collect();
+    let log = KeptLog::default();
+    runner.apply(&context, &compiled(), &log).unwrap();
+
+    assert_eq!(
+        fs::read_to_string(dir.join("vars")).unwrap(),
+        "{!unsafe \"count\": 3, !unsafe \"greeting\": !unsafe \"hello\", \
+         !unsafe \"nested\": {!unsafe \"k{{ 1 }}\": [!unsafe \"{% x %}\", true]}, \
+         !unsafe \"template\": !unsafe \"{{ 7 * 6 }}\"}\n"
+    );
+    #[cfg(unix)]
+    assert_eq!(fs::read_to_string(dir.join("mode")).unwrap().trim(), "600");
+    // The value is in the file the tool reads and nowhere the run can show
+    // it: not on the command line, not in the log.
+    let args = fs::read_to_string(dir.join("args")).unwrap();
+    assert!(args.contains("--extra-vars @"), "{args}");
+    assert!(!args.contains("hello"), "{args}");
+    assert!(!log.text().iter().any(|l| l.contains("hello")));
 }
 
 #[test]
@@ -350,7 +402,7 @@ fn a_password_reaches_ansible_playbook_in_the_private_extra_vars_file_beside_the
 
     assert_eq!(
         fs::read_to_string(dir.join("vars")).unwrap(),
-        "{\"meridian_secret_db_password\":\"hunter2\",\"ansible_password\":\"pw-not-real-Q9\\\"\"}\n"
+        "{!unsafe \"meridian_secret_db_password\": !unsafe \"hunter2\", !unsafe \"ansible_password\": !unsafe \"pw-not-real-Q9\\\"\"}\n"
     );
     assert!(!dir.join("key").exists());
     let args = fs::read_to_string(dir.join("args")).unwrap();

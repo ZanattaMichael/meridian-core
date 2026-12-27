@@ -108,6 +108,8 @@ pub fn graph_to_wire(g: &ResourceGraph) -> pb::ResourceGraph {
                 pos: Some(position_to_wire(&o.pos)),
             })
             .collect(),
+        imports: g.imports.clone(),
+        sensitive_imports: g.sensitive_imports.clone(),
     }
 }
 
@@ -145,6 +147,8 @@ pub fn graph_from_wire(g: pb::ResourceGraph) -> Result<ResourceGraph, String> {
     if !g.settings_json.is_empty() {
         out.settings = decode_map(&g.settings_json).map_err(|e| format!("settings: {e}"))?;
     }
+    out.imports = g.imports;
+    out.sensitive_imports = g.sensitive_imports;
     for r in g.resources {
         let mut params =
             decode_map(&r.params_json).map_err(|e| format!("resource {:?}: {e}", r.id))?;
@@ -1836,6 +1840,22 @@ mod tests {
         let wire = graph_to_wire(&ResourceGraph::default());
         assert!(wire.settings_json.is_empty());
         assert!(graph_from_wire(wire).unwrap().settings.is_empty());
+    }
+
+    #[test]
+    fn an_import_name_crosses_the_wire_and_an_empty_list_is_no_bytes() {
+        let graph = ResourceGraph {
+            name: "web".to_owned(),
+            imports: vec!["user_data".to_owned(), "vpc_id".to_owned()],
+            sensitive_imports: vec!["user_data".to_owned()],
+            ..ResourceGraph::default()
+        };
+        let wire = graph_to_wire(&graph);
+        assert_eq!(wire.imports, ["user_data", "vpc_id"]);
+        assert_eq!(wire.sensitive_imports, ["user_data"]);
+        assert_eq!(graph_from_wire(wire).unwrap(), graph);
+        // A graph without one sends nothing, as a plugin before imports did.
+        assert!(graph_to_wire(&ResourceGraph::default()).imports.is_empty());
     }
 
     fn declared_credential() -> Credential {

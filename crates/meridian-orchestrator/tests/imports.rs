@@ -230,6 +230,77 @@ fn a_file_one_document_compiles_to_reaches_the_tool_that_creates_the_machine() {
     );
 }
 
+/// A machine whose resource reads the value the bootstrap compiles to inside
+/// a param, as `${greeting}`, rather than through a declared variable.
+const MACHINE_READS_AN_IMPORT: &str = r#"apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: machine
+spec:
+  target: fake
+  imports:
+    - name: greeting
+      from: artifact
+      ref: bootstrap
+      file: files/seed
+  resources:
+    - id: unit
+      type: file
+      params:
+        content: "${greeting}"
+  outputs:
+    - name: carried
+      value: ${unit.content}
+---
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: bootstrap
+spec:
+  target: fake
+  targetHost: {from: inline, host: web-1}
+  resources:
+    - id: seed
+      type: file
+      params:
+        content: "SEED"
+"#;
+
+#[test]
+fn a_param_that_names_an_import_is_written_as_the_tools_own_reference() {
+    let registry = registry();
+    let options = options("import-in-a-param");
+    let workflow = bundle(MACHINE_READS_AN_IMPORT);
+    let mut logs = Logs::default();
+    let report = run(&workflow, &registry, Mode::Apply, &options, &mut logs);
+    assert!(report.succeeded(), "{report:?}");
+    // `${greeting}` reached the tool as the tool's own reference for the name
+    // — what the fake tool resolves at run time — and never as a value, so
+    // the compiled file holds `<<input greeting>>` and the run carries it.
+    assert_eq!(
+        output(&report, "machine", "carried"),
+        Value::from("<<input greeting>>")
+    );
+}
+
+#[test]
+fn the_plugin_is_told_which_import_is_sensitive() {
+    let registry = registry();
+    let options = options("sensitive-import-in-a-param");
+    let text = MACHINE_READS_AN_IMPORT.replace(
+        "      file: files/seed\n",
+        "      file: files/seed\n      sensitive: true\n",
+    );
+    let workflow = bundle(&text);
+    let mut logs = Logs::default();
+    let report = run(&workflow, &registry, Mode::Apply, &options, &mut logs);
+    assert!(report.succeeded(), "{report:?}");
+    assert_eq!(
+        output(&report, "machine", "carried"),
+        Value::from("<<sensitive input greeting>>")
+    );
+}
+
 #[test]
 fn a_document_the_run_leaves_out_is_still_compiled_for_the_one_that_imports_it() {
     let registry = registry();
