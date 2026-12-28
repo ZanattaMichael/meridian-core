@@ -21,10 +21,11 @@ pub(crate) fn apply_ordering(
         return Err(refuse_at(
             &edge.from,
             &edge.pos,
-            &rules::UNSUPPORTED_NOTIFY,
+            &rules::UNSUPPORTED_ACTION,
             format!(
-                "notifies resource {:?}, and Hyper-V has no way to react to a change",
-                edge.to
+                "notifies resource {:?} with action {:?}, which this target cannot express: \
+                 Hyper-V has no way to act on one object because another changed",
+                edge.to, edge.action
             ),
         ));
     }

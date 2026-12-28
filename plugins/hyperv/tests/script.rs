@@ -18,7 +18,9 @@ use meridian_target_hyperv::{Hyperv, HypervRunner};
 const TMP: &str = env!("CARGO_TARGET_TMPDIR");
 
 fn pwsh() -> Option<String> {
-    std::env::var("MERIDIAN_TEST_PWSH").ok().filter(|p| !p.is_empty())
+    std::env::var("MERIDIAN_TEST_PWSH")
+        .ok()
+        .filter(|p| !p.is_empty())
 }
 
 fn compiled(resources: &str, outputs: &str) -> Artifact {
@@ -95,7 +97,10 @@ fn an_empty_host_is_planned_applied_waited_for_and_then_in_step() {
 
     let applied = runner.apply(&context, &artifact, &log).unwrap();
     assert_eq!(applied.changes.len(), 3, "{:?}", log.text());
-    assert_eq!(applied.outputs[0].value, Value::String("192.168.50.10".into()));
+    assert_eq!(
+        applied.outputs[0].value,
+        Value::String("192.168.50.10".into())
+    );
     assert_eq!(
         calls(&state),
         [
@@ -116,14 +121,22 @@ fn an_empty_host_is_planned_applied_waited_for_and_then_in_step() {
 fn a_change_a_running_machine_cannot_take_stops_and_starts_it() {
     let Some(pwsh) = pwsh() else { return };
     let (state, runner, context) = host("script-offline", &pwsh, EMPTY);
-    runner.apply(&context, &compiled(LAB, ""), &KeptLog::default()).unwrap();
+    runner
+        .apply(&context, &compiled(LAB, ""), &KeptLog::default())
+        .unwrap();
     let more = LAB.replace("processorCount: 2", "processorCount: 4");
-    let applied = runner.apply(&context, &compiled(&more, ""), &KeptLog::default()).unwrap();
+    let applied = runner
+        .apply(&context, &compiled(&more, ""), &KeptLog::default())
+        .unwrap();
     assert_eq!(applied.changes.len(), 1);
     let calls = calls(&state);
     assert_eq!(
         calls[calls.len() - 3..],
-        ["Stop-VM web-01", "Set-VM web-01 ProcessorCount", "Start-VM web-01"]
+        [
+            "Stop-VM web-01",
+            "Set-VM web-01 ProcessorCount",
+            "Start-VM web-01"
+        ]
     );
 }
 
@@ -136,19 +149,37 @@ fn a_switch_moves_a_machine_and_a_disk_grows() {
             "    - id: data\n      type: vhd\n      params:\n        path: D:\\VMs\\data.vhdx\n        sizeBytes: {size}\n    - id: lab\n      type: vmSwitch\n    - id: other\n      type: vmSwitch\n      params:\n        switchType: Private\n    - id: web\n      type: virtualMachine\n      params:\n        running: false\n        switch: ${{{switch}}}\n"
         )
     };
-    runner.apply(&context, &compiled(&doc("10GB", "lab"), ""), &KeptLog::default()).unwrap();
+    runner
+        .apply(
+            &context,
+            &compiled(&doc("10GB", "lab"), ""),
+            &KeptLog::default(),
+        )
+        .unwrap();
     let moved = compiled(&doc("20GB", "other"), "");
     let plan = runner.plan(&context, &moved, &KeptLog::default()).unwrap();
     let shown: Vec<String> = plan.changes.iter().map(|c| c.to_string()).collect();
     assert_eq!(
         shown,
-        ["update data: Resize-VHD D:\\VMs\\data.vhdx: sizeBytes", "update web: Set web: switch"]
+        [
+            "update data: Resize-VHD D:\\VMs\\data.vhdx: sizeBytes",
+            "update web: Set web: switch"
+        ]
     );
     runner.apply(&context, &moved, &KeptLog::default()).unwrap();
     let calls = calls(&state);
-    assert!(calls.contains(&"Resize-VHD D:\\VMs\\data.vhdx 21474836480".to_owned()), "{calls:?}");
-    assert!(calls.contains(&"Connect-VMNetworkAdapter web other".to_owned()), "{calls:?}");
-    assert!(!calls.contains(&"Start-VM web".to_owned()), "a machine that should be off stays off");
+    assert!(
+        calls.contains(&"Resize-VHD D:\\VMs\\data.vhdx 21474836480".to_owned()),
+        "{calls:?}"
+    );
+    assert!(
+        calls.contains(&"Connect-VMNetworkAdapter web other".to_owned()),
+        "{calls:?}"
+    );
+    assert!(
+        !calls.contains(&"Start-VM web".to_owned()),
+        "a machine that should be off stays off"
+    );
 }
 
 #[test]
@@ -156,8 +187,12 @@ fn destroy_turns_the_machine_off_and_removes_what_was_made_but_not_the_template(
     let Some(pwsh) = pwsh() else { return };
     let (state, runner, context) = host("script-destroy", &pwsh, EMPTY);
     let artifact = compiled(LAB, "");
-    runner.apply(&context, &artifact, &KeptLog::default()).unwrap();
-    let removed = runner.destroy(&context, &artifact, &KeptLog::default()).unwrap();
+    runner
+        .apply(&context, &artifact, &KeptLog::default())
+        .unwrap();
+    let removed = runner
+        .destroy(&context, &artifact, &KeptLog::default())
+        .unwrap();
     assert_eq!(removed.len(), 3);
     let calls = calls(&state);
     assert_eq!(
@@ -171,7 +206,11 @@ fn destroy_turns_the_machine_off_and_removes_what_was_made_but_not_the_template(
     );
     let host = fs::read_to_string(&state).unwrap();
     assert!(host.contains("base.vhdx"), "the template stays: {host}");
-    assert!(runner.plan_destroy(&context, &artifact, &KeptLog::default()).unwrap().changes.is_empty());
+    assert!(runner
+        .plan_destroy(&context, &artifact, &KeptLog::default())
+        .unwrap()
+        .changes
+        .is_empty());
 }
 
 #[test]
@@ -180,10 +219,17 @@ fn a_cmdlet_that_fails_is_reported_on_its_resource() {
     let (_, runner, context) = host("script-fails", &pwsh, EMPTY);
     // An External switch on an adapter the host does not have.
     let doc = "    - id: lan\n      type: vmSwitch\n    - id: wan\n      type: vmSwitch\n      params:\n        switchType: External\n        netAdapterName: Wi-Fi\n";
-    let err = runner.apply(&context, &compiled(doc, ""), &KeptLog::default()).unwrap_err();
+    let err = runner
+        .apply(&context, &compiled(doc, ""), &KeptLog::default())
+        .unwrap_err();
     assert_eq!(err.changes.len(), 1, "{err:?}");
     assert_eq!(err.failures[0].resource, "wan");
-    assert!(err.failures[0].summary.contains("no network adapter 'Wi-Fi'"), "{err:?}");
+    assert!(
+        err.failures[0]
+            .summary
+            .contains("no network adapter 'Wi-Fi'"),
+        "{err:?}"
+    );
 }
 
 #[test]
@@ -195,7 +241,14 @@ fn two_machines_with_the_name_on_the_host_fail_the_read() {
     );
     let (_, runner, context) = host("script-twice", &pwsh, &twice);
     let doc = "    - id: web\n      type: virtualMachine\n";
-    let err = runner.plan(&context, &compiled(doc, ""), &KeptLog::default()).unwrap_err();
+    let err = runner
+        .plan(&context, &compiled(doc, ""), &KeptLog::default())
+        .unwrap_err();
     assert_eq!(err.failures[0].resource, "web");
-    assert!(err.failures[0].summary.contains("there are 2 of machine 'web'"), "{err:?}");
+    assert!(
+        err.failures[0]
+            .summary
+            .contains("there are 2 of machine 'web'"),
+        "{err:?}"
+    );
 }

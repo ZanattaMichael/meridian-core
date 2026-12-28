@@ -100,9 +100,8 @@ impl HypervRunner {
             .args(["-Action", action, "-Path", path])
             .dir(&context.work_dir);
         if !self.host.is_empty() {
-            meridian_sdk::check_host(&self.host).map_err(|e| {
-                RunError::new(format!("setting host ({HOST_VARIABLE}): {e}"))
-            })?;
+            meridian_sdk::check_host(&self.host)
+                .map_err(|e| RunError::new(format!("setting host ({HOST_VARIABLE}): {e}")))?;
             tool = tool.args(["-ComputerName", &self.host]);
         }
         Ok(tool)
@@ -134,9 +133,12 @@ impl HypervRunner {
             .run(log)?;
         if !finished.success() {
             let message = last_failure(&finished.stdout);
-            let mut error = finished.into_error(format!("reading Hyper-V on {} failed", self.where_()));
+            let mut error =
+                finished.into_error(format!("reading Hyper-V on {} failed", self.where_()));
             if let Some((resource, message)) = message {
-                error.failures.push(failure(&resource, &message, self.where_()));
+                error
+                    .failures
+                    .push(failure(&resource, &message, self.where_()));
             }
             return Err(error);
         }
@@ -155,7 +157,10 @@ impl HypervRunner {
         }
         let encoded = Value::List(steps.iter().map(Step::encode).collect()).pretty();
         fs::write(context.work_dir.join(STEPS_PATH), encoded).map_err(|e| {
-            RunError::new(format!("writing {STEPS_PATH} in {}: {e}", context.work_dir.display()))
+            RunError::new(format!(
+                "writing {STEPS_PATH} in {}: {e}",
+                context.work_dir.display()
+            ))
         })?;
         let finished = self
             .script(context, "apply", STEPS_PATH)?
@@ -171,10 +176,13 @@ impl HypervRunner {
             return Ok(changes);
         }
         let failed = last_failure(&finished.stdout);
-        let mut error = finished.into_error(format!("changing Hyper-V on {} failed", self.where_()));
+        let mut error =
+            finished.into_error(format!("changing Hyper-V on {} failed", self.where_()));
         error.changes = changes;
         if let Some((resource, message)) = failed {
-            error.failures.push(failure(&resource, &message, self.where_()));
+            error
+                .failures
+                .push(failure(&resource, &message, self.where_()));
         }
         Err(error)
     }
@@ -305,7 +313,10 @@ fn last_failure(stdout: &str) -> Option<(String, String)> {
         .find_map(|v| {
             let map = v.as_map()?;
             let id = map.get("failed")?.as_str()?.to_owned();
-            let message = map.get("message").and_then(Value::as_str).unwrap_or_default();
+            let message = map
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             Some((id, message.to_owned()))
         })
 }
@@ -331,7 +342,10 @@ fn show_line(line: &str) -> Option<String> {
         return Some(format!("{id}: {what}"));
     }
     if let Some(id) = map.get("failed").and_then(Value::as_str) {
-        let message = map.get("message").and_then(Value::as_str).unwrap_or_default();
+        let message = map
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         return Some(format!("{id}: failed: {message}"));
     }
     None
@@ -410,7 +424,10 @@ impl Runner for HypervRunner {
         let host = self.prepare(context, artifact)?;
         let seen = self.read(context, log)?;
         Ok(Plan {
-            changes: destroy_steps(&host, &seen).iter().map(Step::change).collect(),
+            changes: destroy_steps(&host, &seen)
+                .iter()
+                .map(Step::change)
+                .collect(),
             unknown: false,
             saved: None,
         })

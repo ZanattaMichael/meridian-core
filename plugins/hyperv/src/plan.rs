@@ -146,7 +146,10 @@ impl Step {
     /// The step as the script reads it.
     pub(crate) fn encode(&self) -> Value {
         let mut map = BTreeMap::new();
-        map.insert("object".to_owned(), crate::emit::encode_object(&self.object));
+        map.insert(
+            "object".to_owned(),
+            crate::emit::encode_object(&self.object),
+        );
         map.insert("op".to_owned(), Value::String(self.op.as_str().to_owned()));
         map.insert("set".to_owned(), Value::Map(self.set.clone()));
         map.insert("stopFirst".to_owned(), Value::Bool(self.stop_first));
@@ -155,7 +158,12 @@ impl Step {
 }
 
 /// The settings a running machine must be off to change.
-const OFFLINE: &[&str] = &["dynamicMemory", "memoryStartupBytes", "processorCount", "secureBoot"];
+const OFFLINE: &[&str] = &[
+    "dynamicMemory",
+    "memoryStartupBytes",
+    "processorCount",
+    "secureBoot",
+];
 
 /// The params that steer Meridian and are not settings on the host.
 const NOT_COMPARED: &[&str] = &["path", "waitForAddress"];
@@ -265,8 +273,9 @@ fn compare(object: &Object, actual: &Actual) -> Result<Option<Step>, RunError> {
         return Ok(None);
     }
     let running = actual.properties.get("running") == Some(&Value::Bool(true));
-    let stop_first =
-        object.kind == Kind::VirtualMachine && running && set.keys().any(|k| OFFLINE.contains(&k.as_str()));
+    let stop_first = object.kind == Kind::VirtualMachine
+        && running
+        && set.keys().any(|k| OFFLINE.contains(&k.as_str()));
     Ok(Some(Step {
         object: object.clone(),
         op: Op::Update,

@@ -27,7 +27,11 @@ fn document(resources: &str, outputs: &str) -> String {
 }
 
 fn compile_with(resources: &str, outputs: &str) -> Result<Emitted, CompileError> {
-    emit(&graph_from_text("lab.yaml", &document(resources, outputs), "hyperv"))
+    emit(&graph_from_text(
+        "lab.yaml",
+        &document(resources, outputs),
+        "hyperv",
+    ))
 }
 
 fn compile(resources: &str) -> Result<Emitted, CompileError> {
@@ -50,16 +54,21 @@ fn output_refusal(resources: &str, value: &str) -> CompileError {
 fn objects(emitted: &Emitted) -> Vec<Value> {
     let json = &emitted.artifact.files[DESIRED_PATH];
     let value = meridian_sdk::decode_value(json.as_bytes()).unwrap();
-    value.as_map().unwrap()["objects"].as_list().unwrap().to_vec()
+    value.as_map().unwrap()["objects"]
+        .as_list()
+        .unwrap()
+        .to_vec()
 }
 
 fn field<'a>(object: &'a Value, path: &[&str]) -> &'a Value {
-    path.iter()
-        .fold(object, |v, k| v.as_map().and_then(|m| m.get(*k)).unwrap_or(&Value::Null))
+    path.iter().fold(object, |v, k| {
+        v.as_map().and_then(|m| m.get(*k)).unwrap_or(&Value::Null)
+    })
 }
 
 const LAN: &str = "    - id: lan\n      type: vmSwitch\n";
-const VM: &str = "    - id: web\n      type: virtualMachine\n      params:\n        switch: ${lan}\n";
+const VM: &str =
+    "    - id: web\n      type: virtualMachine\n      params:\n        switch: ${lan}\n";
 
 #[test]
 fn the_example_compiles_to_its_golden_files() {
@@ -94,16 +103,31 @@ fn a_reference_to_a_switch_or_disk_becomes_its_name_and_orders_the_machine_after
     ))
     .unwrap();
     let objects = objects(&emitted);
-    let ids: Vec<&str> = objects.iter().map(|o| field(o, &["id"]).as_str().unwrap()).collect();
+    let ids: Vec<&str> = objects
+        .iter()
+        .map(|o| field(o, &["id"]).as_str().unwrap())
+        .collect();
     assert_eq!(ids, ["lan", "disk", "web"]);
     let web = &objects[2];
-    assert_eq!(field(web, &["properties", "switch"]), &Value::String("lab-lan".into()));
-    assert_eq!(field(web, &["properties", "vhd"]), &Value::String("D:\\VMs\\web.vhdx".into()));
+    assert_eq!(
+        field(web, &["properties", "switch"]),
+        &Value::String("lab-lan".into())
+    );
+    assert_eq!(
+        field(web, &["properties", "vhd"]),
+        &Value::String("D:\\VMs\\web.vhdx".into())
+    );
     assert_eq!(
         field(web, &["after"]),
-        &Value::List(vec![Value::String("disk".into()), Value::String("lan".into())])
+        &Value::List(vec![
+            Value::String("disk".into()),
+            Value::String("lan".into())
+        ])
     );
-    assert_eq!(field(&objects[1], &["properties", "sizeBytes"]), &Value::Int(40 << 30));
+    assert_eq!(
+        field(&objects[1], &["properties", "sizeBytes"]),
+        &Value::Int(40 << 30)
+    );
 }
 
 #[test]
@@ -111,16 +135,28 @@ fn a_switch_without_a_name_is_named_by_its_id() {
     let emitted = compile(&format!("{VM}{LAN}")).unwrap();
     let objects = objects(&emitted);
     assert_eq!(field(&objects[0], &["name"]), &Value::String("lan".into()));
-    assert_eq!(field(&objects[1], &["properties", "switch"]), &Value::String("lan".into()));
+    assert_eq!(
+        field(&objects[1], &["properties", "switch"]),
+        &Value::String("lan".into())
+    );
 }
 
 #[test]
 fn defaults_are_written_so_the_plan_compares_them() {
     let emitted = compile(&format!("{LAN}{VM}")).unwrap();
     let objects = objects(&emitted);
-    assert_eq!(field(&objects[0], &["properties", "switchType"]), &Value::String("Internal".into()));
-    assert_eq!(field(&objects[1], &["properties", "generation"]), &Value::Int(2));
-    assert_eq!(field(&objects[1], &["properties", "running"]), &Value::Bool(true));
+    assert_eq!(
+        field(&objects[0], &["properties", "switchType"]),
+        &Value::String("Internal".into())
+    );
+    assert_eq!(
+        field(&objects[1], &["properties", "generation"]),
+        &Value::Int(2)
+    );
+    assert_eq!(
+        field(&objects[1], &["properties", "running"]),
+        &Value::Bool(true)
+    );
 }
 
 #[test]
@@ -129,14 +165,22 @@ fn a_reference_to_the_wrong_kind_of_object_is_refused() {
         "{LAN}    - id: web\n      type: virtualMachine\n      params:\n        vhd: ${{lan}}\n"
     ));
     assert_eq!(err.rule, "invalid-reference");
-    assert!(err.msg.contains("is a vmSwitch, and vhd takes a vhd"), "{}", err.msg);
+    assert!(
+        err.msg.contains("is a vmSwitch, and vhd takes a vhd"),
+        "{}",
+        err.msg
+    );
 }
 
 #[test]
 fn a_type_the_tool_does_not_have_is_refused_and_the_common_vm_with_it() {
     let err = refusal("    - id: web\n      type: vm\n");
     assert_eq!(err.rule, "unsupported-resource-type");
-    assert!(err.msg.contains("vhd, virtualMachine, vmSwitch"), "{}", err.msg);
+    assert!(
+        err.msg.contains("vhd, virtualMachine, vmSwitch"),
+        "{}",
+        err.msg
+    );
 }
 
 #[test]
@@ -147,9 +191,13 @@ fn a_param_the_tool_does_not_take_is_refused_not_dropped() {
 
 #[test]
 fn an_external_switch_needs_an_adapter_and_only_it_takes_one() {
-    let err = refusal(&format!("{LAN}      params:\n        switchType: External\n"));
+    let err = refusal(&format!(
+        "{LAN}      params:\n        switchType: External\n"
+    ));
     assert_eq!(err.rule, "missing-param");
-    let err = refusal(&format!("{LAN}      params:\n        netAdapterName: Ethernet\n"));
+    let err = refusal(&format!(
+        "{LAN}      params:\n        netAdapterName: Ethernet\n"
+    ));
     assert_eq!(err.rule, "invalid-param");
     compile(&format!(
         "{LAN}      params:\n        switchType: External\n        netAdapterName: Ethernet\n        allowManagementOS: true\n"
@@ -161,13 +209,19 @@ fn an_external_switch_needs_an_adapter_and_only_it_takes_one() {
 fn a_switch_type_hyper_v_does_not_have_is_refused() {
     let err = refusal(&format!("{LAN}      params:\n        switchType: Bridge\n"));
     assert_eq!(err.rule, "invalid-param");
-    assert!(err.msg.contains("External, Internal, Private"), "{}", err.msg);
+    assert!(
+        err.msg.contains("External, Internal, Private"),
+        "{}",
+        err.msg
+    );
 }
 
 #[test]
 fn a_disk_needs_a_full_vhdx_or_vhd_path() {
     for path in ["web.vhdx", "D:\\VMs\\web.img"] {
-        let err = refusal(&format!("    - id: d\n      type: vhd\n      params:\n        path: {path}\n"));
+        let err = refusal(&format!(
+            "    - id: d\n      type: vhd\n      params:\n        path: {path}\n"
+        ));
         assert_eq!(err.rule, "invalid-path", "{path}");
     }
     let err = refusal("    - id: d\n      type: vhd\n");
@@ -177,9 +231,13 @@ fn a_disk_needs_a_full_vhdx_or_vhd_path() {
 #[test]
 fn a_disk_type_must_agree_with_its_parent() {
     let base = "    - id: d\n      type: vhd\n      params:\n        path: D:\\a.vhdx\n";
-    let err = refusal(&format!("{base}        parentPath: D:\\b.vhdx\n        type: Fixed\n"));
+    let err = refusal(&format!(
+        "{base}        parentPath: D:\\b.vhdx\n        type: Fixed\n"
+    ));
     assert_eq!(err.rule, "invalid-param");
-    let err = refusal(&format!("{base}        type: Differencing\n        sizeBytes: 10GB\n"));
+    let err = refusal(&format!(
+        "{base}        type: Differencing\n        sizeBytes: 10GB\n"
+    ));
     assert_eq!(err.rule, "missing-param");
     let err = refusal(&format!("{base}        type: Fixed\n"));
     assert_eq!(err.rule, "missing-param");
@@ -190,9 +248,16 @@ fn a_disk_type_must_agree_with_its_parent() {
 #[test]
 fn a_size_is_bytes_or_powershell_units() {
     let base = "    - id: d\n      type: vhd\n      params:\n        path: D:\\a.vhdx\n        sizeBytes: ";
-    for (given, bytes) in [("1048576", 1 << 20), ("512MB", 512 << 20), ("2tb", 2i64 << 40)] {
+    for (given, bytes) in [
+        ("1048576", 1 << 20),
+        ("512MB", 512 << 20),
+        ("2tb", 2i64 << 40),
+    ] {
         let emitted = compile(&format!("{base}{given}\n")).unwrap();
-        assert_eq!(field(&objects(&emitted)[0], &["properties", "sizeBytes"]), &Value::Int(bytes));
+        assert_eq!(
+            field(&objects(&emitted)[0], &["properties", "sizeBytes"]),
+            &Value::Int(bytes)
+        );
     }
     let err = refusal(&format!("{base}lots\n"));
     assert_eq!(err.rule, "invalid-param");
@@ -204,7 +269,9 @@ fn a_generation_1_machine_has_no_secure_boot() {
         "    - id: web\n      type: virtualMachine\n      params:\n        generation: 1\n        secureBoot: true\n",
     );
     assert_eq!(err.rule, "invalid-param");
-    let err = refusal("    - id: web\n      type: virtualMachine\n      params:\n        generation: 3\n");
+    let err = refusal(
+        "    - id: web\n      type: virtualMachine\n      params:\n        generation: 3\n",
+    );
     assert_eq!(err.rule, "invalid-param");
 }
 
@@ -234,9 +301,16 @@ fn a_notify_and_a_runtime_condition_are_refused() {
     let err = refusal(&format!(
         "{LAN}      notifies:\n        - resource: web\n          action: restart\n{VM}"
     ));
-    assert!(err.rule == "unsupported-notify" || err.rule == "unsupported-action", "{}", err.rule);
-    let err = refusal(&format!("{LAN}      runtimeWhen: facts.os.family == \"windows\"\n"));
-    assert!(err.rule.starts_with("unsupported-runtime-condition") || err.rule == "invalid-runtime-condition", "{}", err.rule);
+    assert_eq!(err.rule, "unsupported-action");
+    let err = refusal(&format!(
+        "{LAN}      runtimeWhen: facts.os.family == \"windows\"\n"
+    ));
+    assert!(
+        err.rule.starts_with("unsupported-runtime-condition")
+            || err.rule == "invalid-runtime-condition",
+        "{}",
+        err.rule
+    );
 }
 
 #[test]
@@ -262,7 +336,10 @@ fn an_address_apply_does_not_wait_for_is_refused() {
     let err = output_refusal(&format!("{LAN}{nowait}"), "${web.privateAddress}");
     assert!(err.msg.contains("waitForAddress"), "{}", err.msg);
 
-    let err = output_refusal("    - id: web\n      type: virtualMachine\n", "${web.privateAddress}");
+    let err = output_refusal(
+        "    - id: web\n      type: virtualMachine\n",
+        "${web.privateAddress}",
+    );
     assert!(err.msg.contains("no switch"), "{}", err.msg);
     // The id is there either way.
     compile_with(

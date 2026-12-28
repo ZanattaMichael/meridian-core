@@ -23,6 +23,10 @@ setting.
 | Destroy | Yes: the document's inverse, run through DscPipelineRunner at destroy time. A resource with no absent state of its own is left in place and named. See [Destroy](#destroy) |
 | Outputs | No |
 
+A Hyper-V machine can be declared here through HyperVDsc's `VMHyperV`, or with the
+[`hyperv`](hyperv.md) target, which plans it, destroys it and reports its address. Declare
+each machine in one of the two: Meridian does not reconcile one both declare.
+
 ## What a document looks like
 
 `type` is `Module/Resource` for v2 and v3 alike; `params` are its properties. The engine

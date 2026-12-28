@@ -25,7 +25,12 @@ pub(crate) fn serialise(host: &Host) -> BTreeMap<String, String> {
 }
 
 fn map(entries: Vec<(&str, Value)>) -> Value {
-    Value::Map(entries.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+    Value::Map(
+        entries
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect(),
+    )
 }
 
 fn text(s: &str) -> Value {
@@ -34,7 +39,10 @@ fn text(s: &str) -> Value {
 
 pub(crate) fn encode_object(o: &Object) -> Value {
     map(vec![
-        ("after", Value::List(o.after.iter().map(|a| text(a)).collect())),
+        (
+            "after",
+            Value::List(o.after.iter().map(|a| text(a)).collect()),
+        ),
         ("id", text(&o.id)),
         ("name", text(&o.name)),
         ("present", Value::Bool(o.present)),
@@ -61,7 +69,10 @@ fn encode(host: &Host) -> Value {
         })
         .collect();
     map(vec![
-        ("objects", Value::List(host.objects.iter().map(encode_object).collect())),
+        (
+            "objects",
+            Value::List(host.objects.iter().map(encode_object).collect()),
+        ),
         ("outputs", Value::List(outputs)),
     ])
 }
@@ -85,14 +96,18 @@ pub(crate) fn parse(json: &str) -> Result<Host, String> {
     let mut host = Host::default();
     for o in field(&value, "objects")?.as_list().unwrap_or_default() {
         let kind_name = string(o, "type")?;
-        let kind = Kind::from_type(&kind_name)
-            .ok_or_else(|| format!("{DESIRED_PATH}: {kind_name:?} is not a type this plugin writes"))?;
+        let kind = Kind::from_type(&kind_name).ok_or_else(|| {
+            format!("{DESIRED_PATH}: {kind_name:?} is not a type this plugin writes")
+        })?;
         host.objects.push(Object {
             id: string(o, "id")?,
             kind,
             name: string(o, "name")?,
             present: field(o, "present")? == Value::Bool(true),
-            properties: field(o, "properties")?.as_map().cloned().unwrap_or_default(),
+            properties: field(o, "properties")?
+                .as_map()
+                .cloned()
+                .unwrap_or_default(),
             after: field(o, "after")?
                 .as_list()
                 .unwrap_or_default()

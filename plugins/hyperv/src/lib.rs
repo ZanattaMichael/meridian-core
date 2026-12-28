@@ -124,7 +124,10 @@ impl Object {
 pub(crate) enum OutputPart {
     Text(String),
     /// A field the host reports for an object: `id` or `privateAddress`.
-    Read { id: String, field: String },
+    Read {
+        id: String,
+        field: String,
+    },
 }
 
 /// The whole model of one document.
@@ -175,7 +178,11 @@ impl Emitter for Hyperv {
                     .states(&["present", "absent"], "present");
                 for (name, param_kind, required, description) in params.iter() {
                     let mut param = ParamSchema::new(name, *param_kind, description);
-                    if let Some(values) = transform::values(*kind, name) {
+                    // A whole number's accepted values are checked when the
+                    // document compiles; the editor schema lists text only.
+                    if let (Some(values), ParamKind::String) =
+                        (transform::values(*kind, name), param_kind)
+                    {
                         param = param.values(values);
                     }
                     if *required {

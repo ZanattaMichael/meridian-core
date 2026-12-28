@@ -100,7 +100,9 @@ fn a_plan_on_an_empty_host_creates_each_object_in_order() {
     let dir = dir("plan-empty");
     let runner = runner(&dir);
     reads(&dir, &[NOTHING]);
-    let plan = runner.plan(&context(&dir), &compiled(LAB, ""), &KeptLog::default()).unwrap();
+    let plan = runner
+        .plan(&context(&dir), &compiled(LAB, ""), &KeptLog::default())
+        .unwrap();
     let shown: Vec<String> = plan.changes.iter().map(|c| c.to_string()).collect();
     assert_eq!(
         shown,
@@ -124,7 +126,9 @@ fn a_host_in_step_plans_nothing_comparing_names_and_paths_without_case() {
     let dir = dir("plan-in-sync");
     let runner = runner(&dir);
     reads(&dir, &[&all_there(r#""10.0.0.5""#, 2)]);
-    let plan = runner.plan(&context(&dir), &compiled(LAB, ""), &KeptLog::default()).unwrap();
+    let plan = runner
+        .plan(&context(&dir), &compiled(LAB, ""), &KeptLog::default())
+        .unwrap();
     assert!(plan.in_sync(), "{:?}", plan.changes);
 }
 
@@ -133,7 +137,9 @@ fn a_setting_a_running_machine_cannot_change_stops_it_first() {
     let dir = dir("plan-offline");
     let runner = runner(&dir);
     reads(&dir, &[&all_there(r#""10.0.0.5""#, 4)]);
-    let plan = runner.plan(&context(&dir), &compiled(LAB, ""), &KeptLog::default()).unwrap();
+    let plan = runner
+        .plan(&context(&dir), &compiled(LAB, ""), &KeptLog::default())
+        .unwrap();
     assert_eq!(plan.changes.len(), 1);
     assert_eq!(plan.changes[0].action, ChangeAction::Update);
     assert_eq!(
@@ -146,8 +152,13 @@ fn a_setting_a_running_machine_cannot_change_stops_it_first() {
 fn a_new_generation_replaces_the_machine() {
     let dir = dir("plan-replace");
     let runner = runner(&dir);
-    reads(&dir, &[&all_there(r#""10.0.0.5""#, 2).replace(r#""generation":2"#, r#""generation":1"#)]);
-    let plan = runner.plan(&context(&dir), &compiled(LAB, ""), &KeptLog::default()).unwrap();
+    reads(
+        &dir,
+        &[&all_there(r#""10.0.0.5""#, 2).replace(r#""generation":2"#, r#""generation":1"#)],
+    );
+    let plan = runner
+        .plan(&context(&dir), &compiled(LAB, ""), &KeptLog::default())
+        .unwrap();
     assert_eq!(plan.changes[0].action, ChangeAction::Replace);
 }
 
@@ -155,8 +166,13 @@ fn a_new_generation_replaces_the_machine() {
 fn a_disk_is_never_shrunk() {
     let dir = dir("plan-shrink");
     let runner = runner(&dir);
-    reads(&dir, &[&all_there("", 2).replace("42949672960", "85899345920")]);
-    let err = runner.plan(&context(&dir), &compiled(LAB, ""), &KeptLog::default()).unwrap_err();
+    reads(
+        &dir,
+        &[&all_there("", 2).replace("42949672960", "85899345920")],
+    );
+    let err = runner
+        .plan(&context(&dir), &compiled(LAB, ""), &KeptLog::default())
+        .unwrap_err();
     assert!(err.msg.contains("does not shrink a disk"), "{}", err.msg);
 }
 
@@ -165,23 +181,42 @@ fn a_disk_the_document_only_uses_must_be_there() {
     let dir = dir("plan-used-disk");
     let runner = runner(&dir);
     reads(&dir, &[r#"{"objects":[{"id":"base","exists":false}]}"#]);
-    let artifact = compiled("    - id: base\n      type: vhd\n      params:\n        path: D:\\base.vhdx\n", "");
-    let err = runner.plan(&context(&dir), &artifact, &KeptLog::default()).unwrap_err();
-    assert!(err.msg.contains("no sizeBytes or parentPath"), "{}", err.msg);
+    let artifact = compiled(
+        "    - id: base\n      type: vhd\n      params:\n        path: D:\\base.vhdx\n",
+        "",
+    );
+    let err = runner
+        .plan(&context(&dir), &artifact, &KeptLog::default())
+        .unwrap_err();
+    assert!(
+        err.msg.contains("no sizeBytes or parentPath"),
+        "{}",
+        err.msg
+    );
 }
 
 #[test]
 fn an_absent_object_that_is_there_is_removed_before_anything_is_made() {
     let dir = dir("plan-absent");
     let runner = runner(&dir);
-    reads(&dir, &[r#"{"objects":[{"id":"lan","exists":false},{"id":"old","exists":true,"hostId":"vm-0"}]}"#]);
+    reads(
+        &dir,
+        &[
+            r#"{"objects":[{"id":"lan","exists":false},{"id":"old","exists":true,"hostId":"vm-0"}]}"#,
+        ],
+    );
     let artifact = compiled(
         "    - id: lan\n      type: vmSwitch\n    - id: old\n      type: virtualMachine\n      state: absent\n",
         "",
     );
-    let plan = runner.plan(&context(&dir), &artifact, &KeptLog::default()).unwrap();
+    let plan = runner
+        .plan(&context(&dir), &artifact, &KeptLog::default())
+        .unwrap();
     let shown: Vec<String> = plan.changes.iter().map(|c| c.to_string()).collect();
-    assert_eq!(shown, ["delete old: Remove-VM old", "create lan: New-VMSwitch lan"]);
+    assert_eq!(
+        shown,
+        ["delete old: Remove-VM old", "create lan: New-VMSwitch lan"]
+    );
 }
 
 #[test]
@@ -191,7 +226,11 @@ fn an_apply_hands_the_script_its_steps_waits_for_an_address_and_reports_outputs(
     // Made, then booting with only a link-local address, then up.
     reads(
         &dir,
-        &[NOTHING, &all_there(r#""fe80::1""#, 2), &all_there(r#""fe80::1","10.0.0.5""#, 2)],
+        &[
+            NOTHING,
+            &all_there(r#""fe80::1""#, 2),
+            &all_there(r#""fe80::1","10.0.0.5""#, 2),
+        ],
     );
     fs::write(
         dir.join("apply.out"),
@@ -199,10 +238,15 @@ fn an_apply_hands_the_script_its_steps_waits_for_an_address_and_reports_outputs(
     )
     .unwrap();
     let log = KeptLog::default();
-    let applied = runner.apply(&context(&dir), &compiled(LAB, OUTPUTS), &log).unwrap();
+    let applied = runner
+        .apply(&context(&dir), &compiled(LAB, OUTPUTS), &log)
+        .unwrap();
     assert_eq!(applied.changes.len(), 3);
-    let outputs: Vec<(String, Value)> =
-        applied.outputs.iter().map(|o| (o.name.clone(), o.value.clone())).collect();
+    let outputs: Vec<(String, Value)> = applied
+        .outputs
+        .iter()
+        .map(|o| (o.name.clone(), o.value.clone()))
+        .collect();
     assert_eq!(
         outputs,
         [
@@ -213,8 +257,15 @@ fn an_apply_hands_the_script_its_steps_waits_for_an_address_and_reports_outputs(
     let steps = fs::read_to_string(dir.join("steps.1.json")).unwrap();
     assert!(steps.contains("\"op\": \"create\""), "{steps}");
     assert!(steps.contains("\"sizeBytes\": 42949672960"), "{steps}");
-    assert!(log.text().iter().any(|l| l.contains("waiting for an address from web")));
-    assert!(log.text().iter().any(|l| l == "lan: New-VMSwitch lab-lan"), "{:?}", log.text());
+    assert!(log
+        .text()
+        .iter()
+        .any(|l| l.contains("waiting for an address from web")));
+    assert!(
+        log.text().iter().any(|l| l == "lan: New-VMSwitch lab-lan"),
+        "{:?}",
+        log.text()
+    );
 }
 
 #[test]
@@ -222,8 +273,14 @@ fn a_machine_that_never_reports_an_address_fails_as_timed_out() {
     let dir = dir("apply-timeout");
     let runner = runner(&dir);
     reads(&dir, &[NOTHING, &all_there("", 2)]);
-    fs::write(dir.join("apply.out"), "{\"done\":\"lan\"}\n{\"done\":\"disk\"}\n{\"done\":\"web\"}\n").unwrap();
-    let err = runner.apply(&context(&dir), &compiled(LAB, OUTPUTS), &KeptLog::default()).unwrap_err();
+    fs::write(
+        dir.join("apply.out"),
+        "{\"done\":\"lan\"}\n{\"done\":\"disk\"}\n{\"done\":\"web\"}\n",
+    )
+    .unwrap();
+    let err = runner
+        .apply(&context(&dir), &compiled(LAB, OUTPUTS), &KeptLog::default())
+        .unwrap_err();
     assert_eq!(err.failures.len(), 1);
     assert_eq!(err.failures[0].cause, Cause::TimedOut);
     assert_eq!(err.failures[0].resource, "web");
@@ -235,25 +292,41 @@ fn a_rerun_after_a_timeout_finds_the_machine_and_waits_again_without_making_it()
     let dir = dir("apply-rerun");
     let runner = runner(&dir);
     reads(&dir, &[&all_there("", 2), &all_there(r#""10.0.0.9""#, 2)]);
-    let applied = runner.apply(&context(&dir), &compiled(LAB, OUTPUTS), &KeptLog::default()).unwrap();
+    let applied = runner
+        .apply(&context(&dir), &compiled(LAB, OUTPUTS), &KeptLog::default())
+        .unwrap();
     assert!(applied.changes.is_empty());
     assert_eq!(applied.outputs[0].value, Value::String("10.0.0.9".into()));
-    assert!(!dir.join("steps.1.json").exists(), "nothing was handed to apply");
+    assert!(
+        !dir.join("steps.1.json").exists(),
+        "nothing was handed to apply"
+    );
 }
 
 #[test]
 fn a_machine_that_is_not_waited_for_is_not_looked_at_again() {
     let dir = dir("apply-no-wait");
     let runner = runner(&dir);
-    reads(&dir, &[r#"{"objects":[{"id":"web","exists":false}]}"#, r#"{"objects":[{"id":"web","exists":true,"hostId":"vm-2","properties":{}}]}"#]);
+    reads(
+        &dir,
+        &[
+            r#"{"objects":[{"id":"web","exists":false}]}"#,
+            r#"{"objects":[{"id":"web","exists":true,"hostId":"vm-2","properties":{}}]}"#,
+        ],
+    );
     fs::write(dir.join("apply.out"), "{\"done\":\"web\"}\n").unwrap();
     let artifact = compiled(
         "    - id: web\n      type: virtualMachine\n      params:\n        switch: lab\n        waitForAddress: false\n",
         "  outputs:\n    - name: id\n      value: ${web.id}\n",
     );
-    let applied = runner.apply(&context(&dir), &artifact, &KeptLog::default()).unwrap();
+    let applied = runner
+        .apply(&context(&dir), &artifact, &KeptLog::default())
+        .unwrap();
     assert_eq!(applied.outputs[0].value, Value::String("vm-2".into()));
-    assert_eq!(fs::read_to_string(dir.join("read.count")).unwrap().trim(), "2");
+    assert_eq!(
+        fs::read_to_string(dir.join("read.count")).unwrap().trim(),
+        "2"
+    );
 }
 
 #[test]
@@ -267,7 +340,9 @@ fn a_failed_step_is_reported_on_its_resource_with_what_was_done_before_it() {
     )
     .unwrap();
     fs::write(dir.join("apply.code"), "1").unwrap();
-    let err = runner.apply(&context(&dir), &compiled(LAB, ""), &KeptLog::default()).unwrap_err();
+    let err = runner
+        .apply(&context(&dir), &compiled(LAB, ""), &KeptLog::default())
+        .unwrap_err();
     assert_eq!(err.changes.len(), 1);
     assert_eq!(err.changes[0].resource, "lan");
     assert_eq!(err.failures[0].resource, "disk");
@@ -288,7 +363,13 @@ fn destroy_removes_what_the_document_makes_last_first_and_keeps_a_used_disk() {
         &there[..there.len() - 2]
     );
     reads(&dir, &[&reading]);
-    let plan = runner.plan_destroy(&context(&dir), &compiled(&resources, ""), &KeptLog::default()).unwrap();
+    let plan = runner
+        .plan_destroy(
+            &context(&dir),
+            &compiled(&resources, ""),
+            &KeptLog::default(),
+        )
+        .unwrap();
     let shown: Vec<String> = plan.changes.iter().map(|c| c.to_string()).collect();
     assert_eq!(
         shown,
@@ -298,10 +379,22 @@ fn destroy_removes_what_the_document_makes_last_first_and_keeps_a_used_disk() {
             "delete lan: Remove-VMSwitch lab-lan"
         ]
     );
-    fs::write(dir.join("apply.out"), "{\"done\":\"web\"}\n{\"done\":\"disk\"}\n{\"done\":\"lan\"}\n").unwrap();
-    let removed = runner.destroy(&context(&dir), &compiled(&resources, ""), &KeptLog::default()).unwrap();
+    fs::write(
+        dir.join("apply.out"),
+        "{\"done\":\"web\"}\n{\"done\":\"disk\"}\n{\"done\":\"lan\"}\n",
+    )
+    .unwrap();
+    let removed = runner
+        .destroy(
+            &context(&dir),
+            &compiled(&resources, ""),
+            &KeptLog::default(),
+        )
+        .unwrap();
     assert_eq!(removed.len(), 3);
-    assert!(fs::read_to_string(dir.join("steps.1.json")).unwrap().contains("\"op\": \"delete\""));
+    assert!(fs::read_to_string(dir.join("steps.1.json"))
+        .unwrap()
+        .contains("\"op\": \"delete\""));
 }
 
 #[test]
@@ -310,12 +403,19 @@ fn a_remote_host_is_named_to_the_script_and_checked_first() {
     let mut runner = runner(&dir);
     runner.host = "hv-01.lab.example".into();
     reads(&dir, &[NOTHING]);
-    runner.plan(&context(&dir), &compiled(LAB, ""), &KeptLog::default()).unwrap();
+    runner
+        .plan(&context(&dir), &compiled(LAB, ""), &KeptLog::default())
+        .unwrap();
     let calls = fs::read_to_string(dir.join("calls")).unwrap();
-    assert!(calls.trim().ends_with("-ComputerName hv-01.lab.example"), "{calls}");
+    assert!(
+        calls.trim().ends_with("-ComputerName hv-01.lab.example"),
+        "{calls}"
+    );
 
     runner.host = "-Command evil".into();
-    let err = runner.plan(&context(&dir), &compiled(LAB, ""), &KeptLog::default()).unwrap_err();
+    let err = runner
+        .plan(&context(&dir), &compiled(LAB, ""), &KeptLog::default())
+        .unwrap_err();
     assert!(err.msg.contains("MERIDIAN_HYPERV_HOST"), "{}", err.msg);
 }
 

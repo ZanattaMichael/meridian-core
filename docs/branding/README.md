@@ -12,6 +12,7 @@ project's own: one DSL for everything.
 | CloudFormation | <img src="logos/meridian-cloudformation.svg" width="48" alt="Meridian CloudFormation plugin logo"> | Infrastructure as code |
 | ARM templates | <img src="logos/meridian-arm.svg" width="48" alt="Meridian ARM plugin logo"> | Infrastructure as code |
 | Packer | <img src="logos/meridian-packer.svg" width="48" alt="Meridian Packer plugin logo"> | Infrastructure as code |
+| Hyper-V | <img src="logos/meridian-hyperv.svg" width="48" alt="Meridian Hyper-V plugin logo"> | Infrastructure as code |
 | Pulumi | <img src="logos/meridian-pulumi.svg" width="48" alt="Meridian Pulumi plugin logo"> | Infrastructure as code |
 | DSC | <img src="logos/meridian-dsc.svg" width="48" alt="Meridian DSC plugin logo"> | Configuration management |
 | Ansible | <img src="logos/meridian-ansible.svg" width="48" alt="Meridian Ansible plugin logo"> | Configuration management |

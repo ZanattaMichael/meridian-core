@@ -31,6 +31,7 @@ and apply it. If a tool cannot do what a document asks, the compile fails and sa
 | [`arm`](docs/targets/arm.md) | infrastructure as code | an ARM JSON template | `az deployment group`, or `az deployment sub` |
 | [`packer`](docs/targets/packer.md) | infrastructure as code (image building) | `build.pkr.json` | `packer` |
 | [`pulumi`](docs/targets/pulumi.md) | infrastructure as code | a Pulumi YAML program | `pulumi preview`, `pulumi up` |
+| [`hyperv`](docs/targets/hyperv.md) | infrastructure as code (on-premises) | the desired state and a PowerShell script | Hyper-V's cmdlets through `pwsh`; Meridian builds the plan |
 | [`docker`](docs/targets/docker.md) | containerization | a Compose file | `docker compose` |
 | [`podman`](docs/targets/podman.md) | containerization | Quadlet units | `systemctl` and `podman`, over `ssh` for another host |
 | [`kubernetes`](docs/targets/kubernetes.md) | container orchestration | manifests | `kubectl apply` |

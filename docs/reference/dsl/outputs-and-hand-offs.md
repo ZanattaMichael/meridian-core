@@ -48,11 +48,13 @@ reads it back (`docker inspect`, `kubectl get`). It can read more than a param c
 | `arm` | a resource's id, name and properties; always reported as text |
 | `pulumi` | any property of a resource, with its type kept; a secret is reported as sensitive |
 | `packer` | what the build's manifest records for a source: `id`, `artifact_id`, `builder_type`, `build_time`, `files` |
+| `hyperv` | a machine's `id` and `privateAddress`, a switch's `id`, a disk's `path` |
 | `docker` | a published port (`${app.port.8080}`), or a path into the container's inspection |
 | `kubernetes`, `helm` | any path into the live object, such as `${svc.status.loadBalancer.ingress[0].ip}`; `helm` also anything a template can read |
 
 - An output with no value after apply is an error.
-- The Kubernetes target waits, for a limited time, for values that take time to exist.
+- The Kubernetes target waits, for a limited time, for values that take time to exist; the
+  Hyper-V target waits for each running machine's address.
 - Sensitive values show as `(sensitive)`; anything from a Kubernetes Secret is sensitive.
 - Outputs stay with the tool. A later run asks the tool again.
 - Every infrastructure as code, containerization and container orchestration target has

@@ -1088,6 +1088,7 @@ dependencies = [
  "meridian-target-docker",
  "meridian-target-dsc",
  "meridian-target-helm",
+ "meridian-target-hyperv",
  "meridian-target-kubernetes",
  "meridian-target-opentofu",
  "meridian-target-openvox",

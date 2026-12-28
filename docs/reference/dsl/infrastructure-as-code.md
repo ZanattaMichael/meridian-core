@@ -21,6 +21,7 @@ API.
 | `pulumi` | the Pulumi type token | `aws:ec2:Instance` | `stack`, `config` | [pulumi](../../targets/pulumi.md) |
 | `arm` | the Azure type, with the API version in the `apiVersion` param | `Microsoft.Network/publicIPAddresses` | `deployment`, `parameter` | [arm](../../targets/arm.md) |
 | `packer` | the part of a build and its Packer type | `source.amazon-ebs`, `provisioner.shell` | `variable`, `local`, `plugin` | [packer](../../targets/packer.md) |
+| `hyperv` | a Hyper-V object; params are the cmdlets' parameters | `vmSwitch`, `vhd`, `virtualMachine` | none | [hyperv](../../targets/hyperv.md) |
 
 ## Native passthrough
 
@@ -139,6 +140,7 @@ Other targets, in their tool's spelling:
 | `pulumi` | Pulumi YAML's own `${web.property}`, carried over unchanged. Nothing computed is accepted inside `${}`; use Pulumi's `fn::` functions |
 | `arm` | `resourceId(...)` for the resource, `reference(...)` for its state, and `format(...)` inside longer text. ARM's own expressions are written in square brackets |
 | `packer` | a read of a `variable`, a `local` or a `data.<type>`. A source's results are read only by an output |
+| `hyperv` | `${lan}` in `switch`, `vhd` or `parentPath`: that object's name or path. `${id.param}` reads what the document declares. An output reads what the host reports |
 
 The first name must be a resource of the document. What follows is whatever the tool
 exposes.
@@ -151,6 +153,7 @@ where a reference already implies the order. Two targets differ:
 | Target | Difference |
 |---|---|
 | `arm` | Resource Manager infers no order from a resource id, so every reference is also written as a `dependsOn` |
+| `hyperv` | Meridian runs the steps in order; a reference orders too, and removal runs last first |
 | `packer` | a build has a fixed shape. `dependsOn` orders provisioners and chains post-processors inside it, and a dependency that contradicts the shape is refused |
 
 ## `notifies`
@@ -163,6 +166,7 @@ No handlers. Instead:
 | `cloudformation` | refused. There is no way to react to a change in another resource |
 | `bicep`, `arm`, `pulumi` | refused, for the same reason |
 | `packer` | refused. A build runs each step once on a machine it then discards |
+| `hyperv` | refused. Hyper-V has no way to react to a change |
 
 ## `runtimeWhen`
 
@@ -179,6 +183,7 @@ into its state instead of creating it. See
 | `terraform`, `opentofu` | an `import` block. Only on a managed resource |
 | `pulumi` | the resource's `import` option |
 | `bicep`, `arm` | accepted with a warning, and changes nothing: Resource Manager updates a resource of the same name in place |
+| `hyperv` | accepted with a warning: an object of the same name is made what the document says |
 | `cloudformation`, `packer` | refused |
 
 ## Outputs

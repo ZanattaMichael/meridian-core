@@ -35,6 +35,7 @@ Infrastructure output still finds that output, because the Infrastructure is not
 | `puppet`, `openvox` | the document's inverse, compiled into a manifest at destroy time and applied; `--noop` for the preview |
 | `salt` | the document's inverse, compiled into a state file at destroy time and applied; `test=True` for the preview |
 | `dsc` | the document's inverse, compiled at destroy time and run through DscPipelineRunner; `Test` mode for the preview |
+| `hyperv` | each object the document makes, last first: a machine turned off and removed, then disks and switches. A `vhd` the document only uses is kept |
 | `cloud-init`, `packer` | none: the stage is `kept` |
 
 Each configuration management target destroys by running the document's **teardown document**

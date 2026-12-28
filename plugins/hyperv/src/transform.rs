@@ -21,7 +21,12 @@ const SWITCH_PARAMS: &[Param] = &[
         false,
         "Whether the host itself keeps a connection through an `External` switch.",
     ),
-    ("name", TEXT, false, "The switch's name. The resource's id unless given."),
+    (
+        "name",
+        TEXT,
+        false,
+        "The switch's name. The resource's id unless given.",
+    ),
     (
         "netAdapterName",
         TEXT,
@@ -83,8 +88,18 @@ const VM_PARAMS: &[Param] = &[
         false,
         "The memory the machine starts with: bytes, or text such as `4GB`. `1GB` unless given.",
     ),
-    ("name", TEXT, false, "The machine's name. The resource's id unless given."),
-    ("notes", TEXT, false, "Notes Hyper-V keeps with the machine."),
+    (
+        "name",
+        TEXT,
+        false,
+        "The machine's name. The resource's id unless given.",
+    ),
+    (
+        "notes",
+        TEXT,
+        false,
+        "Notes Hyper-V keeps with the machine.",
+    ),
     (
         "path",
         TEXT,
@@ -92,7 +107,12 @@ const VM_PARAMS: &[Param] = &[
         "Where Hyper-V keeps the machine's configuration; the host's default unless given. \
          Read only when the machine is made.",
     ),
-    ("processorCount", COUNT, false, "How many virtual processors."),
+    (
+        "processorCount",
+        COUNT,
+        false,
+        "How many virtual processors.",
+    ),
     (
         "running",
         FLAG,
@@ -148,7 +168,11 @@ pub(crate) fn values(kind: Kind, param: &str) -> Option<&'static [&'static str]>
 }
 
 fn params_of(kind: Kind) -> &'static [Param] {
-    PARAMS.iter().find(|(k, _)| *k == kind).map(|(_, p)| *p).unwrap_or(&[])
+    PARAMS
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .map(|(_, p)| *p)
+        .unwrap_or(&[])
 }
 
 /// The params that point at another object, the kind they point at, and
@@ -174,17 +198,19 @@ pub(crate) fn transform(graph: &ResourceGraph) -> Result<Host, CompileError> {
         .resources
         .iter()
         .map(|r| {
-            Kind::from_type(&r.r#type).map(|k| (r.id.as_str(), k)).ok_or_else(|| {
-                refuse(
-                    r,
-                    &rules::UNSUPPORTED_RESOURCE_TYPE,
-                    format!(
-                        "has the type {:?}, which this target cannot express (supported: {})",
-                        r.r#type,
-                        crate::TYPES.join(", ")
-                    ),
-                )
-            })
+            Kind::from_type(&r.r#type)
+                .map(|k| (r.id.as_str(), k))
+                .ok_or_else(|| {
+                    refuse(
+                        r,
+                        &rules::UNSUPPORTED_RESOURCE_TYPE,
+                        format!(
+                            "has the type {:?}, which this target cannot express (supported: {})",
+                            r.r#type,
+                            crate::TYPES.join(", ")
+                        ),
+                    )
+                })
         })
         .collect::<Result<_, _>>()?;
 
@@ -207,7 +233,9 @@ pub(crate) fn transform(graph: &ResourceGraph) -> Result<Host, CompileError> {
                     }
                 }
                 if let Some(wanted) = pointer(kind, name) {
-                    if let Some(rewritten) = bare_reference(&original, name, text, wanted, graph, &kinds)? {
+                    if let Some(rewritten) =
+                        bare_reference(&original, name, text, wanted, graph, &kinds)?
+                    {
                         *text = rewritten;
                     }
                 }
@@ -223,7 +251,11 @@ pub(crate) fn transform(graph: &ResourceGraph) -> Result<Host, CompileError> {
     let mut host = Host::default();
     for r in &resolved.resources {
         let mut object = object(r, kinds[r.id.as_str()])?;
-        object.after = referred.remove(&r.id).unwrap_or_default().into_iter().collect();
+        object.after = referred
+            .remove(&r.id)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
         host.objects.push(object);
     }
     host.outputs = outputs(graph, &host)?;
@@ -266,7 +298,11 @@ fn bare_reference(
             ),
         ));
     }
-    let target = graph.resources.iter().find(|t| t.id == head).expect("declared");
+    let target = graph
+        .resources
+        .iter()
+        .find(|t| t.id == head)
+        .expect("declared");
     Ok(Some(match wanted {
         Kind::Vhd => format!("${{{head}.path}}"),
         _ if target.params.contains_key("name") => format!("${{{head}.name}}"),
@@ -297,7 +333,11 @@ fn object(r: &Resource, kind: Kind) -> Result<Object, CompileError> {
         }
     };
     let params = params_of(kind);
-    if let Some(unknown) = r.params.keys().find(|k| !params.iter().any(|p| p.0 == k.as_str())) {
+    if let Some(unknown) = r
+        .params
+        .keys()
+        .find(|k| !params.iter().any(|p| p.0 == k.as_str()))
+    {
         return Err(refuse(
             r,
             &rules::UNSUPPORTED_PARAM,
@@ -387,7 +427,12 @@ fn object(r: &Resource, kind: Kind) -> Result<Object, CompileError> {
 /// it, and refuses settings that only make sense together.
 fn defaults(r: &Resource, object: &mut Object) -> Result<(), CompileError> {
     let has = |p: &str| object.properties.contains_key(p);
-    let text_of = |o: &Object, p: &str| o.properties.get(p).and_then(Value::as_str).map(str::to_owned);
+    let text_of = |o: &Object, p: &str| {
+        o.properties
+            .get(p)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
     match object.kind {
         Kind::VmSwitch => {
             let switch_type = text_of(object, "switchType").unwrap_or_else(|| "Internal".into());
@@ -401,7 +446,10 @@ fn defaults(r: &Resource, object: &mut Object) -> Result<(), CompileError> {
                 ));
             }
             if switch_type != "External" {
-                if let Some(p) = ["netAdapterName", "allowManagementOS"].into_iter().find(|p| has(p)) {
+                if let Some(p) = ["netAdapterName", "allowManagementOS"]
+                    .into_iter()
+                    .find(|p| has(p))
+                {
                     return Err(refuse(
                         r,
                         &rules::INVALID_PARAM,
@@ -421,7 +469,9 @@ fn defaults(r: &Resource, object: &mut Object) -> Result<(), CompileError> {
                     return Err(refuse(
                         r,
                         &rules::INVALID_PARAM,
-                        format!("has a parentPath, which makes a Differencing disk, and the type {t:?}"),
+                        format!(
+                            "has a parentPath, which makes a Differencing disk, and the type {t:?}"
+                        ),
                     ))
                 }
                 (Some("Differencing"), false, _) => {
@@ -531,7 +581,11 @@ pub(crate) fn parse_size(text: &str) -> Option<i64> {
     let upper = text.to_ascii_uppercase();
     let (number, shift) = [("KB", 10), ("MB", 20), ("GB", 30), ("TB", 40)]
         .iter()
-        .find_map(|(unit, shift)| upper.strip_suffix(unit).map(|n| (n.trim().to_owned(), *shift)))
+        .find_map(|(unit, shift)| {
+            upper
+                .strip_suffix(unit)
+                .map(|n| (n.trim().to_owned(), *shift))
+        })
         .unwrap_or((upper.clone(), 0));
     let n: i64 = number.parse().ok()?;
     n.checked_mul(1i64 << shift)
@@ -545,7 +599,12 @@ fn outputs(
     let mut outputs = Vec::new();
     for output in &graph.outputs {
         let fail = |rule: &meridian_sdk::rules::Rule, msg: String| {
-            refuse_at("", &output.pos, rule, format!("output {:?}: {msg}", output.name))
+            refuse_at(
+                "",
+                &output.pos,
+                rule,
+                format!("output {:?}: {msg}", output.name),
+            )
         };
         let mut parts = Vec::new();
         for part in expr::parse(&output.value).map_err(|m| fail(&rules::INVALID_REFERENCE, m))? {
@@ -560,7 +619,9 @@ fn outputs(
             let Some(object) = host.objects.iter().find(|o| o.id == head) else {
                 return Err(fail(
                     &rules::INVALID_REFERENCE,
-                    format!("${{{e}}} refers to {head:?}, which is not a resource in this document"),
+                    format!(
+                        "${{{e}}} refers to {head:?}, which is not a resource in this document"
+                    ),
                 ));
             };
             let field = path.strip_prefix('.').unwrap_or_default();
@@ -597,7 +658,9 @@ fn outputs(
                          the machine {}",
                         if object.properties.get("running") == Some(&Value::Bool(false)) {
                             "is not running"
-                        } else if object.properties.get("waitForAddress") == Some(&Value::Bool(false)) {
+                        } else if object.properties.get("waitForAddress")
+                            == Some(&Value::Bool(false))
+                        {
                             "sets waitForAddress to false"
                         } else {
                             "is connected to no switch"
