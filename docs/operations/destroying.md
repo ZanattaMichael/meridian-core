@@ -29,12 +29,13 @@ Infrastructure output still finds that output, because the Infrastructure is not
 | `helm` | `helm uninstall --wait`; the namespace is kept |
 | `docker` | `docker compose down --volumes --remove-orphans`; images are kept |
 | `podman` | stops and removes the units it installed; volumes, images and secrets are kept |
-| `bicep`, `arm` | each resource in the deployment record's `outputResources` deleted, last made first, then the record; a child goes with its parent |
+| `bicep`, `arm` | each resource in the deployment record's `outputResources` deleted, each after what depends on it (a vm before its interface, the interface before its network), then the record; a child goes with its parent |
 | `ansible` | the document's inverse, compiled into a play at destroy time and applied; `--check --diff` for the preview |
 | `chef` | the document's inverse, compiled into a cookbook of its own at destroy time and converged; `chef-client --why-run` for the preview |
 | `puppet`, `openvox` | the document's inverse, compiled into a manifest at destroy time and applied; `--noop` for the preview |
 | `salt` | the document's inverse, compiled into a state file at destroy time and applied; `test=True` for the preview |
 | `dsc` | the document's inverse, compiled at destroy time and run through DscPipelineRunner; `Test` mode for the preview |
+| `hyperv` | each object the document makes, last first: a machine turned off and removed, then disks and switches. A `vhd` the document only uses is kept |
 | `cloud-init`, `packer` | none: the stage is `kept` |
 
 Each configuration management target destroys by running the document's **teardown document**

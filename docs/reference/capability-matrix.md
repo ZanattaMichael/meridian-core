@@ -75,6 +75,7 @@ compiled, with the reason. Each target's own page says how it does what it can.
 | [docker](../targets/docker.md) | containerization | `config`, `network`, `project`, `secret`, `service`, `volume` | native and synthetic | no | yes | guarded | yes | yes | yes | yes | no | yes | no | no | replace | Compose files | yes |
 | [dsc](../targets/dsc.md) | configuration-management | `‹Module›/‹Resource›`, `runner` | native | yes | yes | guarded | yes | yes | no | yes | no | no | no | no | converge | PowerShell DSC configurations; DSC v3 configuration documents and DscPipelineRunner projects | yes |
 | [helm](../targets/helm.md) | container-orchestration | `‹apiVersion›/‹Kind›`, `chart`, `kustomization`, `release`, `values` | synthetic | no | yes | guarded | yes | yes | yes | yes | no | yes | no | no | no | no | yes |
+| [hyperv](../targets/hyperv.md) | infrastructure-as-code | `vhd`, `virtualMachine`, `vmSwitch` | no | no | yes | guarded | yes | yes | yes | no | no | no | no | no | converge | no | no |
 | [kubernetes](../targets/kubernetes.md) | container-orchestration | `‹apiVersion›/‹Kind›`, `cluster` | synthetic | no | yes | guarded | yes | yes | yes | yes | no | yes | no | no | converge | Kubernetes manifests | yes |
 | [opentofu](../targets/opentofu.md) | infrastructure-as-code | `‹provider›_‹type›`, `address`, `backend`, `data.‹type›`, `disk`, `dnsRecord`, `encryption`, `ephemeral.‹type›`, `firewall`, `local`, `module`, `network`, `objectStore`, `provider`, `subnet`, `variable`, `vm` | synthetic | no | yes | yes | yes | yes | yes | yes | yes | yes | no | yes | import | OpenTofu configuration files; OpenTofu configuration files in the JSON syntax | yes |
 | [openvox](../targets/openvox.md) | configuration-management | `‹module›::‹type›`, `‹type›`, `cron`, `exec`, `file`, `group`, `mount`, `package`, `packageRepository`, `service`, `user` | native | no | yes | guarded | yes | yes | no | yes | no | yes | yes | no | converge | no | yes |
@@ -104,6 +105,7 @@ about.
 | [docker](../targets/docker.md) | `--log-level debug` | as 1 | as 1 |
 | [dsc](../targets/dsc.md) | `$VerbosePreference = 'Continue'` | `$VerbosePreference = 'Continue' $DebugPreference = 'Continue'` | as 2 |
 | [helm](../targets/helm.md) | `--debug` | as 1 | as 1 |
+| [hyperv](../targets/hyperv.md) | none | none | none |
 | [kubernetes](../targets/kubernetes.md) | `-v=4` | `-v=6` | `-v=8` |
 | [opentofu](../targets/opentofu.md) | `TF_LOG=INFO` | `TF_LOG=DEBUG` | `TF_LOG=TRACE` |
 | [openvox](../targets/openvox.md) | `--evaltrace; bolt: --log-level info` | `--debug; bolt: --log-level debug` | `--debug --trace; bolt: --log-level trace` |

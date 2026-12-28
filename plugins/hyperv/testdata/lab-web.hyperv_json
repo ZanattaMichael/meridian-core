@@ -1,0 +1,75 @@
+{
+  "objects": [
+    {
+      "after": [],
+      "id": "lan",
+      "name": "lab-lan",
+      "present": true,
+      "properties": {
+        "switchType": "Internal"
+      },
+      "type": "vmSwitch"
+    },
+    {
+      "after": [],
+      "id": "template",
+      "name": "D:\\Templates\\ubuntu-24.04.vhdx",
+      "present": true,
+      "properties": {},
+      "type": "vhd"
+    },
+    {
+      "after": [
+        "template"
+      ],
+      "id": "disk",
+      "name": "D:\\VMs\\web-01.vhdx",
+      "present": true,
+      "properties": {
+        "parentPath": "D:\\Templates\\ubuntu-24.04.vhdx",
+        "type": "Differencing"
+      },
+      "type": "vhd"
+    },
+    {
+      "after": [
+        "disk",
+        "lan"
+      ],
+      "id": "web",
+      "name": "web-01",
+      "present": true,
+      "properties": {
+        "generation": 2,
+        "memoryStartupBytes": 4294967296,
+        "notes": "Managed by Meridian.",
+        "processorCount": 2,
+        "running": true,
+        "secureBoot": false,
+        "switch": "lab-lan",
+        "vhd": "D:\\VMs\\web-01.vhdx"
+      },
+      "type": "virtualMachine"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "web_address",
+      "parts": [
+        {
+          "field": "privateAddress",
+          "id": "web"
+        }
+      ]
+    },
+    {
+      "name": "web_id",
+      "parts": [
+        {
+          "field": "id",
+          "id": "web"
+        }
+      ]
+    }
+  ]
+}
