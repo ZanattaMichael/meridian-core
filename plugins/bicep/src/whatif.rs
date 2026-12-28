@@ -15,6 +15,8 @@ const AZURE_DEFAULTS: &[(&str, &[&str])] = &[
     (
         "microsoft.network/networkinterfaces",
         &[
+            "kind",
+            "properties.allowPort25Out",
             "properties.auxiliaryMode",
             "properties.auxiliarySku",
             "properties.disableTcpStateTracking",
@@ -575,6 +577,8 @@ mod tests {
             r#"{{"changeType":"Modify",
                 "resourceId":"{GROUP}/Microsoft.Network/networkInterfaces/vm-nic",
                 "delta":[
+                  {{"path":"kind","propertyChangeType":"Delete","before":"Regular"}},
+                  {{"path":"properties.allowPort25Out","propertyChangeType":"Delete","before":false}},
                   {{"path":"properties.enableAcceleratedNetworking","propertyChangeType":"Delete","before":false}},
                   {{"path":"properties.enableIPForwarding","propertyChangeType":"Delete","before":false}},
                   {{"path":"properties.disableTcpStateTracking","propertyChangeType":"Delete","before":false}},

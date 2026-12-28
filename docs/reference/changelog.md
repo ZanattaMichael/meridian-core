@@ -19,7 +19,7 @@ and protocol numbers are on that page.
   ([testing](testing.md#endpoints),
   [decision 0076](../decisions/0076-a-lifecycle-case-reads-each-case-a-deployed-service-reports.md)).
 - Bicep and ARM: a common `vm` no longer plans an update on its network interface after a deploy
-  (Azure's interface defaults and each `ipConfigurations` item's filled-in address, version and
+  (Azure's interface defaults such as `kind` and `allowPort25Out`, and each `ipConfigurations` item's filled-in address, version and
   `primary` are no change; a list change is read item by item). Destroy deletes a resource only
   after everything the deployment record says depends on it, so a vm goes before its interface
   and the interface before its network and firewall, and tries a delete again while Azure says the
