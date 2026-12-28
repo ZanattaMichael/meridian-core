@@ -44,6 +44,7 @@ fn registry() -> CredentialDeclaration {
             ("server", text("registry.example.com")),
             ("user", text("ci")),
             ("password", printed(PASSWORD)),
+            ("allowPassword", text("true")),
         ],
     )
 }
@@ -63,7 +64,7 @@ fn a_credential_is_resolved_with_its_secret_fields_in_protected_memory() {
     assert!(credential.text("domain").is_none());
     assert_eq!(
         credential.fields().collect::<Vec<_>>(),
-        ["password", "server", "user"]
+        ["allowPassword", "password", "server", "user"]
     );
     // It prints as what it is called, never what it holds.
     let shown = format!("{credential:?} {password:?} {password}");
@@ -87,6 +88,7 @@ fn every_type_resolves_with_the_fields_it_has() {
             ("user", text("Administrator")),
             ("domain", text("CORP")),
             ("password", printed(PASSWORD)),
+            ("allowPassword", text("true")),
         ],
     );
     let project = [registry(), token, login];
@@ -196,9 +198,38 @@ fn every_rule_of_a_declaration() {
         problems(declared(
             "a",
             "registry",
-            &[("password", printed("p")), ("user", printed("ci"))]
+            &[
+                ("password", printed("p")),
+                ("user", printed("ci")),
+                ("allowPassword", text("true"))
+            ]
         )),
         ["user: user is not secret; write its value"]
+    );
+    // A password needs the credential to say so, and the flag is a yes or a no.
+    assert_eq!(
+        problems(declared(
+            "corp",
+            "registry",
+            &[("user", text("ci")), ("password", printed("p"))]
+        )),
+        [
+            "password: the registry credential \"corp\" has a password, and a password is used \
+             only when the credential says allowPassword: true (password-not-allowed); a key, a \
+             token or a federated login is better practice"
+        ]
+    );
+    assert_eq!(
+        problems(declared(
+            "corp",
+            "registry",
+            &[
+                ("user", text("ci")),
+                ("password", printed("p")),
+                ("allowPassword", text("yes"))
+            ]
+        ))[0],
+        "allowPassword: allowPassword is true or false"
     );
     // What is wrong with where a secret comes from is said under its field.
     let no_key = FieldSource::Secret(Source {
@@ -216,18 +247,21 @@ fn a_failed_fetch_names_the_field_and_the_provider_and_nothing_read() {
     let failing = declared(
         "corp",
         "registry",
-        &[(
-            "password",
-            FieldSource::Secret(Source {
-                from: "exec".to_owned(),
-                command: vec![
-                    "sh".to_owned(),
-                    "-c".to_owned(),
-                    format!("echo {PASSWORD}; echo {PASSWORD} >&2; exit 3"),
-                ],
-                ..Default::default()
-            }),
-        )],
+        &[
+            ("allowPassword", text("true")),
+            (
+                "password",
+                FieldSource::Secret(Source {
+                    from: "exec".to_owned(),
+                    command: vec![
+                        "sh".to_owned(),
+                        "-c".to_owned(),
+                        format!("echo {PASSWORD}; echo {PASSWORD} >&2; exit 3"),
+                    ],
+                    ..Default::default()
+                }),
+            ),
+        ],
     );
     let Err(error) = resolve_credential(&[failing], "corp") else {
         panic!("the command fails")

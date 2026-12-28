@@ -1101,6 +1101,19 @@ fn validate_credentials(doc: &Document, fail: &mut impl FnMut(&Position, String,
                 );
             }
         }
+        if let Some(field) = kind.unallowed_password(
+            |field| credential.fields.contains_key(field),
+            matches!(
+                credential.fields.get(meridian_secret::ALLOW_PASSWORD),
+                Some(Value::Bool(true))
+            ),
+        ) {
+            fail(
+                pos,
+                format!("{path}.{field}"),
+                meridian_secret::password_refusal(&credential.name, kind.name, field),
+            );
+        }
         if !credential.is_ambient() && !kind.complete(|field| credential.fields.contains_key(field))
         {
             fail(

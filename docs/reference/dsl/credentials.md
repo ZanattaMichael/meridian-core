@@ -35,6 +35,7 @@ The user is plain text (here `ansible_user=deploy` in the inventory). The key re
 - [The types](#the-types)
 - [Secret fields](#secret-fields)
 - [Plain fields and flags](#plain-fields-and-flags)
+- [Passwords: `allowPassword`](#passwords-allowpassword)
 - [`from: ambient`](#from-ambient)
 - [Reaching a host as a credential](#reaching-a-host-as-a-credential)
 - [Reaching a cloud as a credential](#reaching-a-cloud-as-a-credential)
@@ -67,15 +68,15 @@ A fixed list; a misspelt field is a validation error.
 
 | Type | Plain fields | Secret fields | Flags | Complete with | Used for |
 |---|---|---|---|---|---|
-| `ssh` | `user`, `certificate` | `privateKey`, `password`, `passphrase` | `agent` | `privateKey`, or `password`, or `agent: true` | hosts over SSH |
-| `usernamePassword` | `user`, `domain` | `password` | | `password` | WinRM hosts, registries, basic authentication |
+| `ssh` | `user`, `certificate` | `privateKey`, `password`, `passphrase` | `agent`, `allowPassword` | `privateKey`, or `password`, or `agent: true` | hosts over SSH |
+| `usernamePassword` | `user`, `domain` | `password` | `allowPassword` | `password` | WinRM hosts, registries, basic authentication |
 | `token` | `scheme` | `token` | | `token` | APIs, notification sinks, secret stores |
 | `certificate` | `certificate`, `ca` | `privateKey` | | `certificate` and `privateKey` | mutual TLS, DSC |
 | `aws` | `accessKeyId`, `profile`, `region`, `roleArn` | `secretAccessKey`, `sessionToken` | | `accessKeyId` and `secretAccessKey`, or `profile`, or `roleArn` | cloud endpoints on AWS, AWS secret providers |
 | `azure` | `clientId`, `tenantId`, `subscriptionId` | `clientSecret`, `certificate` | `managedIdentity` | `clientId` and `clientSecret`, or `clientId` and `certificate`, or `managedIdentity: true` | cloud endpoints on Azure, Key Vault |
 | `gcp` | `project`, `impersonate` | `serviceAccountKey` | | `serviceAccountKey`, or `impersonate` | cloud endpoints on Google Cloud, Secret Manager |
 | `kubeconfig` | `server`, `context`, `ca` | `kubeconfig`, `token` | | `kubeconfig`, or `server` and `token` | cluster endpoints |
-| `registry` | `server`, `user` | `password` | | `password` | daemon endpoints, image pulls, module registries |
+| `registry` | `server`, `user` | `password` | `allowPassword` | `password` | daemon endpoints, image pulls, module registries |
 
 `certificate` is plain in `ssh` and `certificate` credentials and secret in `azure`.
 
@@ -95,6 +96,7 @@ credentials:
   - name: admin
     type: usernamePassword
     user: Administrator
+    allowPassword: true
     password: ${{ secret.win_admin }}
 ```
 
@@ -131,6 +133,31 @@ A plain field (user, region, server, certificate path) reaches the tool in the o
   inventory line.
 
 A flag is `true` or `false` (default `false`). `agent: yes` is refused.
+
+## Passwords: `allowPassword`
+
+A `password` or a `passphrase` is used only when its credential says `allowPassword: true`
+([0047](../../decisions/0047-credentials-come-from-providers-and-passwords-only-on-request.md)).
+Without it, `validate` refuses the document (rule `password-not-allowed`), as does a
+project manifest's registry login:
+
+```
+spec.credentials[0].password: the ssh credential "deploy" has a password, and a password is used only when the credential says allowPassword: true (password-not-allowed); a key, a token or a federated login is better practice
+```
+
+A password is not best practice. Prefer a `privateKey` or `agent: true` for a host, a
+`token` for an API or registry, and a federated login (`aws` `roleArn`, `azure`
+`managedIdentity`, `gcp` `impersonate`) for a cloud.
+
+With the flag, the plan line names the credential and a warning follows:
+
+```
+site (ResourceSet, target ansible on web01 as admin (usernamePassword, user admin), by password (allowPassword), not best practice)
+  warning: ansible: the credential "admin" uses a password (allowPassword): not best practice; a key, a token or a federated login is better
+```
+
+`allowPassword` is a flag of `ssh`, `usernamePassword` and `registry` only. A `passphrase`
+that unlocks an `ssh` `privateKey` needs it too.
 
 ## `from: ambient`
 
@@ -300,11 +327,12 @@ See [secrets in memory](../../concepts/secrets-in-memory.md#a-credential-in-a-ru
 | `a credential needs a type: one of aws, azure, ...` | `type` is missing |
 | `"vault" is not a credential type this version has; type is one of ...` | an unknown type |
 | `from is ambient, or left out: ambient means the tool finds the credential for itself, as it does when none is named` | `from` is something else |
-| `region is not a field of an ssh credential; its fields are agent, certificate, passphrase, password, privateKey, user` | a field another type has |
+| `region is not a field of an ssh credential; its fields are agent, allowPassword, certificate, passphrase, password, privateKey, user` | a field another type has |
 | `unknown field "port"` | a field no type has, refused when the file is read |
 | `a password is written in the document; declare a secret and read it with ${{ secret.<name> }}` | a literal in a secret field |
 | `password reads secret.root_password, which spec.secrets does not declare` | an undeclared secret |
 | `password is one declared secret, read as it is: ${{ secret.<name> }} and nothing more` | an expression in a secret field |
+| `the ssh credential "deploy" has a password, and a password is used only when the credential says allowPassword: true (password-not-allowed)` | a `password` or `passphrase` without `allowPassword: true` |
 | `agent is true or false` | a flag that is not |
 | `user is text, found a list` | a plain field that is not text |
 | `a secret cannot be used here` | a secret read by a plain field |

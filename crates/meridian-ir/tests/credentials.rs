@@ -108,7 +108,7 @@ fn kept(resolution: Resolution) -> Document {
 const SSH_KEY: &str =
     "{name: deploy, type: ssh, user: deploy, privateKey: \"${{ secret.deploy_key }}\"}";
 const SSH_PASSWORD: &str =
-    "{name: deploy, type: ssh, user: deploy, password: \"${{ secret.deploy_password }}\"}";
+    "{name: deploy, type: ssh, user: deploy, allowPassword: true, password: \"${{ secret.deploy_password }}\"}";
 
 // ---- declaring ---------------------------------------------------------
 
@@ -157,16 +157,75 @@ fn every_type_is_accepted_when_complete_and_an_infrastructure_takes_them_too() {
         "{name: e, type: certificate, certificate: /etc/ssl/client.pem, privateKey: \"${{ secret.deploy_key }}\"}",
         "{name: f, type: gcp, project: p, serviceAccountKey: \"${{ secret.deploy_key }}\"}",
         "{name: g, type: kubeconfig, server: \"https://k8s.example.com\", token: \"${{ secret.deploy_password }}\"}",
-        "{name: h, type: registry, server: registry.example.com, user: ci, password: \"${{ secret.deploy_password }}\"}",
+        "{name: h, type: registry, server: registry.example.com, user: ci, allowPassword: true, password: \"${{ secret.deploy_password }}\"}",
         "{name: i, type: ssh, user: deploy, agent: true}",
         "{name: j, type: token, token: \"${{ secret.deploy_password }}\", scheme: Bearer}",
-        "{name: k, type: usernamePassword, user: admin, domain: CORP, password: \"${{ secret.deploy_password }}\"}",
+        "{name: k, type: usernamePassword, user: admin, domain: CORP, allowPassword: true, password: \"${{ secret.deploy_password }}\"}",
     ];
     valid(&with("", &entries));
     let credentials: String = entries.iter().map(|c| format!("  - {c}\n")).collect();
     valid(&infrastructure(&format!(
         "{SECRETS}credentials:\n{credentials}{RESOURCES}"
     )));
+}
+
+#[test]
+fn a_password_is_refused_unless_the_credential_says_allow_password() {
+    for (entry, field) in [
+        (
+            "{name: a, type: ssh, user: deploy, password: \"${{ secret.deploy_password }}\"}",
+            "password",
+        ),
+        (
+            "{name: a, type: ssh, user: deploy, privateKey: \"${{ secret.deploy_key }}\", passphrase: \"${{ secret.deploy_password }}\"}",
+            "passphrase",
+        ),
+        (
+            "{name: a, type: ssh, user: deploy, allowPassword: false, password: \"${{ secret.deploy_password }}\"}",
+            "password",
+        ),
+        (
+            "{name: a, type: registry, server: r.example.com, user: ci, password: \"${{ secret.deploy_password }}\"}",
+            "password",
+        ),
+        (
+            "{name: a, type: usernamePassword, user: admin, password: \"${{ secret.deploy_password }}\"}",
+            "password",
+        ),
+    ] {
+        refused(
+            &with("", &[entry]),
+            &[
+                &format!("spec.credentials[0].{field}"),
+                &format!("credential \"a\" has a {field}"),
+                "allowPassword: true",
+                "password-not-allowed",
+                "a key, a token or a federated login",
+            ],
+        );
+        let allowed = entry.replacen(", allowPassword: false", "", 1).replacen(
+            "user:",
+            "allowPassword: true, user:",
+            1,
+        );
+        valid(&with("", &[&allowed]));
+    }
+    // A key or the agent needs no flag.
+    valid(&with("", &[SSH_KEY, "{name: b, type: ssh, agent: true}"]));
+    refused(
+        &with(
+            "",
+            &["{name: a, type: ssh, agent: true, allowPassword: yes}"],
+        ),
+        &[
+            "spec.credentials[0].allowPassword",
+            "allowPassword is true or false",
+        ],
+    );
+    refused(
+        &with("", &["{name: a, type: token, allowPassword: true, token: \"${{ secret.deploy_password }}\"}"]),
+        &["allowPassword is not a field of a token credential"],
+    );
 }
 
 #[test]
@@ -246,8 +305,8 @@ fn a_declaration_that_is_incomplete_or_mixed_up_is_refused() {
             "{name: a, type: ssh, agent: true, region: eu-west-1}",
             vec![
                 "spec.credentials[0].region",
-                "region is not a field of an ssh credential; its fields are agent, certificate, \
-                 passphrase, password, privateKey, user",
+                "region is not a field of an ssh credential; its fields are agent, allowPassword, \
+                 certificate, passphrase, password, privateKey, user",
             ],
         ),
         (
@@ -300,7 +359,7 @@ fn a_secret_field_is_one_declared_secret_and_nothing_else() {
     // A literal is refused, and the error does not repeat it.
     let found = problems(&with(
         "",
-        &["{name: a, type: ssh, user: deploy, password: hunter2-literal}"],
+        &["{name: a, type: ssh, user: deploy, allowPassword: true, password: hunter2-literal}"],
     ));
     assert_eq!(found.len(), 1, "{found:#?}");
     assert!(
@@ -316,7 +375,10 @@ fn a_secret_field_is_one_declared_secret_and_nothing_else() {
 
     // So is anything but text.
     refused(
-        &with("", &["{name: a, type: ssh, user: deploy, password: 12345}"]),
+        &with(
+            "",
+            &["{name: a, type: ssh, user: deploy, allowPassword: true, password: 12345}"],
+        ),
         &[
             "spec.credentials[0].password",
             "a password is written in the document",
@@ -326,7 +388,7 @@ fn a_secret_field_is_one_declared_secret_and_nothing_else() {
     refused(
         &with(
             "",
-            &["{name: a, type: ssh, user: deploy, password: \"${{ secret.root_password }}\"}"],
+            &["{name: a, type: ssh, user: deploy, allowPassword: true, password: \"${{ secret.root_password }}\"}"],
         ),
         &[
             "spec.credentials[0].password",
@@ -345,7 +407,7 @@ fn a_secret_field_is_one_declared_secret_and_nothing_else() {
             &with(
                 "",
                 &[&format!(
-                    "{{name: a, type: ssh, user: deploy, password: {value}}}"
+                    "{{name: a, type: ssh, user: deploy, allowPassword: true, password: {value}}}"
                 )],
             ),
             &[
@@ -459,7 +521,7 @@ fn a_host_names_a_declared_ssh_or_username_password_credential() {
     valid(&with("deploy", &[SSH_KEY]));
     valid(&with(
         "deploy",
-        &["{name: deploy, type: usernamePassword, user: admin, password: \"${{ secret.deploy_password }}\"}"],
+        &["{name: deploy, type: usernamePassword, user: admin, allowPassword: true, password: \"${{ secret.deploy_password }}\"}"],
     ));
     refused(
         &with("deploy", &["{name: other, type: ssh, agent: true}"]),

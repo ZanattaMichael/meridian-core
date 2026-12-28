@@ -779,7 +779,7 @@ pub const CREDENTIAL: Shape = Shape {
         secret_field(
             "password",
             "With `ssh`, `usernamePassword` and `registry`: the password, as \
-             `${{ secret.<name> }}`.",
+             `${{ secret.<name> }}`. Needs `allowPassword: true`.",
         ),
         secret_field(
             "privateKey",
@@ -788,11 +788,18 @@ pub const CREDENTIAL: Shape = Shape {
         ),
         secret_field(
             "passphrase",
-            "With `ssh`: the passphrase of the private key, as `${{ secret.<name> }}`.",
+            "With `ssh`: the passphrase of the private key, as `${{ secret.<name> }}`. \
+             Needs `allowPassword: true`.",
         ),
         flag(
             "agent",
             "With `ssh`: the key is in the SSH agent, so none is given here.",
+        ),
+        flag(
+            "allowPassword",
+            "With `ssh`, `usernamePassword` and `registry`: the credential means to use a \
+             `password` or `passphrase`, which is refused without it. Not best practice: \
+             a key, a token or a federated login is better.",
         ),
         text(
             "certificate",

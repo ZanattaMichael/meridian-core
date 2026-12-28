@@ -223,6 +223,13 @@ general! {
         "the credential `targetHost.credential` names is of a kind this target cannot reach its host with",
         "use a credential kind the target's page lists"
     );
+    /// A credential with a `password` or a `passphrase` that does not say
+    /// `allowPassword: true` (decision 0047).
+    PASSWORD_NOT_ALLOWED = (
+        "password-not-allowed",
+        "the credential has a password or a passphrase and does not say `allowPassword: true`",
+        "use a key, a token or a federated login; or set `allowPassword: true` on the credential to mean the password"
+    );
     /// A `spec.settings` key the target does not take.
     UNSUPPORTED_SETTING = (
         "unsupported-setting",
@@ -346,6 +353,14 @@ mod tests {
             assert!(!rule.meaning.is_empty(), "{:?} has no meaning", rule.name);
             assert!(!rule.hint.is_empty(), "{:?} has no hint", rule.name);
         }
+    }
+
+    #[test]
+    fn the_password_rule_is_the_one_validate_names() {
+        assert_eq!(
+            PASSWORD_NOT_ALLOWED.name,
+            meridian_secret::PASSWORD_NOT_ALLOWED
+        );
     }
 
     #[test]

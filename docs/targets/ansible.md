@@ -476,7 +476,7 @@ spec:
 |---|---|
 | `user` | after the host in `inventory.ini`: `web01.internal ansible_user=deploy`. A name that cannot be written on an inventory line (whitespace, `=`, `[`, `#`) is refused |
 | `privateKey` | a file only the user can read, with the line break OpenSSH wants, passed as `--private-key <path>` and removed when the run ends |
-| `password` | `ansible_password` in the extra-vars file that carries the document's secrets, beside them. Password authentication over SSH needs `sshpass` where `ansible-playbook` runs, as it does for Ansible on its own |
+| `password` (with `allowPassword: true`) | `ansible_password` in the extra-vars file that carries the document's secrets, beside them. Password authentication over SSH needs `sshpass` where `ansible-playbook` runs, as it does for Ansible on its own |
 | `agent: true` | nothing: the key comes from the SSH agent `ansible-playbook` already uses |
 | `from: ambient` | the user, if given, and nothing else |
 
