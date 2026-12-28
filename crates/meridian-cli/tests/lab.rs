@@ -161,6 +161,9 @@ fn every_cell_runs_and_one_failing_does_not_stop_the_others() {
         ],
     );
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    // The first line gives the cells and the lab's concurrency apart.
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains(" cells, 3 at a time"), "{stderr}");
     let result = valid(&out, "lab-run.schema.json");
     // A cell that failed again on its rerun is a failure in the JUnit too.
     let xml = fs::read_to_string(dir.join("lab.xml")).unwrap();
