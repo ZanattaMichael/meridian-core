@@ -173,6 +173,20 @@ message ResourceGraph {
   // its tool marked so. A target keeps its tool from printing what reads one
   // (no_log on ansible).
   repeated string sensitive_imports = 12;
+  // endpoint is the document's on-premises endpoint (spec.endpoint with type
+  // vcenter or hyperv): where the tool connects. Unset for a cloud or a
+  // cluster, which the credential locates. Sent only to a target whose
+  // capabilities include onprem_credentials.
+  Endpoint endpoint = 13;
+}
+
+// Endpoint is an on-premises place a document is applied to. It holds
+// nothing secret.
+message Endpoint {
+  // type is vcenter or hyperv.
+  string type = 1;
+  // server is a host name or an IP address, optionally with :port.
+  string server = 2;
 }
 
 // Credential is an identity a document declares, as a compile sees it: its
@@ -244,6 +258,14 @@ message Capabilities {
   // narrowed by --resource for a target that does not say so. A plugin
   // built before this field existed reports false.
   bool narrow_resource = 9;
+  // onprem_credentials says the target takes the credential a document names
+  // for an on-premises endpoint (spec.endpoint with type vcenter or hyperv),
+  // and the endpoint's server in ResourceGraph.endpoint: its emitter refuses
+  // an endpoint type its tool does not reach, and its runner hands the
+  // credential to the tool as cloud credentials are handed. A host refuses a
+  // document that names an on-premises endpoint for a target that does not
+  // say so. A plugin built before this field existed reports false.
+  bool onprem_credentials = 10;
 }
 
 // Adoption is how a target takes a thing that already exists under

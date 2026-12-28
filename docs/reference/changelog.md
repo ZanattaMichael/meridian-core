@@ -5,6 +5,13 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- New target [`vsphere`](../targets/vsphere.md): an Infrastructure document for VMware vSphere,
+  compiled for the hashicorp/vsphere provider and run with `tofu`; types are the provider's
+  without `vsphere_`. `spec.endpoint` takes the on-premises types `vcenter` and `hyperv`, with a
+  new `server` field; plugins declare them with the `onprem_credentials` capability (protocol
+  field, additive) and read the server in `ResourceGraph.endpoint`
+  ([on-premises endpoints](dsl/credentials.md#reaching-an-on-premises-endpoint),
+  [decision 0078](../decisions/0078-an-on-premises-endpoint-is-a-kind-per-vendor-with-a-server.md)).
 - Terraform and OpenTofu: a data source named as its provider, such as `data.http` or
   `data.external`, is accepted; it was refused as not a Terraform type
   ([Terraform](../targets/terraform.md#what-a-document-looks-like)).

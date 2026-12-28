@@ -67,6 +67,7 @@ fn the_plugin_describes_itself_over_the_protocol() {
             secrets: true,
             credentials: false,
             cloud_credentials: false,
+            onprem_credentials: false,
             narrow_endpoint: false,
             narrow_resource: false,
             adopt: meridian_sdk::Adoption::Replace,

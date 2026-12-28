@@ -470,7 +470,9 @@ fn an_infrastructure_document_names_the_credential_its_cloud_is_reached_as() {
     let out = meridian(&dir, &["validate", "net.yaml"]);
     assert!(!out.status.success());
     assert!(
-        said(&out).contains("unknown endpoint type \"daemon\" (expected cloud or cluster)"),
+        said(&out).contains(
+            "unknown endpoint type \"daemon\" (expected cloud, cluster, hyperv or vcenter)"
+        ),
         "{}",
         said(&out)
     );
@@ -551,4 +553,64 @@ fn a_target_that_cannot_hand_its_tool_a_cloud_credential_is_refused_before_anyth
     assert!(!dir
         .join(".meridian/infrastructure/net/fake/current")
         .exists());
+}
+
+// ---- an on-premises endpoint ------------------------------------------
+
+/// The cloud document applied to a vCenter instead, reached as `vc`, a
+/// password login.
+fn on_the_premises(test: &str) -> PathBuf {
+    let dir = scratch(test);
+    let text = IN_A_CLOUD
+        .replace(
+            "    type: cloud\n    credential: prod\n",
+            "    type: vcenter\n    server: vc.lab.example\n    credential: vc\n",
+        )
+        .replace(
+            "    - name: prod\n      type: aws\n      accessKeyId: AKIA1\n      secretAccessKey: \"${{ secret.aws_secret_key }}\"\n      region: eu-west-1\n",
+            "    - name: vc\n      type: usernamePassword\n      user: meridian\n      password: \"${{ secret.aws_secret_key }}\"\n      allowPassword: true\n",
+        );
+    assert!(
+        text.contains("vcenter") && text.contains("usernamePassword"),
+        "{text}"
+    );
+    fs::write(dir.join("net.yaml"), text).unwrap();
+    dir
+}
+
+#[test]
+fn plan_hands_an_on_premises_credential_to_the_tool_and_names_the_server_nowhere_secret() {
+    let dir = on_the_premises("onprem-handed");
+    let sink = sink(&dir);
+    let out = meridian_with(
+        &dir,
+        &["plan", "net.yaml"],
+        &[("FAKE_CREDENTIAL_SINK", sink.to_str().unwrap())],
+    );
+    assert!(out.status.success(), "{}", said(&out));
+    assert_eq!(
+        fs::read_to_string(&sink).unwrap(),
+        format!("{{\"password\":\"{PASSWORD}\"}}\n")
+    );
+    let text = said(&out);
+    assert!(
+        text.contains("target fake as vc (usernamePassword, user meridian), by password (allowPassword), not best practice, in the tool's environment"),
+        "{text}"
+    );
+    nothing_leaked(&out, &dir, &["sink.json"]);
+}
+
+#[test]
+fn a_target_that_cannot_reach_an_on_premises_endpoint_is_refused_before_anything_runs() {
+    let dir = on_the_premises("onprem-no-channel");
+    let out = meridian_with(&dir, &["compile", "net.yaml"], &[("FAKE_SECRETS", "none")]);
+    assert!(!out.status.success(), "{}", said(&out));
+    let text = said(&out);
+    assert!(
+        text.contains(
+            "spec.endpoint names the credential \"vc\" for a vcenter, and target \"fake\" \
+             does not take one"
+        ),
+        "{text}"
+    );
 }

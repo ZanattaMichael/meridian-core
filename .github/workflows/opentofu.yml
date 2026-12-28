@@ -50,6 +50,7 @@ on:
       - 'plugins/puppet/**'
       - 'plugins/salt/**'
       - 'plugins/terraform/**'
+      - 'plugins/vsphere/**'
       - 'examples/opentofu/**'
       - 'examples/common/**'
       - 'Cargo.toml'

@@ -58,6 +58,9 @@ compiled, with the reason. Each target's own page says how it does what it can.
   it hands the credential to its tool in the tool's own environment, the
   one way the providers take a login, and the plan line says so. See
   [Reaching a cloud as a credential](dsl/credentials.md#reaching-a-cloud-as-a-credential).
+  *on-premises* says it reaches an on-premises endpoint instead (`vcenter`,
+  `hyperv`), named by `spec.endpoint.server`, the same way. See
+  [Reaching an on-premises endpoint](dsl/credentials.md#reaching-an-on-premises-endpoint).
 - **adopt** is what the target does with a resource's `adopt`: *import*
   compiles it into the tool's own import, so the tool takes the existing
   thing into its state; *converge* means the tool keeps no state and makes
@@ -123,7 +126,13 @@ fn row(
             "no"
         },
         credentials = yes(capabilities.credentials),
-        cloud = yes(capabilities.cloud_credentials),
+        cloud = if capabilities.cloud_credentials {
+            "yes"
+        } else if capabilities.onprem_credentials {
+            "on-premises"
+        } else {
+            "no"
+        },
         name = emitter.name(),
         category = emitter.category(),
         types = types.join(", "),

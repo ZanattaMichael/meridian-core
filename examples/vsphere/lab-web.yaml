@@ -1,0 +1,86 @@
+# A web server cloned from a template on a vCenter, in a folder of its own.
+#
+# The vCenter is spec.endpoint: its address is written into the provider
+# block, and the login reaches tofu as VSPHERE_USER and VSPHERE_PASSWORD.
+# The vSphere provider takes a password only, so the credential says
+# allowPassword. Run it with the password in the keyring:
+#
+#   meridian apply examples/vsphere/lab-web.yaml
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: lab-web
+spec:
+  target: vsphere
+  secrets:
+    - name: vcenter_password
+      from: keyring
+      key: meridian:vcenter
+  credentials:
+    - name: vcenter
+      type: usernamePassword
+      user: meridian
+      password: ${{ secret.vcenter_password }}
+      allowPassword: true
+      domain: vsphere.local
+  endpoint:
+    type: vcenter
+    server: vcenter.lab.example
+    credential: vcenter
+  resources:
+    - id: dc
+      type: data.datacenter
+      params:
+        name: lab
+
+    - id: cluster
+      type: data.compute_cluster
+      params:
+        name: compute-01
+        datacenter_id: ${dc.id}
+
+    - id: datastore
+      type: data.datastore
+      params:
+        name: vsan-01
+        datacenter_id: ${dc.id}
+
+    - id: network
+      type: data.network
+      params:
+        name: vm-network
+        datacenter_id: ${dc.id}
+
+    - id: template
+      type: data.virtual_machine
+      params:
+        name: ubuntu-24.04
+        datacenter_id: ${dc.id}
+
+    - id: web_folder
+      type: folder
+      params:
+        path: web
+        type: vm
+        datacenter_id: ${dc.id}
+
+    - id: web
+      type: virtual_machine
+      params:
+        name: web-01
+        folder: ${web_folder.path}
+        resource_pool_id: ${cluster.resource_pool_id}
+        datastore_id: ${datastore.id}
+        num_cpus: 2
+        memory: 4096
+        guest_id: ${template.guest_id}
+        network_interface:
+          - network_id: ${network.id}
+        disk:
+          - label: disk0
+            size: 40
+        clone:
+          - template_uuid: ${template.id}
+  outputs:
+    - name: web_address
+      value: ${web.default_ip_address}
