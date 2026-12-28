@@ -524,3 +524,61 @@ fn a_failing_or_missing_case_fails_verify_by_name_and_destroy_still_runs() {
     );
     assert!(!case_dir(&dir).exists());
 }
+
+/// A hostile value in the case's data reaches an endpoint's command as one
+/// argument: no shell runs it, and every other required case still passes.
+#[test]
+fn a_hostile_value_reaches_an_endpoint_command_as_one_argument() {
+    let port = serve(API_REPORT);
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("lifecycle/injection");
+    let marker = dir.join("pwned");
+    let m = marker.display().to_string();
+    let hostile = format!("x; touch {m} && $(touch {m}) `touch {m}` | touch {m}");
+    let cases = format!(
+        r#"    - name: web tier
+      run: lifecycle
+      set:
+        hostile: {hostile:?}
+      phases:
+        verify:
+          endpoints:
+            - name: api
+              url: http://127.0.0.1:{port}/v1/report
+              require: [process, database]
+            - name: inject
+              command: [sh, -c, "printf '{{\"cases\":[{{\"id\":\"args\",\"status\":\"pass\",\"message\":\"%s\"}}]}}' \"$#\"", sh, "${{{{ data.hostile }}}}", "${{{{ stages.network.outputs.address }}}}"]
+              require: [args]
+      assert:
+        - endpoints.inject.cases.args.message == '2'
+"#
+    );
+    let dir = scratch("injection", &cases);
+    let out = meridian(&dir, &["test", "--output", "json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(!marker.exists(), "the hostile value ran a command");
+    let case = case(&out);
+    let rows: Vec<(String, String)> = case["endpoints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                format!(
+                    "{}/{}",
+                    e["endpoint"].as_str().unwrap(),
+                    e["case"].as_str().unwrap()
+                ),
+                e["status"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        pairs(&[
+            ("api/process", "passed"),
+            ("api/database", "passed"),
+            ("api/dependencies", "skipped"),
+            ("inject/args", "passed")
+        ])
+    );
+}

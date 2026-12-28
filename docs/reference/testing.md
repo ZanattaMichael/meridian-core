@@ -218,7 +218,11 @@ phases:
 
 `url` and each `command` item may interpolate `${{ }}` over `stages`, `data`, `meridian`
 (`meridian.run.id`, so a name the documents made from it can be found) and `env(...)`,
-decided after provision; a secret is refused. One read stops after 120 s.
+decided after provision; a secret is refused. One read stops after 120 s. No shell reads a
+`command`: each item is one argument, so a placed value stays one argument whatever it holds
+(`;`, `$(...)`, quotes, newlines), and a placed value is never decided again. A `url` that a
+placed value would turn into more than one request line or header is refused before anything is
+sent.
 
 A **case report** is a JSON object whose `cases` lists objects with `id` and `status` (`pass`,
 `fail`, `skip` or `error`), and optional `message`, `durationMs` and `details`. One case

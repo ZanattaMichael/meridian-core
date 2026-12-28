@@ -149,6 +149,7 @@ fn unread(name: &str, why: String) -> Reading {
 }
 
 /// Where to read from, with every interpolation decided.
+#[derive(Debug)]
 enum Decided {
     Url(String),
     Command(Vec<String>),
@@ -686,6 +687,154 @@ mod tests {
         assert_eq!(readings.cases[0].label(), "api");
         assert_eq!(readings.cases[0].status, Status::Error);
         assert!(readings.failures[0].starts_with("endpoint api: GET http://127.0.0.1:1/v1/report"));
+    }
+
+    /// A scope whose `data.hostile` is `value`.
+    fn hostile(value: &str) -> Scope {
+        Scope::new().with(
+            "data",
+            Value::Map(
+                [("hostile".to_owned(), Value::String(value.to_owned()))]
+                    .into_iter()
+                    .collect(),
+            ),
+        )
+    }
+
+    fn argv(pieces: &[&str]) -> Source {
+        Source::Command(pieces.iter().map(|p| Template::parse(p).unwrap()).collect())
+    }
+
+    /// Every way a shell would run a second command. None may run: a
+    /// `command` is an argument list, and a placed value is one argument.
+    #[cfg(unix)]
+    #[test]
+    fn a_hostile_value_in_a_command_is_one_argument_and_never_runs() {
+        let dir = std::env::temp_dir().join(format!("meridian-inject-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("pwned");
+        let m = marker.display().to_string();
+        let payloads = [
+            format!("x; touch {m}"),
+            format!("x && touch {m}"),
+            format!("x | touch {m}"),
+            format!("$(touch {m})"),
+            format!("`touch {m}`"),
+            format!("x\ntouch {m}"),
+            format!("x' ; touch {m} ; '"),
+            format!("x\" ; touch {m} ; \""),
+            format!("> {m}"),
+            format!("--output={m}"),
+        ];
+        for payload in &payloads {
+            // The author's fixed script prints how many arguments it got and
+            // the first, as a case; the hostile value only ever arrives as $1.
+            let source = argv(&[
+                "sh",
+                "-c",
+                r#"printf '{"cases":[{"id":"args","status":"pass","message":"%s"}]}' "$#""#,
+                "sh",
+                "${{ data.hostile }}",
+            ]);
+            let Decided::Command(decided) = decide(&source, &hostile(payload)).unwrap() else {
+                panic!()
+            };
+            assert_eq!(decided[4], *payload, "the value is placed as written");
+            let text = run(&decided, &dir).unwrap();
+            let report = parse(&text).unwrap();
+            assert_eq!(
+                report.cases[0].message, "1",
+                "{payload:?} split into arguments"
+            );
+            assert!(!marker.exists(), "{payload:?} ran a command");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hostile_program_name_is_a_name_and_never_a_command_line() {
+        let dir = std::env::temp_dir().join(format!("meridian-inject-prog-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("pwned");
+        let payload = format!("sh -c 'touch {}'", marker.display());
+        let Decided::Command(decided) =
+            decide(&argv(&["${{ data.hostile }}"]), &hostile(&payload)).unwrap()
+        else {
+            panic!()
+        };
+        let err = run(&decided, &dir).unwrap_err();
+        assert!(err.contains("could not start"), "{err}");
+        assert!(!marker.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_placed_value_that_looks_like_an_interpolation_is_not_decided_again() {
+        let source = argv(&["echo", "${{ data.hostile }}"]);
+        let Decided::Command(decided) = decide(&source, &hostile("${{ env('HOME') }}")).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(decided[1], "${{ env('HOME') }}");
+        let url = Source::Url(Template::parse("http://127.0.0.1/${{ data.hostile }}").unwrap());
+        let Decided::Url(decided) = decide(&url, &hostile("${{ env('HOME') }}")).unwrap() else {
+            panic!()
+        };
+        assert_eq!(decided, "http://127.0.0.1/${{ env('HOME') }}");
+    }
+
+    /// A value that would add a header or a second request to the `GET` is
+    /// refused before anything is sent.
+    #[test]
+    fn a_hostile_value_in_a_url_sends_nothing() {
+        use std::io::Read as _;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        for payload in [
+            "v1/report HTTP/1.1\r\nX-Injected: 1\r\n\r\nGET /admin",
+            "v1/report\nX-Injected: 1",
+            "v1/report HTTP/1.1",
+        ] {
+            let url = Source::Url(
+                Template::parse(&format!("http://127.0.0.1:{port}/${{{{ data.hostile }}}}"))
+                    .unwrap(),
+            );
+            let Decided::Url(decided) = decide(&url, &hostile(payload)).unwrap() else {
+                panic!()
+            };
+            let err = get(&decided).unwrap_err();
+            assert!(err.starts_with("GET "), "{payload:?}: {err}");
+            // Nothing reached the listener.
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let mut seen = String::new();
+                    let _ = stream.read_to_string(&mut seen);
+                    panic!("{payload:?} sent a request: {seen:?}");
+                }
+                Err(e) => assert_eq!(e.kind(), std::io::ErrorKind::WouldBlock),
+            }
+        }
+    }
+
+    #[test]
+    fn a_secret_is_never_placed_in_a_command() {
+        let scope = Scope::new().with(
+            "data",
+            Value::Map(
+                [(
+                    "hostile".to_owned(),
+                    Value::Secret(meridian_value::SecretRef::new(0)),
+                )]
+                .into_iter()
+                .collect(),
+            ),
+        );
+        let err = decide(&argv(&["echo", "${{ data.hostile }}"]), &scope).unwrap_err();
+        assert!(err.contains("secret"), "{err}");
     }
 
     #[test]
