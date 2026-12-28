@@ -42,6 +42,10 @@ pub(crate) struct Run<'a> {
     pub(crate) options: &'a Options,
     /// The outputs of each Infrastructure document, once known.
     pub(crate) outputs: BTreeMap<String, Vec<Output>>,
+    /// The Infrastructure documents whose outputs could not be read in this
+    /// run, so a hung or failing read is waited on and warned about once,
+    /// however many imports name the document.
+    pub(crate) unreadable: BTreeSet<String>,
     /// Sensitive values seen so far, masked out of everything shown.
     pub(crate) secrets: Vec<String>,
     /// Every stage's last apply, as read when the run started and as this
@@ -1847,6 +1851,9 @@ impl Run<'_> {
     /// that already exists. Anything short of an answer leaves the outputs
     /// unknown, which defers whoever needs them.
     fn read_outputs(&mut self, source: &StageId) {
+        if self.unreadable.contains(&source.name) {
+            return;
+        }
         let Some(doc) = self.bundle.infrastructure(&source.name) else {
             return;
         };
@@ -1871,14 +1878,15 @@ impl Run<'_> {
             // The tool's own answer (nothing applied yet, say) is what
             // "unknown" already means. A plugin that failed, or ran past
             // its deadline, is said out loud: the outputs stay unknown
-            // either way, but the operator should know why.
-            Err(meridian_plugin_host::RunFailure::Plugin(why)) => {
-                let warning = format!("the outputs of {source} are unknown: {why}");
-                if !self.warnings.contains(&warning) {
-                    self.warnings.push(warning);
+            // either way, but the operator should know why. Either way the
+            // document is not asked again in this run.
+            Err(failure) => {
+                self.unreadable.insert(source.name.clone());
+                if let meridian_plugin_host::RunFailure::Plugin(why) = failure {
+                    self.warnings
+                        .push(format!("the outputs of {source} are unknown: {why}"));
                 }
             }
-            Err(_) => {}
         }
     }
 

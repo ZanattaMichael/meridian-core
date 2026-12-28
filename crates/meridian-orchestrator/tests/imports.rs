@@ -601,7 +601,8 @@ fn a_sensitive_import_is_left_out_of_the_recorded_inputs_hash() {
 
 /// A plugin that runs past its `outputs` deadline leaves the outputs
 /// unknown, as any failure to read them does, and the plan says why
-/// instead of deferring in silence (issue 342).
+/// instead of deferring in silence (issue 342). A document whose read
+/// failed is not asked again in the run.
 #[test]
 fn an_outputs_read_past_its_deadline_is_a_warning() {
     let mut env: Vec<(String, String)> = std::env::vars().collect();
@@ -614,7 +615,7 @@ fn an_outputs_read_past_its_deadline_is_a_warning() {
             &StartOptions {
                 env: Some(env),
                 deadlines: meridian_plugin_host::Deadlines {
-                    outputs: std::time::Duration::from_millis(200),
+                    outputs: std::time::Duration::from_secs(1),
                     ..meridian_plugin_host::Deadlines::default()
                 },
                 ..StartOptions::default()
@@ -622,9 +623,24 @@ fn an_outputs_read_past_its_deadline_is_a_warning() {
         )
         .expect("the fake plugin loads");
     let options = options("outputs-deadline");
-    let workflow = bundle(&APP_AND_NETWORK.replace("OUTPUT", "address"));
+    // Two documents import from the same hung one: it is asked, and waited
+    // on, once.
+    let app = APP_AND_NETWORK.replace("OUTPUT", "address");
+    let second = app
+        .split("---\n")
+        .next()
+        .unwrap()
+        .replace("name: app\n", "name: app2\n");
+    let workflow = bundle(&format!("{app}---\n{second}"));
 
+    let started = std::time::Instant::now();
     let plan = run(&workflow, &registry, Mode::Plan, &options, &mut Quiet);
+    // One wait is the 1 s deadline; a second would pass 2 s.
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(1800),
+        "the hung read was waited on more than once: {:?}",
+        started.elapsed()
+    );
     assert!(plan.succeeded(), "{plan:?}");
     assert!(matches!(
         stage(&plan, "app").outcome,
