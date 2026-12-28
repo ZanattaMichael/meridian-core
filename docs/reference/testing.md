@@ -160,11 +160,11 @@ cases:
 | Phase | Does | Fails when |
 |---|---|---|
 | `provision` | `meridian apply` in the case's scratch directory | A document fails or does not run, or `timeout` passes |
-| `verify` | Checks `expect` and `assert` against the apply. With `drift: none`, plans again | A check fails; with `drift: none`, the plan would change anything or cannot say |
+| `verify` | Reads each [endpoint](#endpoints), then checks `expect` and `assert` against the apply. With `drift: none`, plans again | An endpoint case fails, a check fails; with `drift: none`, the plan would change anything or cannot say |
 | `destroy` | `meridian destroy` of the same directory, always, after any failure or timeout | A document's destroy fails. The scratch directory is then kept and named |
 
 - `phases` may be left out; `provision` and `destroy` take no fields. `verify.drift` is `none`
-  or `any` (the default).
+  or `any` (the default); `verify.endpoints` lists [endpoints](#endpoints).
 - Verify is skipped when provision failed.
 - `break` and `diagnose` are refused: they come with the fault catalogue
   ([issue 237](https://github.com/ZanattaMichael/meridian-core/issues/237)).
@@ -190,6 +190,81 @@ tests/site.test.yaml (site)
         - verify: assert stages.network.outputs.address != '': false
 1 case: 1 failed
 ```
+
+### Endpoints
+
+An endpoint is a service the deployment runs that reports its own test cases. Verify reads
+each endpoint's case report and checks every case in it; each case is a result of its own.
+
+```yaml
+phases:
+  verify:
+    endpoints:
+      - name: api
+        url: "http://${{ stages.network.outputs.address }}:8080/v1/report"
+        require: [database, dns]
+        wait: 3m
+      - name: web
+        command: [kubectl, exec, -n, shop, deploy/web, --, /meridian-probe, report, --url, "http://127.0.0.1:8080"]
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `name` | yes | What its cases are reported under (`api/database`) and what `endpoints.<name>` reads. No `/` |
+| `url` | one of | Meridian sends `GET` and reads the body whatever the status, so a `503` that carries a failing report is read |
+| `command` | one of | The program and its arguments, run in the test file's directory with Meridian's environment. Its standard output is the report; its exit code is ignored, so a checker may exit `1` and still print the report. No output is an error |
+| `require` | no | Case ids, as text or a list, that must be reported and pass. A required case that is skipped or missing fails |
+| `wait` | no | Keep reading, every 5 s, until the report passes or this long has passed (`30s`, `3m`). Read once when not given. Never past the case's `timeout` |
+
+`url` and each `command` item may interpolate `${{ }}` over `stages`, `data`, `meridian`
+(`meridian.run.id`, so a name the documents made from it can be found) and `env(...)`,
+decided after provision; a secret is refused. One read stops after 120 s. No shell reads a
+`command`: each item is one argument, so a placed value stays one argument whatever it holds
+(`;`, `$(...)`, quotes, newlines), and a placed value is never decided again. A `url` that a
+placed value would turn into more than one request line or header is refused before anything is
+sent.
+
+A **case report** is a JSON object whose `cases` lists objects with `id` and `status` (`pass`,
+`fail`, `skip` or `error`), and optional `message`, `durationMs` and `details`. One case
+object on its own (`id`, `status`) is a report of one case. The test suite's
+[`meridian-probe/v1`](https://github.com/ZanattaMichael/meridian-core-intergration-testing/blob/main/docs/probe.md)
+is one.
+
+| Case status | Result |
+|---|---|
+| `pass` | passed |
+| `fail` | failed |
+| `error` | error; fails verify |
+| `skip` | skipped; failed when `require` names it |
+
+A report whose own `status` is `fail` or `error` fails verify, even when every case passed. A
+report that cannot be fetched or read is one `error` row under the endpoint's name.
+
+Assertions read `endpoints.<name>`: the report as sent, with `cases` keyed by id (each
+`status`, `message`, `durationMs`, `details`), `reported` (the report's own `status`, or
+`null`) and `status` (`pass` or `fail`: Meridian's verdict).
+
+```yaml
+assert:
+  - endpoints.api.cases.database.details.serverVersion >= '17'
+```
+
+```
+$ meridian test
+tests/site.test.yaml (site)
+  FAIL  web tier (lifecycle, 2 documents)
+        provision: ok
+        verify: FAIL
+          ok    api/process  running
+          FAIL  api/database  connection refused
+          skip  api/dependencies  PROBE_DEPENDENCIES is not set
+        destroy: ok
+        - verify: endpoint api: case database failed: connection refused
+1 case: 1 failed
+```
+
+A private deployment is reached by a `command` that runs where it can reach the service:
+`kubectl exec` into a pod, `docker exec` into a container, or `ssh` to the machine.
 
 ### The run id
 
@@ -240,8 +315,9 @@ assert:
   - all(map(stages.network.changes, 'c', c.action == 'create'))
 ```
 
-Same language as `when`, checked on read. Names: `stages` ([below](#what-stages-holds)) and
-`data` (the case's data). A non-boolean result or an unset path is an error (use
+Same language as `when`, checked on read. Names: `stages` ([below](#what-stages-holds)),
+`endpoints` (in a lifecycle case, [what each endpoint reported](#endpoints)) and `data` (the
+case's data). A non-boolean result or an unset path is an error (use
 `defined()`).
 
 ## What `stages` holds
@@ -279,8 +355,8 @@ files, or no `--case` match.
 Each case prints `ok`, `FAIL` or `ERR` (could not run), its name, level and document count,
 then a lifecycle case's phases, then one line per failure. `--output json` prints
 [one object](cli-json.md#test); `--junit FILE` writes one `testsuite` per file and one
-`testcase` per case, or per phase of a lifecycle case (`web tier: verify`), a skipped phase as
-`skipped`. `--keep` leaves lifecycle environments in place.
+`testcase` per case, or per phase of a lifecycle case (`web tier: verify`) and per endpoint case
+(`web tier: verify: api/database`), a skipped phase or case as `skipped`. `--keep` leaves lifecycle environments in place.
 
 ## Tests in a module
 
@@ -327,5 +403,6 @@ Run before the plan ([pipelines](../operations/running-in-a-pipeline.md)):
 - **Line numbers** for test-file mistakes (paths only, such as `spec.cases[2]`).
 
 See [decision 0037](../decisions/0037-a-test-is-a-document-of-cases-over-compile-and-plan.md)
-[decision 0050](../decisions/0050-a-lifecycle-case-provisions-verifies-and-always-destroys.md)
-and [decision 0053](../decisions/0053-the-run-id-is-carried-in-the-data-and-read-as-meridian-run-id.md).
+[decision 0050](../decisions/0050-a-lifecycle-case-provisions-verifies-and-always-destroys.md),
+[decision 0053](../decisions/0053-the-run-id-is-carried-in-the-data-and-read-as-meridian-run-id.md)
+and [decision 0076](../decisions/0076-a-lifecycle-case-reads-each-case-a-deployed-service-reports.md).

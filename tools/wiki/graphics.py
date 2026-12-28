@@ -714,14 +714,16 @@ def test_flow() -> str:
     # The checks.
     cy = 320
     p.append(heading(40, cy - 12, "Checks, all of them reported"))
-    p.append(card(40, cy, 360, 96, "expect", ["outcome: refused   rule: unsupported-action", "files: {playbook.yml: {contains: …}}", "changes: [{action: create}]  changeCount: 2"], GREEN, 16, 12.5, True))
-    p.append(card(440, cy, 360, 96, "assert", ["stages.web.outcome == 'compiled'", "stages.network.outputs.address != ''", "the one expression language, no script"], GREEN, 16, 12.5, True))
-    p.append(card(840, cy, 320, 96, "report", ["ok / FAIL per case, and per phase;", "--output json: one object;", "--junit FILE: a testcase per phase"], WHITE, 16, 12.5))
+    p.append(card(40, cy, 270, 96, "expect", ["outcome: refused", "files: {playbook.yml: {contains: …}}", "changes: [{action: create}]"], GREEN, 16, 12, True))
+    p.append(card(330, cy, 270, 96, "verify.endpoints", ["the app's own case report,", "by url or command;", "each case checked by name"], GREEN, 16, 12, True))
+    p.append(card(620, cy, 270, 96, "assert", ["stages.network.outputs.address", "endpoints.api.cases.database", "one expression language"], GREEN, 16, 12, True))
+    p.append(card(910, cy, 250, 96, "report", ["ok / FAIL per case, phase", "and endpoint case;", "--output json, --junit"], WHITE, 16, 12))
     p.append(flow(f"M790 270L790 {cy}", GREEN, delay=2.0, seconds=1.6))
-    p.append(flow(f"M400 {cy + 48}L440 {cy + 48}", GREEN, delay=2.4, seconds=1.6))
-    p.append(flow(f"M800 {cy + 48}L840 {cy + 48}", WHITE, delay=2.8, seconds=1.6))
+    p.append(flow(f"M310 {cy + 48}L330 {cy + 48}", GREEN, delay=2.4, seconds=1.6))
+    p.append(flow(f"M600 {cy + 48}L620 {cy + 48}", GREEN, delay=2.6, seconds=1.6))
+    p.append(flow(f"M890 {cy + 48}L910 {cy + 48}", WHITE, delay=2.8, seconds=1.6))
     p.append(caption(W, H, "Nothing is recorded in the project's state. A lifecycle case always destroys what it applied, unless --keep."))
-    return doc(W, H, "meridian test: a Test document names documents and cases; each case compiles, plans, or applies and destroys them with its data in a scratch directory and checks the outcome, the files, the refusal, the changes and the outputs", "".join(p))
+    return doc(W, H, "meridian test: a Test document names documents and cases; each case compiles, plans, or applies and destroys them with its data in a scratch directory and checks the outcome, the files, the refusal, the changes, the outputs and each case the deployed services report", "".join(p))
 
 
 def analyzers_flow() -> str:
