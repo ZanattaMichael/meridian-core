@@ -19,11 +19,14 @@ order given.
 - **A directory is a path a document command takes**: `validate`, `compile`, `plan`,
   `apply`, `drift`, `rollback`, `destroy`, `inspect`, `migrate`, `secret check` and
   `secret set`.
-- **What it gives**: the files directly in it named `*.yaml`, `*.yml` or `*.json` whose text
-  carries a `meridian/` `apiVersion`, sorted by name. Not taken: data files (no
-  `apiVersion`), tests, labs and module manifests (as `meridian fmt` skips them), stored
-  teardowns (`*.teardown.*`, reached through their source, decision 0062) and
+- **What it gives**: the files directly in it named `*.yaml`, `*.yml` or `*.json` (any case,
+  links followed) whose text carries a `meridian/` `apiVersion`, sorted by name. Not taken:
+  data files (no `apiVersion`), tests, labs and module manifests (as `meridian fmt` skips
+  them), stored teardowns (`*.teardown.*`, reached through their source, decision 0062) and
   subdirectories.
+- **A file that looks like a stage but does not read as one is an error**: an `apiVersion`
+  key misspelt or naming another version than `meridian/`, or a file that is not text. A
+  stage never drops out of a run unseen.
 - **A directory with no document is an error.**
 - **A saved plan records the files**, so `apply DIR --plan FILE` matches the plan only while
   the directory holds the same files.

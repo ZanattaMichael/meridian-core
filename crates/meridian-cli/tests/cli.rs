@@ -798,7 +798,8 @@ spec:
 "#;
     fs::write(workflow.join("a-app.yaml"), after_network).unwrap();
     fs::write(workflow.join("b-web.yml"), web).unwrap();
-    fs::write(workflow.join("c-network.yaml"), network).unwrap();
+    // The extension in any case.
+    fs::write(workflow.join("c-network.YAML"), network).unwrap();
     // Not documents: values for --data, notes, and a directory inside.
     fs::write(workflow.join("site.data.yaml"), "env: dev\n").unwrap();
     fs::write(workflow.join("README.md"), "# notes\n").unwrap();
@@ -850,4 +851,61 @@ spec:
         "{}",
         stderr(&empty)
     );
+}
+
+#[test]
+fn a_misspelt_document_in_a_directory_is_refused_not_left_out() {
+    // A stage whose apiVersion is mistyped would otherwise drop out of the
+    // run, and a destroy would leave what it made behind.
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("directory-misspelt");
+    let _ = fs::remove_dir_all(&dir);
+    let workflow = dir.join("workflow");
+    fs::create_dir_all(&workflow).unwrap();
+    let (network, web) = WORKFLOW.split_once("---\n").unwrap();
+    fs::write(workflow.join("network.yaml"), network).unwrap();
+    fs::write(
+        workflow.join("web.yaml"),
+        web.replace("apiVersion: meridian/v1", "apiVersion: merdian/v1"),
+    )
+    .unwrap();
+    fs::write(
+        workflow.join("extra.yaml"),
+        web.replace("apiVersion: meridian/v1", "apiversion: meridian/v1"),
+    )
+    .unwrap();
+    // Read by `meridian test`, not a stage: taken by neither.
+    fs::write(
+        workflow.join("site.test.yaml"),
+        "apiVersion: meridian/v1\nkind: Test\nmetadata:\n  name: t\n",
+    )
+    .unwrap();
+    for command in ["validate", "plan", "destroy"] {
+        let out = meridian(&dir, &[command, "workflow"]);
+        assert!(!out.status.success(), "{command}: {}", stdout(&out));
+        let err = stderr(&out).replace('\\', "/");
+        assert!(
+            err.contains("workflow holds 2 files that cannot be read as a Meridian document")
+                && err.contains("workflow/web.yaml: `apiVersion: merdian/v1` is not")
+                && err.contains("workflow/extra.yaml: `apiversion: meridian/v1` is not")
+                && !err.contains("site.test.yaml"),
+            "{command}: {err}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stage_linked_into_a_directory_is_part_of_its_workflow() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("directory-linked");
+    let _ = fs::remove_dir_all(&dir);
+    let (workflow, shared) = (dir.join("workflow"), dir.join("shared"));
+    fs::create_dir_all(&workflow).unwrap();
+    fs::create_dir_all(&shared).unwrap();
+    let (network, web) = WORKFLOW.split_once("---\n").unwrap();
+    fs::write(shared.join("network.yaml"), network).unwrap();
+    std::os::unix::fs::symlink(shared.join("network.yaml"), workflow.join("network.yaml")).unwrap();
+    fs::write(workflow.join("web.yaml"), web).unwrap();
+    let out = meridian(&dir, &["validate", "workflow"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(stdout(&out), "2 documents valid\n");
 }

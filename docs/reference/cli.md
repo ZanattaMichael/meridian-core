@@ -47,8 +47,10 @@ Every command takes `--output text|json` ([objects](cli-json.md)).
 The files given to one command are one workflow. A file may hold several documents
 (`---` separates them), or each document may have a file of its own. A directory stands
 for the documents directly in it, in file-name order: `*.yaml`, `*.yml` and `*.json` files
-with a `meridian/` `apiVersion`. Data files, stored teardowns, tests, labs, module manifests
-and subdirectories are not taken. A directory with no document is an error.
+(extension in any case, symbolic links followed) with a `meridian/` `apiVersion`. Data
+files (no `apiVersion`), stored teardowns, tests, labs, module manifests and subdirectories
+are not taken. A file whose `apiVersion` is misspelt or not Meridian's, or that is not text,
+is an error naming the file, as is a directory with no document.
 
 ```
 meridian apply examples/workflow/windows-web/

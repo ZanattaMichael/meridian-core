@@ -5,12 +5,14 @@ use crate::*;
 
 /// The files a command's paths name (decision 0085). A file is taken as
 /// given. A directory gives the Meridian documents directly in it, in file
-/// name order: `*.yaml`, `*.yml` and `*.json` files whose text carries a
-/// `meridian/` apiVersion, other than a module manifest, a test or a lab.
-/// Data files carry no apiVersion, so they are not taken. A teardown stored
-/// beside its source is reached through the source, so it is not taken
-/// either. Directories inside it are not searched: a directory is one
-/// workflow.
+/// name order: `*.yaml`, `*.yml` and `*.json` files (any case, links
+/// followed) whose text carries a `meridian/` apiVersion, other than a module
+/// manifest, a test or a lab. A file with no `apiVersion` key, such as a data
+/// file, is not taken; one with an apiVersion that is not Meridian's, or that
+/// is not text, is an error, so a misspelt stage never drops out of a run
+/// unseen. A teardown stored beside its source is reached through the source,
+/// so it is not taken. Directories inside it are not searched: a directory is
+/// one workflow.
 pub(crate) fn document_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>, Failure> {
     let mut files = Vec::new();
     for path in paths {
@@ -21,25 +23,44 @@ pub(crate) fn document_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>, Failure>
         let shown = path.display();
         let reading = |e: std::io::Error| Failure::Message(format!("reading {shown}: {e}"));
         let mut found: Vec<PathBuf> = Vec::new();
+        let mut refused: Vec<String> = Vec::new();
         for entry in std::fs::read_dir(path).map_err(reading)? {
-            let entry = entry.map_err(reading)?;
-            let file = entry.path();
-            let named_as_document = matches!(
-                file.extension().and_then(|e| e.to_str()),
-                Some("yaml" | "yml" | "json")
-            );
-            if !entry.file_type().map_err(reading)?.is_file()
-                || !named_as_document
-                || is_teardown_file(&file)
-            {
+            let file = entry.map_err(reading)?.path();
+            let named_as_document = file.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                ["yaml", "yml", "json"]
+                    .iter()
+                    .any(|x| e.eq_ignore_ascii_case(x))
+            });
+            // `is_file` follows a link, so a stage shared between workflows
+            // by a symbolic link is taken.
+            if !file.is_file() || !named_as_document || is_teardown_file(&file) {
                 continue;
             }
-            // A file that is not text is not a document of ours.
-            if std::fs::read_to_string(&file)
-                .is_ok_and(|text| meridian_tooling::check::is_meridian(&text))
-            {
-                found.push(file);
+            match std::fs::read_to_string(&file) {
+                Ok(text) if meridian_tooling::check::is_meridian(&text) => found.push(file),
+                Ok(text) => match api_version_of(&text) {
+                    // A data file.
+                    None => {}
+                    // Written right but not taken: a module manifest, a
+                    // test or a lab.
+                    Some((key, version))
+                        if key == "apiVersion" && version.starts_with("meridian/") => {}
+                    Some((key, version)) => refused.push(format!(
+                        "{}: `{key}: {version}` is not a Meridian document's \
+                         `apiVersion: meridian/v1`; correct it, or move the file out of {shown}",
+                        file.display()
+                    )),
+                },
+                Err(e) => refused.push(format!("{}: {e}", file.display())),
             }
+        }
+        if !refused.is_empty() {
+            refused.sort();
+            return Err(Failure::Message(format!(
+                "{shown} holds {} that cannot be read as a Meridian document:\n  {}",
+                count(refused.len(), "file"),
+                refused.join("\n  ")
+            )));
         }
         if found.is_empty() {
             return Err(Failure::Message(format!(
@@ -51,6 +72,21 @@ pub(crate) fn document_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>, Failure>
         files.extend(found);
     }
     Ok(files)
+}
+
+/// The first `apiVersion` key in the text, matched in any case and at any
+/// indent, as it is written, with its value; `None` when no line names one.
+fn api_version_of(text: &str) -> Option<(String, String)> {
+    text.lines().find_map(|line| {
+        let line = line.trim_start_matches(['{', ' ', '\t', '"', '\'', '-']);
+        let key = line.get(..10)?;
+        key.eq_ignore_ascii_case("apiversion").then(|| {
+            let value = line[10..]
+                .trim_start_matches(['"', '\'', ' ', ':', '\t'])
+                .trim_end_matches([',', ' ', '"', '\'']);
+            (key.to_owned(), value.to_owned())
+        })
+    })
 }
 
 /// Reads and validates the documents. Every problem is reported, each at its
