@@ -51,7 +51,10 @@ MERIDIAN_TEST_REAL_ANSIBLE=1 cargo test -p meridian-target-ansible --test real -
 [Schema export](../tooling/schema-sync.md) tests use the same switch: against the installed
 tool for terraform, opentofu, kubernetes, helm, pulumi, dsc, ansible, puppet, openvox, chef
 and salt; against the vendor's published file for cloudformation, bicep, arm, cloud-init and
-docker. Docker also checks compiler attribute names against the Compose schema.
+docker. Docker also checks compiler attribute names against the Compose schema. A file
+test skips with a `::warning::` annotation only when the publisher cannot be reached or
+answers a 5xx or a 429 and no copy is kept (`meridian_sdk::fetch::unavailable`); the skip
+says nothing about the attributes, and any other fetch error fails.
 
 ## The vertical slice
 

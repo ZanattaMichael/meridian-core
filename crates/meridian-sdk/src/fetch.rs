@@ -14,10 +14,14 @@
 //!   the file changed (`If-None-Match`) and downloads nothing when it has
 //!   not.
 //! - **A copy already in the work directory stands in when the network
-//!   does not answer**, and the export says so in a note, so a sync on a
-//!   machine that is offline for the moment does not lose what the last
-//!   one fetched. There is no copy the first time, and then the sync fails
-//!   for that target, as a tool that cannot be run would.
+//!   does not answer, or the server answers that it is unavailable** (a
+//!   5xx or a 429), and the export says so in a note, so a sync on a
+//!   machine that is offline for the moment, or against a publisher that is
+//!   down, does not lose what the last one fetched. Any other status, such
+//!   as a 404, is an error even with a copy, since the address may have
+//!   moved. There is no copy the first time, and then the sync fails for
+//!   that target, as a tool that cannot be run would; [`unavailable`] tells
+//!   that failure apart from the others.
 //! - **What was read is pinned by its SHA-256**, so `meridian.lock` tells a
 //!   cache made from one revision of the file apart from another, as it
 //!   tells provider versions apart.
@@ -34,6 +38,48 @@ use crate::{Log, RunError};
 /// the Azure index is ten); this is generous.
 pub const MAX_FETCHED_BYTES: u64 = 256 << 20;
 
+/// Words every error message for a publisher that could not be reached or
+/// answered that it is unavailable carries, when no copy stood in. See
+/// [`unavailable`].
+const UNAVAILABLE: &str = "the server could not be reached or is unavailable";
+
+/// `true` when `e` came from [`fetch`] because the server could not be
+/// reached, or answered a 5xx or a 429, and no copy was on disk to stand
+/// in: a failure of the publisher, not of the address or the file. A real
+/// tool test skips on it; any other fetch error is a failure.
+pub fn unavailable(e: &RunError) -> bool {
+    e.msg.contains(UNAVAILABLE)
+}
+
+/// What a fetch does with a status the server answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusAction {
+    /// 2xx: read the body, keep it and pin it.
+    Download,
+    /// Use the copy on disk; `note` when the server answered an error.
+    Reuse { note: bool },
+    /// Fail; `unavailable` when the cause is the publisher (5xx, 429).
+    Fail { unavailable: bool },
+}
+
+/// `true` for a status that says the server cannot serve for now: a 5xx,
+/// or 429 (rate limited).
+pub fn transient_status(status: u16) -> bool {
+    status == 429 || (500..600).contains(&status)
+}
+
+/// The rule [`fetch`] follows for `status`, given whether a copy is kept.
+pub fn status_action(status: u16, kept: bool) -> StatusAction {
+    match status {
+        200..=299 => StatusAction::Download,
+        304 if kept => StatusAction::Reuse { note: false },
+        s if transient_status(s) && kept => StatusAction::Reuse { note: true },
+        s => StatusAction::Fail {
+            unavailable: transient_status(s),
+        },
+    }
+}
+
 /// A file fetched into a work directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fetched {
@@ -44,10 +90,10 @@ pub struct Fetched {
     /// The SHA-256 of the contents, lower-case hex, for a pin.
     pub sha256: String,
     /// `true` when the copy already on disk was used: the server said it
-    /// had not changed, or could not be reached.
+    /// had not changed, could not be reached, or answered a 5xx or a 429.
     pub reused: bool,
     /// What the operator should know, when the copy on disk stood in for
-    /// a server that could not be reached.
+    /// a server that could not be reached or answered an error.
     pub note: Option<String>,
 }
 
@@ -60,7 +106,8 @@ impl Fetched {
 }
 
 /// Fetches `url` into `work_dir/name`, or reuses the copy there when the
-/// server says it is unchanged or cannot be reached. `what` names the file
+/// server says it is unchanged, cannot be reached, or answers a 5xx or a
+/// 429. `what` names the file
 /// in messages, such as "the CloudFormation resource schemas".
 pub fn fetch(
     url: &str,
@@ -110,22 +157,37 @@ pub fn fetch(
                     Ok(done(path, bytes, true, Some(note)))
                 }
                 None => Err(RunError::new(format!(
-                    "{what} could not be fetched from {url}: {e}"
+                    "{what} could not be fetched from {url}: {UNAVAILABLE} ({e})"
                 ))),
             };
         }
     };
     let status = response.status().as_u16();
-    if status == 304 {
-        if let Some(bytes) = kept {
-            log.out(&format!("{what}: unchanged since the last sync"));
-            return Ok(done(path, bytes, true, None));
+    match status_action(status, kept.is_some()) {
+        StatusAction::Download => {}
+        StatusAction::Reuse { note } => {
+            let bytes = kept.unwrap_or_default();
+            if !note {
+                log.out(&format!("{what}: unchanged since the last sync"));
+                return Ok(done(path, bytes, true, None));
+            }
+            let note = format!(
+                "{what} could not be fetched: {url} answered {status}; the copy from the last \
+                 sync was used"
+            );
+            log.err(&note);
+            return Ok(done(path, bytes, true, Some(note)));
         }
-    }
-    if !(200..300).contains(&status) {
-        return Err(RunError::new(format!(
-            "{what} could not be fetched: {url} answered {status}"
-        )));
+        StatusAction::Fail { unavailable } => {
+            let cause = if unavailable {
+                format!(" ({UNAVAILABLE})")
+            } else {
+                String::new()
+            };
+            return Err(RunError::new(format!(
+                "{what} could not be fetched: {url} answered {status}{cause}"
+            )));
+        }
     }
     let etag = response
         .headers()
@@ -210,6 +272,7 @@ mod tests {
         let url = "https://localhost:9/nothing.json";
         let e = fetch(url, &dir, "nothing.json", "the file", &NoLog).unwrap_err();
         assert!(e.msg.contains("could not be fetched"), "{}", e.msg);
+        assert!(unavailable(&e), "{}", e.msg);
         // A kept copy stands in, with a note.
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("nothing.json"), b"{}").unwrap();
@@ -219,6 +282,66 @@ mod tests {
         assert!(fetched.note.as_deref().unwrap().contains("last sync"));
         assert_eq!(fetched.pin(), "sha256:44136fa355b3");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_5xx_or_429_reuses_a_kept_copy_with_a_note() {
+        for status in [500, 502, 503, 504, 599, 429] {
+            assert_eq!(
+                status_action(status, true),
+                StatusAction::Reuse { note: true },
+                "{status}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_5xx_or_429_with_no_copy_fails_as_unavailable() {
+        for status in [500, 503, 429] {
+            assert_eq!(
+                status_action(status, false),
+                StatusAction::Fail { unavailable: true },
+                "{status}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_4xx_fails_even_with_a_kept_copy() {
+        for status in [400, 403, 404, 410, 418] {
+            for kept in [true, false] {
+                assert_eq!(
+                    status_action(status, kept),
+                    StatusAction::Fail { unavailable: false },
+                    "{status} kept={kept}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_2xx_downloads_and_a_304_reuses_quietly() {
+        assert_eq!(status_action(200, true), StatusAction::Download);
+        assert_eq!(status_action(200, false), StatusAction::Download);
+        assert_eq!(
+            status_action(304, true),
+            StatusAction::Reuse { note: false }
+        );
+        // A 304 with nothing kept cannot be served from disk.
+        assert_eq!(
+            status_action(304, false),
+            StatusAction::Fail { unavailable: false }
+        );
+    }
+
+    #[test]
+    fn only_a_publisher_failure_reads_as_unavailable() {
+        assert!(!unavailable(&RunError::new(
+            "the file could not be fetched: https://x/y answered 404"
+        )));
+        assert!(unavailable(&RunError::new(format!(
+            "the file could not be fetched: https://x/y answered 503 ({UNAVAILABLE})"
+        ))));
     }
 
     #[test]
