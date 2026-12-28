@@ -37,6 +37,7 @@ MERIDIAN_TEST_REAL_ANSIBLE=1 cargo test -p meridian-target-ansible --test real -
 | `docker` | `docker.yml` | the Docker daemon and Compose | `MERIDIAN_TEST_REAL_DOCKER=1` |
 | `dsc` | `dsc.yml` | PowerShell, DscPipelineRunner and DSC v3 on Linux; the plugin's runner with DSC v2 and DSC v3, and real Windows resources, [on Windows](#dsc) | `MERIDIAN_TEST_REAL_DSC=1` |
 | `helm` | `helm.yml` | `helm`, `kustomize` and a kind cluster | none: `-- --ignored` alone runs them |
+| `hyperv` | `hyperv.yml` | PowerShell 7 on Linux and Windows running the plugin's script, with Hyper-V's cmdlets mocked; no real Hyper-V host yet (hosted runners have no nested virtualisation) | `MERIDIAN_TEST_PWSH=pwsh` |
 | `kubernetes` | `kubernetes.yml` | `kubectl` and a kind cluster | `MERIDIAN_TEST_REAL_KUBECTL=1` |
 | `nomad` | `nomad.yml` | `nomad agent -dev` (Nomad 2.1.1, `raw_exec` jobs) | `MERIDIAN_TEST_REAL_NOMAD=1` |
 | `opentofu` | `opentofu.yml` | `tofu` | `MERIDIAN_TEST_REAL_TOFU=tofu` |

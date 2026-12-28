@@ -67,6 +67,7 @@ The same resource compiles for any of them. `cloud-init` applies them once, on f
 | `arm` | the Azure type; the API version is the `apiVersion` param | `Microsoft.Network/publicIPAddresses` |
 | `packer` | the part of a build, then Packer's own type | `source.amazon-ebs`, `provisioner.shell` |
 | `pulumi` | the Pulumi type token | `aws:ec2:Instance` |
+| `hyperv` | the Hyper-V object, named after its cmdlet noun | `vmSwitch`, `vhd`, `virtualMachine` |
 | `kubernetes` | API version and kind | `apps/v1/Deployment` |
 | `helm` | API version and kind, the same as `kubernetes` | `apps/v1/Deployment` |
 | `nomad` | `job`, its params Nomad's JSON job specification | `job` |
@@ -84,7 +85,7 @@ Most passthrough targets also take a **settings resource** with a fixed type nam
 - `dsc` uses `spec.settings` instead.
 - `helm` has four: `values`, `chart`, `release` and `kustomization`.
 - `arm` also has `parameter`, a template parameter.
-- `packer` and `nomad` have none.
+- `packer`, `hyperv` and `nomad` have none.
 - `terraform` and `opentofu` have none; their `provider` and `backend` resources, and
   `opentofu`'s `encryption`, `variable` and `local`, become configuration blocks.
 

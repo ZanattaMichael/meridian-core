@@ -134,6 +134,7 @@ flowchart TD
 | position in the file | `ansible`, `chef` | nothing written; the resources are emitted in order |
 | declared relationships | `puppet`, `openvox`, `salt`, `dsc`, `terraform`, `opentofu`, `pulumi`, `cloudformation`, `bicep`, `arm`, `podman` | the tool's own keyword |
 | its own rules | `docker` | `depends_on` between services |
+| nothing: Meridian runs the steps | `hyperv` | the order Meridian makes objects in, and removes them last first |
 | the fixed shape of a build | `packer` | the order of the provisioners and the chain of post-processors; a dependency that contradicts the shape is refused |
 | the stages of a first boot | `cloud-init` | nothing written; a dependency that points backwards through the stages is refused |
 | nothing | `kubernetes` | Meridian applies the manifests in waves and waits for each wave |

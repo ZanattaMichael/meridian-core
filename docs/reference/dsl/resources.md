@@ -38,7 +38,7 @@ tool needs another spelling, the target derives it and reports your id:
 | `cloudformation` | a logical id of letters and digits: `web_vm` is written `WebVm` |
 | `kubernetes` | the object's name when `metadata.name` is not given, with underscores as hyphens: `web_config` is `web-config` |
 | `nomad` | the job's `ID` when the job gives none |
-| `terraform`, `opentofu`, `pulumi`, `bicep`, `arm`, `docker` | used as written |
+| `terraform`, `opentofu`, `pulumi`, `bicep`, `arm`, `docker`, `hyperv` | used as written |
 
 An id is local to its document.
 
@@ -76,7 +76,7 @@ warning. Other targets will move the same way.
 
 ## `state`
 
-Optional. Only the shared configuration management types use it:
+Optional. The shared configuration management types use it, and `hyperv`:
 
 | Type | States |
 |---|---|
@@ -85,6 +85,7 @@ Optional. Only the shared configuration management types use it:
 | `file` | `present` (default) or `file`, `directory`, `absent` |
 | `user`, `group` | `present` (default), `absent` |
 | `exec` | none |
+| `hyperv`'s `vmSwitch`, `vhd`, `virtualMachine` | `present` (default), `absent` |
 
 Left out, the type's default applies. An unsupported state is refused:
 

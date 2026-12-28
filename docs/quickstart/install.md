@@ -142,6 +142,7 @@ meridian-target-cloudformation
 meridian-target-docker
 meridian-target-dsc
 meridian-target-helm
+meridian-target-hyperv
 meridian-target-kubernetes
 meridian-target-nomad
 meridian-target-opentofu
@@ -228,6 +229,7 @@ Compiling needs only Meridian. Planning and applying need the tool installed:
 | `arm` | the `az` command line |
 | `packer` | `packer` 1.7 or later |
 | `pulumi` | `pulumi` |
+| `hyperv` | PowerShell 7 (`pwsh`) and the Hyper-V module, on the Hyper-V host or on a machine that reaches it by PowerShell remoting |
 | `vsphere` | `tofu`, version 1.8 or later, and a vCenter Server |
 | `docker` | `docker` with the Compose plugin |
 | `podman` | `podman` 4.4 or later on a Linux host with systemd |

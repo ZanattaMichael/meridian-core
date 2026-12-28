@@ -782,6 +782,10 @@
               "description": "helm (container-orchestration)"
             },
             {
+              "const": "hyperv",
+              "description": "hyperv (infrastructure-as-code)"
+            },
+            {
               "const": "kubernetes",
               "description": "kubernetes (container-orchestration)"
             },
@@ -1089,6 +1093,27 @@
               "resources": {
                 "items": {
                   "$ref": "#/definitions/Resource.helm"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "target": {
+                "const": "hyperv"
+              }
+            },
+            "required": [
+              "target"
+            ]
+          },
+          "then": {
+            "properties": {
+              "resources": {
+                "items": {
+                  "$ref": "#/definitions/Resource.hyperv"
                 }
               }
             }
@@ -1470,6 +1495,10 @@
               "description": "helm (container-orchestration)"
             },
             {
+              "const": "hyperv",
+              "description": "hyperv (infrastructure-as-code)"
+            },
+            {
               "const": "kubernetes",
               "description": "kubernetes (container-orchestration)"
             },
@@ -1778,6 +1807,27 @@
               "resources": {
                 "items": {
                   "$ref": "#/definitions/Resource.helm"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "target": {
+                "const": "hyperv"
+              }
+            },
+            "required": [
+              "target"
+            ]
+          },
+          "then": {
+            "properties": {
+              "resources": {
+                "items": {
+                  "$ref": "#/definitions/Resource.hyperv"
                 }
               }
             }
@@ -6227,6 +6277,280 @@
                   "pattern": "^.+\\/.+$"
                 }
               ]
+            }
+          }
+        }
+      ]
+    },
+    "Resource.hyperv": {
+      "description": "A resource of the hyperv target.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/Resource"
+        },
+        {
+          "properties": {
+            "type": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "vhd",
+                    "virtualMachine",
+                    "vmSwitch"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "vhd"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A virtual hard disk file (`New-VHD`). Made when it has a `sizeBytes` or a `parentPath`; otherwise only used, and never removed. Reads: `${id.path}`.",
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "properties": {
+                  "parentPath": {
+                    "description": "The parent of a differencing disk: a path, or a reference to a `vhd`: `${base}`.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "path": {
+                    "description": "The disk's file on the host, ending `.vhdx` or `.vhd`: `D:\\VMs\\web.vhdx`.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "sizeBytes": {
+                    "description": "The disk's size: bytes, or text such as `40GB`. It can grow, never shrink."
+                  },
+                  "type": {
+                    "description": "`Dynamic` (the default), `Fixed`, or `Differencing` (the default with `parentPath`).",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ],
+                    "enum": [
+                      "Differencing",
+                      "Dynamic",
+                      "Fixed"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "path"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "present",
+                  "absent"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "virtualMachine"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A Hyper-V virtual machine (`New-VM`). Reads: `${id.id}`, `${id.privateAddress}`.",
+            "properties": {
+              "params": {
+                "properties": {
+                  "dynamicMemory": {
+                    "description": "Whether Hyper-V may give the machine more or less memory as it runs.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
+                  "generation": {
+                    "description": "`2` (the default, UEFI) or `1` (BIOS). Changing it replaces the machine.",
+                    "type": [
+                      "integer",
+                      "string"
+                    ]
+                  },
+                  "memoryStartupBytes": {
+                    "description": "The memory the machine starts with: bytes, or text such as `4GB`. `1GB` unless given."
+                  },
+                  "name": {
+                    "description": "The machine's name. The resource's id unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "notes": {
+                    "description": "Notes Hyper-V keeps with the machine.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "path": {
+                    "description": "Where Hyper-V keeps the machine's configuration; the host's default unless given. Read only when the machine is made.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "processorCount": {
+                    "description": "How many virtual processors.",
+                    "type": [
+                      "integer",
+                      "string"
+                    ]
+                  },
+                  "running": {
+                    "description": "Whether the machine should be running. True unless given.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
+                  "secureBoot": {
+                    "description": "Whether UEFI Secure Boot is on. Generation 2 only.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
+                  "switch": {
+                    "description": "The switch the machine's network adapter is connected to: a name, or a reference to a `vmSwitch`: `${lan}`.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "vhd": {
+                    "description": "The disk the machine boots from: a path, or a reference to a `vhd`: `${disk}`.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "waitForAddress": {
+                    "description": "Whether apply waits for the running machine to report an address. True unless given; when false, reading `${id.privateAddress}` is refused.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "state": {
+                "enum": [
+                  "present",
+                  "absent"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "vmSwitch"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A Hyper-V virtual switch (`New-VMSwitch`). Reads: `${id.id}`.",
+            "properties": {
+              "params": {
+                "properties": {
+                  "allowManagementOS": {
+                    "description": "Whether the host itself keeps a connection through an `External` switch.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
+                  "name": {
+                    "description": "The switch's name. The resource's id unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "netAdapterName": {
+                    "description": "The host's network adapter an `External` switch is bound to, by name.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "notes": {
+                    "description": "Notes Hyper-V keeps with the switch.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "switchType": {
+                    "description": "`Internal` (the default), `Private`, or `External` with `netAdapterName`.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ],
+                    "enum": [
+                      "External",
+                      "Internal",
+                      "Private"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "state": {
+                "enum": [
+                  "present",
+                  "absent"
+                ]
+              }
             }
           }
         }

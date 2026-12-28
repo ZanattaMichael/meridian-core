@@ -1,0 +1,47 @@
+# A web machine on a Hyper-V host: an internal switch, a differencing disk
+# on a prepared Ubuntu template, and a generation 2 machine booting from it.
+#
+# The template is only used: it has no size or parent, so Meridian checks it
+# is there and never removes it. Apply waits for the machine to report an
+# address, which the next stage configures it at.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: lab-web
+spec:
+  target: hyperv
+  resources:
+    - id: lan
+      type: vmSwitch
+      params:
+        name: lab-lan
+        switchType: Internal
+
+    - id: template
+      type: vhd
+      params:
+        path: D:\Templates\ubuntu-24.04.vhdx
+
+    - id: disk
+      type: vhd
+      params:
+        path: D:\VMs\web-01.vhdx
+        parentPath: ${template}
+
+    - id: web
+      type: virtualMachine
+      params:
+        name: web-01
+        generation: 2
+        processorCount: 2
+        memoryStartupBytes: 4GB
+        secureBoot: false
+        vhd: ${disk}
+        switch: ${lan}
+        notes: Managed by Meridian.
+
+  outputs:
+    - name: web_address
+      value: ${web.privateAddress}
+    - name: web_id
+      value: ${web.id}

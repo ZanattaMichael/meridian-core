@@ -159,8 +159,8 @@ def heading(x: float, y: float, value: str, colour: str = LINE, anchor: str = "s
 # ---------------------------------------------------------------------------
 
 CATEGORIES = [
-    ("Infrastructure as code", IAC, ["terraform", "opentofu", "cloudformation", "bicep", "arm", "pulumi", "packer", "vsphere"],
-     ["terraform", "tofu", "aws", "az", "pulumi", "packer"]),
+    ("Infrastructure as code", IAC, ["terraform", "opentofu", "cloudformation", "bicep", "arm", "pulumi", "packer", "vsphere", "hyperv"],
+     ["terraform", "tofu", "aws", "az", "pulumi", "packer", "pwsh"]),
     ("Configuration management", CM, ["ansible", "puppet", "openvox", "chef", "salt", "dsc", "cloud-init"],
      ["ansible-playbook", "puppet apply", "chef-client", "salt-call", "Invoke-DscRunner"]),
     ("Containers", CON, ["docker", "podman"], ["docker compose", "podman", "systemctl"]),
@@ -512,7 +512,7 @@ def plugin_categories() -> str:
     p.append(card(40, 312, 320, 100, "kind: Workflow", ["in what order, on what, with what gates?", "steps over the other documents;", "an engine's job runs each step"], PIPE, 18, 13.5))
     p.append(heading(560, 40, "Five categories a plugin can declare"))
     cats = [
-        ("Infrastructure as code", IAC, "terraform, opentofu, cloudformation, bicep, arm, pulumi, packer, vsphere", 52),
+        ("Infrastructure as code", IAC, "terraform, opentofu, cloudformation, bicep, arm, pulumi, packer, vsphere, hyperv", 52),
         ("Containers", CON, "docker takes either kind; podman", 122),
         ("Orchestration", ORC, "kubernetes, helm, nomad", 192),
         ("Configuration management", CM, "ansible, puppet, openvox, chef, salt, dsc, cloud-init", 262),

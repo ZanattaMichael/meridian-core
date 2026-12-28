@@ -111,6 +111,15 @@ for each target by name.
 | `kubectl` | `MERIDIAN_KUBECTL` | `kubectl` | The `kubectl` program that reads outputs, when it is not on `PATH`. Shared with the kubernetes target. |
 | `kubectl-args` | `MERIDIAN_KUBECTL_ARGS` | none | Extra arguments for every `kubectl` call, split like a shell command line: `--context prod`. Shared with the kubernetes target. |
 
+## [hyperv](../targets/hyperv.md)
+
+| Setting | Variable | Default | What it does |
+|---|---|---|---|
+| `program` | `MERIDIAN_HYPERV` | `pwsh` | The PowerShell 7 program to run, when it is not `pwsh` on `PATH`. |
+| `args` | `MERIDIAN_HYPERV_ARGS` | none | Extra arguments for PowerShell, before `-File`, split like a shell command line. |
+| `host` | `MERIDIAN_HYPERV_HOST` | none | The Hyper-V host to reach through PowerShell remoting (`-ComputerName`), as the identity Meridian runs as. Empty: this machine. |
+| `address-wait` | `MERIDIAN_HYPERV_ADDRESS_WAIT` | `300` | How many seconds an apply waits for a running machine to report an address before failing it as `timed-out`. |
+
 ## [kubernetes](../targets/kubernetes.md)
 
 | Setting | Variable | Default | What it does |
