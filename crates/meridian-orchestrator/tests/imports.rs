@@ -598,3 +598,48 @@ fn a_sensitive_import_is_left_out_of_the_recorded_inputs_hash() {
     );
     assert_eq!(sensitive, (String::new(), String::new()));
 }
+
+/// A plugin that runs past its `outputs` deadline leaves the outputs
+/// unknown, as any failure to read them does, and the plan says why
+/// instead of deferring in silence (issue 342).
+#[test]
+fn an_outputs_read_past_its_deadline_is_a_warning() {
+    let mut env: Vec<(String, String)> = std::env::vars().collect();
+    env.push(("FAKE_OUTPUTS".to_owned(), "hang".to_owned()));
+    let mut registry = Registry::new();
+    let dir = meridian_target_fake::plugin_dir();
+    registry
+        .discover(
+            dir.to_str().unwrap(),
+            &StartOptions {
+                env: Some(env),
+                deadlines: meridian_plugin_host::Deadlines {
+                    outputs: std::time::Duration::from_millis(200),
+                    ..meridian_plugin_host::Deadlines::default()
+                },
+                ..StartOptions::default()
+            },
+        )
+        .expect("the fake plugin loads");
+    let options = options("outputs-deadline");
+    let workflow = bundle(&APP_AND_NETWORK.replace("OUTPUT", "address"));
+
+    let plan = run(&workflow, &registry, Mode::Plan, &options, &mut Quiet);
+    assert!(plan.succeeded(), "{plan:?}");
+    assert!(matches!(
+        stage(&plan, "app").outcome,
+        Outcome::Deferred { .. }
+    ));
+    let warned: Vec<&String> = plan
+        .warnings
+        .iter()
+        .filter(|w| w.starts_with("the outputs of"))
+        .collect();
+    assert_eq!(warned.len(), 1, "one warning, once: {:?}", plan.warnings);
+    assert!(
+        warned[0].contains("no answer to outputs after")
+            && warned[0].contains("may still be running"),
+        "the deadline message is carried: {}",
+        warned[0]
+    );
+}

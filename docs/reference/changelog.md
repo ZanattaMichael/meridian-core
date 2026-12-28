@@ -5,6 +5,12 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- A plugin that hangs no longer hangs `meridian`: `emit` and `import` have a 120 s deadline,
+  `export_schemas` 900 s, `outputs` 60 s, `identifiers` and `inspect` 600 s. Past it the call
+  fails with one line naming the call, the target and the seconds waited; a failed `outputs`
+  read in `plan` or `apply` is a warning
+  ([deadlines](../contributing/writing-a-plugin.md#deadlines),
+  [decision 0082](../decisions/0082-every-unary-plugin-call-has-a-deadline.md)).
 - **Breaking:** a credential's `password` or `passphrase` is refused unless the credential says
   `allowPassword: true` (rule `password-not-allowed`,
   [decision 0047](../decisions/0047-credentials-come-from-providers-and-passwords-only-on-request.md)).

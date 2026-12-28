@@ -36,7 +36,9 @@ use meridian_sdk::{
 };
 
 pub use client::{
-    Client, StartOptions, CHECK_TIMEOUT, EVIDENCE_LIMIT, FACTS_TIMEOUT, HANDSHAKE_TIMEOUT,
+    Client, Deadlines, StartOptions, CHECK_TIMEOUT, EMIT_TIMEOUT, EVIDENCE_LIMIT,
+    EXPORT_SCHEMAS_TIMEOUT, FACTS_TIMEOUT, HANDSHAKE_TIMEOUT, IDENTIFIERS_TIMEOUT, IMPORT_TIMEOUT,
+    INSPECT_TIMEOUT, OUTPUTS_TIMEOUT,
 };
 pub use registry::{binary_name, Registry, Target};
 pub use signature::{Policy, PublicKey, SecretKey, Signature, Verification};

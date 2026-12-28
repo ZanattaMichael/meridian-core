@@ -1861,8 +1861,19 @@ impl Run<'_> {
         ) else {
             return;
         };
-        if let Ok(outputs) = target.outputs(&context) {
-            self.learn(source, &outputs);
+        match target.outputs(&context) {
+            Ok(outputs) => self.learn(source, &outputs),
+            // The tool's own answer (nothing applied yet, say) is what
+            // "unknown" already means. A plugin that failed, or ran past
+            // its deadline, is said out loud: the outputs stay unknown
+            // either way, but the operator should know why.
+            Err(meridian_plugin_host::RunFailure::Plugin(why)) => {
+                let warning = format!("the outputs of {source} are unknown: {why}");
+                if !self.warnings.contains(&warning) {
+                    self.warnings.push(warning);
+                }
+            }
+            Err(_) => {}
         }
     }
 
