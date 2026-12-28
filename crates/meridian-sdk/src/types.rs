@@ -124,6 +124,20 @@ pub struct ResourceGraph {
     /// What the document promises to later stages. Only a document that
     /// provisions infrastructure declares any.
     pub outputs: Vec<OutputDeclaration>,
+    /// Every value the document takes from another document, by the name the
+    /// author gave it: an output of a document that runs before it, or a file
+    /// another document compiles to. A target that takes inputs writes its
+    /// tool's own reference for a name into the artifact, and its runner hands
+    /// the value over at run time, so a param can read it as `${name}` without
+    /// the value ever reaching a compiled file. Empty for a document that
+    /// imports nothing, and for a target that takes no inputs: the host sends
+    /// one only to a target whose
+    /// [`Runner::accepts_inputs`](crate::Runner::accepts_inputs) is true.
+    pub imports: Vec<String>,
+    /// The names in [`imports`](Self::imports) whose value is sensitive: an
+    /// import marked `sensitive`, or one of an output its tool marked so. A
+    /// target keeps its tool from printing what reads one.
+    pub sensitive_imports: Vec<String>,
     /// Every secret the resources' params refer to, by the slot a
     /// [`Value::Secret`] in them holds and the name the document declared
     /// it under. Empty for a document without one. The host sends a secret
@@ -199,6 +213,38 @@ impl ResourceGraph {
         out
     }
 
+    /// The same tree with every reference to an imported name written as the
+    /// text `write` gives for it: the reference the tool resolves when it
+    /// runs, such as `{{ user_data }}` for a tool that reads variables.
+    ///
+    /// A reference is rewritten only when it names an import and nothing else
+    /// — `${user_data}`, never `${user_data.id}` — and only when the document
+    /// declares no resource of that name, because a declared resource keeps
+    /// the meaning it has on every target. An emitter calls this before the
+    /// pass that resolves references, and its runner hands the values over
+    /// under the names the document gave them. A document with no imports, and
+    /// a target that takes none, compile exactly as before.
+    pub fn imports_written_as(&self, write: impl Fn(&str) -> String) -> ResourceGraph {
+        if self.imports.is_empty() {
+            return self.clone();
+        }
+        let declared: std::collections::BTreeSet<&str> =
+            self.resources.iter().map(|r| r.id.as_str()).collect();
+        let names: std::collections::BTreeSet<&str> = self
+            .imports
+            .iter()
+            .map(String::as_str)
+            .filter(|name| !declared.contains(name))
+            .collect();
+        let mut out = self.clone();
+        for resource in &mut out.resources {
+            for value in resource.params.values_mut() {
+                *value = crate::expr::imports_written(value, &names, &write);
+            }
+        }
+        out
+    }
+
     /// Renders the tree in a stable textual form, so a test can assert that
     /// what left the host is exactly what reached the plugin.
     pub fn canonical(&self) -> String {
@@ -211,6 +257,14 @@ impl ResourceGraph {
         }
         if !self.settings.is_empty() {
             let _ = writeln!(out, "settings={}", canonical_map(&self.settings));
+        }
+        for name in &self.imports {
+            let sensitive = if self.sensitive_imports.contains(name) {
+                " sensitive"
+            } else {
+                ""
+            };
+            let _ = writeln!(out, "import {name}{sensitive}");
         }
         for s in &self.secrets {
             let _ = writeln!(out, "secret {} slot={}", s.name, s.secret.slot());
@@ -661,5 +715,96 @@ fn adopt_suffix(adopt: &str) -> String {
         String::new()
     } else {
         format!(" adopt={adopt}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    /// A graph whose one resource, `unit`, sets `content` to `content`, with
+    /// the given imports and any other resources beside it.
+    fn graph(imports: &[&str], content: &str, also: Vec<Resource>) -> ResourceGraph {
+        let mut resources = vec![Resource {
+            id: "unit".to_owned(),
+            r#type: "file".to_owned(),
+            params: BTreeMap::from([("content".to_owned(), Value::String(content.to_owned()))]),
+            ..Resource::default()
+        }];
+        resources.extend(also);
+        ResourceGraph {
+            imports: imports.iter().map(|name| (*name).to_owned()).collect(),
+            resources,
+            ..ResourceGraph::default()
+        }
+    }
+
+    fn written(content: &str, imports: &[&str], also: Vec<Resource>) -> String {
+        let graph = graph(imports, content, also);
+        let written = graph.imports_written_as(|name| format!("<<{name}>>"));
+        written.resources[0].params["content"]
+            .as_str()
+            .expect("content is a string")
+            .to_owned()
+    }
+
+    #[test]
+    fn an_imported_name_is_written_as_the_reference_the_tool_reads() {
+        assert_eq!(
+            written("${greeting}", &["greeting"], Vec::new()),
+            "<<greeting>>"
+        );
+    }
+
+    #[test]
+    fn an_import_inside_longer_text_is_written_where_it_stands() {
+        assert_eq!(
+            written("hello ${greeting}!", &["greeting"], Vec::new()),
+            "hello <<greeting>>!"
+        );
+    }
+
+    #[test]
+    fn a_graph_with_no_imports_is_unchanged() {
+        assert_eq!(written("${greeting}", &[], Vec::new()), "${greeting}");
+    }
+
+    #[test]
+    fn a_name_that_is_not_an_import_a_deeper_path_and_a_literal_are_left_alone() {
+        assert_eq!(written("${other}", &["greeting"], Vec::new()), "${other}");
+        assert_eq!(
+            written("${greeting.id}", &["greeting"], Vec::new()),
+            "${greeting.id}"
+        );
+        assert_eq!(
+            written("$${greeting}", &["greeting"], Vec::new()),
+            "$${greeting}"
+        );
+        assert_eq!(
+            written("prefix $${greeting} ${other}", &["greeting"], Vec::new()),
+            "prefix $${greeting} ${other}"
+        );
+    }
+
+    #[test]
+    fn a_resource_of_that_name_keeps_the_meaning_it_has_on_every_target() {
+        let declared = Resource {
+            id: "greeting".to_owned(),
+            r#type: "file".to_owned(),
+            params: BTreeMap::from([("content".to_owned(), Value::String("hi".to_owned()))]),
+            ..Resource::default()
+        };
+        assert_eq!(
+            written("${greeting}", &["greeting"], vec![declared]),
+            "${greeting}"
+        );
+    }
+
+    #[test]
+    fn the_canonical_form_carries_the_import_names_a_graph_holds() {
+        let graph = graph(&["greeting"], "x", Vec::new());
+        assert!(graph.canonical().contains("import greeting"));
+        assert!(!ResourceGraph::default().canonical().contains("import "));
     }
 }

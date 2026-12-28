@@ -209,46 +209,121 @@ impl AnsibleRunner {
 }
 
 /// The extra-vars file: every secret of the document under its variable's
-/// name, and the credential's password as `ansible_password`. `None` when
-/// there is nothing to hand over.
+/// name, every value imported from another document under the name the
+/// document gave it, and the credential's password as `ansible_password`.
+/// `None` when there is nothing to hand over.
+///
+/// The file is written by [`SecretFile`], so it is readable by its owner
+/// alone and is removed when the run ends. An imported value arrives here,
+/// beside the secrets, because this is ansible's one external-data channel:
+/// a playbook reads it as `{{ user_data }}` and never holds the value.
+///
+/// Ansible renders a variable's value as a template when a task uses it, so
+/// `{{ ... }}` in a value would run on the control machine, and a
+/// `lookup('pipe', ...)` in it would run a command there. Every string in the
+/// file, key and value, is therefore tagged `!unsafe`, which Ansible never
+/// templates. The file is YAML in JSON's flow layout, which is how
+/// `--extra-vars @file` reads it.
 fn extra_vars_file(context: &RunContext) -> Result<Option<SecretFile>, RunError> {
-    let mut entries: Vec<(String, &meridian_sdk::SecretValue)> = context
+    /// One variable of the file: a secret, delivered from protected memory,
+    /// or a value that is not one, already written as unsafe YAML.
+    enum Entry<'a> {
+        Secret(&'a meridian_sdk::SecretValue),
+        Yaml(String),
+    }
+
+    let mut entries: Vec<(String, Entry<'_>)> = context
         .secrets
         .iter()
         .map(|(name, value)| {
             (
-                Value::String(crate::secret_variable(name)).canonical(),
-                value,
+                unsafe_string(&crate::secret_variable(name)),
+                Entry::Secret(value),
             )
         })
         .collect();
+    // A value imported from another document: a string passes as it is,
+    // anything else as a structure whose strings are all unsafe.
+    for (name, value) in &context.inputs {
+        entries.push((unsafe_string(name), Entry::Yaml(unsafe_yaml(value))));
+    }
     if let Some(password) = context
         .credential
         .as_ref()
         .and_then(|c| c.secret("password"))
     {
         entries.push((
-            Value::String(crate::PASSWORD_VARIABLE.to_owned()).canonical(),
-            password,
+            unsafe_string(crate::PASSWORD_VARIABLE),
+            Entry::Secret(password),
         ));
     }
     if entries.is_empty() {
         return Ok(None);
     }
+    let keys: Vec<String> = entries
+        .iter()
+        .enumerate()
+        .map(|(i, (key, _))| {
+            if i == 0 {
+                format!("{key}: ")
+            } else {
+                format!(", {key}: ")
+            }
+        })
+        .collect();
     let mut parts = vec![Part::Text("{")];
-    for (i, (key, value)) in entries.iter().enumerate() {
-        if i > 0 {
-            parts.push(Part::Text(","));
+    for (i, (_, entry)) in entries.iter().enumerate() {
+        parts.push(Part::Text(keys[i].as_str()));
+        match entry {
+            Entry::Secret(value) => {
+                parts.push(Part::Text("!unsafe \""));
+                parts.push(Part::JsonString(value));
+                parts.push(Part::Text("\""));
+            }
+            Entry::Yaml(text) => parts.push(Part::Text(text.as_str())),
         }
-        parts.push(Part::Text(key));
-        parts.push(Part::Text(":\""));
-        parts.push(Part::JsonString(value));
-        parts.push(Part::Text("\""));
     }
     parts.push(Part::Text("}\n"));
-    let file = SecretFile::create("extra-vars.json", &parts)
+    let file = SecretFile::create("extra-vars.yml", &parts)
         .map_err(|e| RunError::new(format!("writing the extra-vars file: {e}")))?;
     Ok(Some(file))
+}
+
+/// A value as YAML in JSON's flow layout, with every string in it, map keys
+/// included, tagged `!unsafe` so Ansible reads it literally.
+fn unsafe_yaml(value: &Value) -> String {
+    match value {
+        Value::String(text) => unsafe_string(text),
+        Value::List(items) => {
+            let items: Vec<String> = items.iter().map(unsafe_yaml).collect();
+            format!("[{}]", items.join(", "))
+        }
+        Value::Map(map) => {
+            let pairs: Vec<String> = map
+                .iter()
+                .map(|(key, value)| format!("{}: {}", unsafe_string(key), unsafe_yaml(value)))
+                .collect();
+            format!("{{{}}}", pairs.join(", "))
+        }
+        other => other.canonical(),
+    }
+}
+
+/// A string as an `!unsafe` YAML double-quoted scalar.
+fn unsafe_string(text: &str) -> String {
+    format!("!unsafe {}", yaml_quoted(text))
+}
+
+/// A double-quoted scalar YAML reads back as `text`: JSON's escapes, which
+/// YAML shares, and an escape for each character YAML does not allow raw.
+fn yaml_quoted(text: &str) -> String {
+    let json = Value::String(text.to_owned()).canonical();
+    json.chars()
+        .map(|c| match c as u32 {
+            0x7f..=0x9f | 0xfffe | 0xffff => format!("\\u{:04x}", c as u32),
+            _ => c.to_string(),
+        })
+        .collect()
 }
 
 /// The credential's private key in a file only the user can read, for
@@ -282,6 +357,12 @@ impl Runner for AnsibleRunner {
             apply: true,
             outputs: false,
         }
+    }
+
+    /// A value from another document reaches a playbook as an extra variable,
+    /// in the same private extra-vars file the document's secrets arrive in.
+    fn accepts_inputs(&self) -> bool {
+        true
     }
 
     fn plan(

@@ -361,7 +361,7 @@
           "type": "string"
         },
         "password": {
-          "description": "With `ssh`, `usernamePassword` and `registry`: the password, as `${{ secret.<name> }}`.",
+          "description": "With `ssh`, `usernamePassword` and `registry`: the password, as `${{ secret.<name> }}`. Needs `allowPassword: true`.",
           "type": "string"
         },
         "privateKey": {
@@ -369,11 +369,15 @@
           "type": "string"
         },
         "passphrase": {
-          "description": "With `ssh`: the passphrase of the private key, as `${{ secret.<name> }}`.",
+          "description": "With `ssh`: the passphrase of the private key, as `${{ secret.<name> }}`. Needs `allowPassword: true`.",
           "type": "string"
         },
         "agent": {
           "description": "With `ssh`: the key is in the SSH agent, so none is given here.",
+          "type": "boolean"
+        },
+        "allowPassword": {
+          "description": "With `ssh`, `usernamePassword` and `registry`: the credential means to use a `password` or `passphrase`, which is refused without it. Not best practice: a key, a token or a federated login is better.",
           "type": "boolean"
         },
         "certificate": {
@@ -5358,6 +5362,9 @@
                 },
                 {
                   "pattern": "^.+\\:\\:.+\\:\\:.+$"
+                },
+                {
+                  "pattern": "^Custom\\:\\:.+$"
                 }
               ]
             }

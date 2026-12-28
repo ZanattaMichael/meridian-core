@@ -91,6 +91,44 @@ fn a_plan_is_a_what_if() {
     assert!(dir.join("work/main.bicep").exists());
 }
 
+/// Issue 420: after a deploy, `what-if` reports the subnet and blob
+/// children as modified only by defaults Azure filled in and by read-only
+/// properties. That is no change; a real property change still is.
+#[test]
+fn azure_noise_after_a_deploy_is_no_change() {
+    let dir = scratch(TMP, "noise");
+    let st = "/subscriptions/0000/resourceGroups/web-prod/providers/Microsoft.Storage/storageAccounts/st";
+    let net = "/subscriptions/0000/resourceGroups/web-prod/providers/Microsoft.Network/virtualNetworks/net";
+    let cases = format!(
+        r#"what-if) echo '{{"changes":[
+ {{"resourceId":"{net}/subnets/internal","changeType":"Modify","delta":[
+   {{"path":"properties.privateEndpointNetworkPolicies","propertyChangeType":"Delete","before":"Disabled"}},
+   {{"path":"properties.privateLinkServiceNetworkPolicies","propertyChangeType":"Delete","before":"Enabled"}},
+   {{"path":"properties.provisioningState","propertyChangeType":"NoEffect","before":"Succeeded"}}]}},
+ {{"resourceId":"{st}/blobServices/default","changeType":"Modify","delta":[
+   {{"path":"properties.cors","propertyChangeType":"Delete","before":{{"corsRules":[]}}}},
+   {{"path":"properties.deleteRetentionPolicy","propertyChangeType":"Delete","before":{{"enabled":false}}}},
+   {{"path":"sku","propertyChangeType":"Delete","before":{{"name":"Standard_LRS"}}}}]}},
+ {{"resourceId":"{st}/blobServices/default/containers/objects","changeType":"Modify","delta":[
+   {{"path":"properties.publicAccess","propertyChangeType":"Delete","before":"None"}},
+   {{"path":"properties.defaultEncryptionScope","propertyChangeType":"Delete","before":"$account-encryption-key"}},
+   {{"path":"properties.denyEncryptionScopeOverride","propertyChangeType":"Delete","before":false}}]}},
+ {{"resourceId":"{net}","changeType":"Modify","delta":[
+   {{"path":"properties.addressSpace.addressPrefixes","propertyChangeType":"Array","children":[]}}]}}]}}' ;;"#
+    );
+    let plan = runner(&dir, &cases)
+        .plan(&context(&dir), &compiled(), &KeptLog::default())
+        .unwrap();
+    let shown: Vec<String> = plan.changes.iter().map(|c| c.to_string()).collect();
+    assert_eq!(
+        shown,
+        [
+            "update Microsoft.Network/virtualNetworks/net: Microsoft.Network/virtualNetworks, \
+          changes properties.addressSpace.addressPrefixes"
+        ]
+    );
+}
+
 #[test]
 fn a_resource_azure_cannot_analyse_makes_the_plan_unknown() {
     let dir = scratch(TMP, "unknown");
@@ -251,7 +289,7 @@ fn shown_record() -> String {
 }
 
 #[test]
-fn a_destroy_deletes_what_the_record_says_children_first_then_the_record() {
+fn a_destroy_deletes_what_the_record_says_last_made_first_then_the_record() {
     let dir = scratch(TMP, "destroy");
     let runner = runner(&dir, &shown_record());
     assert!(runner.destroys());
@@ -261,10 +299,8 @@ fn a_destroy_deletes_what_the_record_says_children_first_then_the_record() {
     assert_eq!(
         calls(&dir),
         [
+            // The subnet goes with its network.
             "show --output json".to_owned(),
-            format!(
-                "resource delete --ids {RG}/Microsoft.Network/virtualNetworks/web-vnet/subnets/a"
-            ),
             format!("resource delete --ids {RG}/Microsoft.Network/publicIPAddresses/web-ip"),
             format!("resource delete --ids {RG}/Microsoft.Network/virtualNetworks/web-vnet"),
             "delete".to_owned(),
@@ -272,10 +308,10 @@ fn a_destroy_deletes_what_the_record_says_children_first_then_the_record() {
     );
     let said: Vec<String> = removed.iter().map(ToString::to_string).collect();
     assert_eq!(
-        said[1],
+        said[0],
         "delete web_ip: Microsoft.Network/publicIPAddresses"
     );
-    assert_eq!(said.len(), 3);
+    assert_eq!(said.len(), 2);
 }
 
 #[test]
@@ -285,7 +321,7 @@ fn a_destroy_preview_deletes_nothing_and_a_missing_deployment_has_nothing_to_rem
         .plan_destroy(&context(&dir), &compiled(), &KeptLog::default())
         .unwrap();
     assert_eq!(calls(&dir), ["show --output json"]);
-    assert_eq!(plan.changes.len(), 3);
+    assert_eq!(plan.changes.len(), 2);
 
     let dir = scratch(TMP, "destroy-missing");
     let removed = runner(

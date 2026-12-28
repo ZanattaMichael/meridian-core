@@ -368,8 +368,13 @@ Every `docker compose` call gets `--env-file <path>`; the file is removed after 
 A value in `environment:` is visible to `docker inspect`; a `secret` element is a mounted
 file. Prefer the `secret` element where the image reads `*_FILE` variables.
 
-Refused: a secret in `project` (`unsupported-secret-place`), a `secret` `value` that is not
-a declared secret (`invalid-param`). A literal `${meridian_secret_` is escaped as `$$`.
+Refused (`unsupported-secret-place`): a secret anywhere but a service's params or a `secret`
+element's `value` — a `config`'s `content`, a `network`'s or a `volume`'s params, a `project`'s
+settings, and any other param of a `secret` element. Those two are the places [decision
+0022](../decisions/0022-a-secret-has-one-place-on-each-containers-target.md) names: everywhere
+else the value reaches a Compose object the daemon keeps, or the command line `docker` is given.
+A `secret` `value` that is not a declared secret is refused (`invalid-param`). A literal
+`${meridian_secret_` is escaped as `$$`.
 
 Tested against a stand-in `docker` (`plugins/docker/tests/run.rs`) and real Compose in CI
 (`plugins/docker/tests/real.rs`).

@@ -337,6 +337,39 @@ fn a_secret_reaches_the_play_through_a_private_file_and_is_in_nothing_ansible_pr
 
 #[test]
 #[ignore = "needs a real ansible-playbook; see docs/contributing/real-tool-tests.md"]
+fn an_imported_value_and_a_secret_arrive_literally_and_are_never_rendered_as_templates() {
+    let Some(runner) = ansible() else { return };
+    let dir = scratch(TMP, "real-import-unsafe");
+    let root = dir.display();
+    // Each value is a Jinja expression. Rendered, the files would read `42`
+    // and `2`.
+    const IMPORTED: &str = "{{ 7 * 6 }}";
+    const SECRET: &str = "{{ 1 + 1 }}";
+    let text = format!(
+        "apiVersion: meridian/v1\nkind: ResourceSet\nmetadata:\n  name: site\nspec:\n  target: ansible\n  targetHost:\n    from: inline\n    host: localhost\n  resources:\n    - id: imported\n      type: file\n      params:\n        path: {root}/imported\n        content: \"${{greeting}}\"\n    - id: secret\n      type: file\n      params:\n        path: {root}/secret\n        content: placeholder\n"
+    );
+    let mut graph = graph_from_text("site.yaml", &text, "ansible");
+    graph.imports = vec!["greeting".to_owned()];
+    let slot = secret_in_param(&mut graph, "secret", "content", "token");
+    let artifact = Ansible
+        .emit(&graph, &Data::new())
+        .unwrap_or_else(|e| panic!("{e}"))
+        .artifact;
+    let mut context = context(&dir);
+    context.inputs = [("greeting".to_owned(), Value::from(IMPORTED))]
+        .into_iter()
+        .collect();
+    context.secrets = secrets(&[(slot, "token", SECRET)]);
+    let log = KeptLog::default();
+    runner
+        .apply(&context, &artifact, &log)
+        .unwrap_or_else(|e| panic!("{e}\n{}", log.text().join("\n")));
+    assert_eq!(fs::read_to_string(dir.join("imported")).unwrap(), IMPORTED);
+    assert_eq!(fs::read_to_string(dir.join("secret")).unwrap(), SECRET);
+}
+
+#[test]
+#[ignore = "needs a real ansible-playbook; see docs/contributing/real-tool-tests.md"]
 fn a_credential_names_the_user_in_the_inventory_and_its_key_reaches_ansible_privately() {
     let Some(runner) = ansible() else { return };
     let dir = scratch(TMP, "real-credential");

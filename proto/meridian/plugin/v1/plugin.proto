@@ -160,6 +160,19 @@ message ResourceGraph {
   // the document sets none. The SDK refuses a key the emitter does not list
   // in settings_keys before emit is called.
   bytes settings_json = 10;
+  // imports names every value the document takes from another document, by
+  // the name the author gave it: an output of a document that runs before it,
+  // or a file another document compiles to. A target that takes inputs writes
+  // the tool's own reference for the name into its artifact — `{{ user_data }}`
+  // on a tool that reads variables — and its runner hands the value over at
+  // run time, never into a compiled file. Empty for a document that imports
+  // nothing, and for a target that takes no inputs.
+  repeated string imports = 11;
+  // sensitive_imports names the imports in imports whose value is masked
+  // wherever Meridian prints: an import marked sensitive, or one of an output
+  // its tool marked so. A target keeps its tool from printing what reads one
+  // (no_log on ansible).
+  repeated string sensitive_imports = 12;
 }
 
 // Credential is an identity a document declares, as a compile sees it: its

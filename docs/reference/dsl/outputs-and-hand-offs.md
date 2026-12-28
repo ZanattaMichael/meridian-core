@@ -205,6 +205,7 @@ written into the compiled files.
 | `packer` | `PKR_VAR_user_data` | a `variable` |
 | `pulumi` | the stack configuration value `user_data` (`--config`), always passed as a secret argument | a `config` value |
 | `arm` | the template parameter `user_data` (`--parameters`) | a `parameter`; one Meridian is given no value for is left to `az` |
+| `ansible` | the extra variable `user_data` (`--extra-vars @<private file>`, removed after the run) | nothing: `user_data` in a param *is* the import, written as `{{ user_data }}` |
 | every other target | refused | |
 
 Strings pass as they are; other values as JSON.
@@ -212,8 +213,14 @@ Strings pass as they are; other values as JSON.
 A target without inputs refuses an import at compile:
 
 ```
-the document imports "user_data", and target "ansible" has no way to hand a value from another document to its tool; remove spec.imports, or use a target that takes inputs
+the document imports "user_data", and target "salt" has no way to hand a value from another document to its tool; remove spec.imports, or use a target that takes inputs
 ```
+
+On `ansible` the value is also readable from a param, as `${user_data}`, because that target
+compiles an import name into its own variable reference. A target that declares the value as a
+variable resource — `terraform`, `opentofu`, `packer`, `pulumi`, `arm` — reads `${user_data}`
+through that declaration, which the document writes itself. Which of the two shapes a target
+has is the `inputs` column of the [capability matrix](../capability-matrix.md).
 
 See the `inputs` column of the [capability matrix](../capability-matrix.md).
 
@@ -259,7 +266,7 @@ flowchart LR
 | for an artifact, the name means one document | `validate` | `both an Infrastructure and a ResourceSet document are named "network", ...; rename one of them` |
 | a document does not import from itself | `validate` | `a document cannot import from itself` |
 | no documents wait on each other | `validate` | `these documents wait on each other, so none of them can be applied first: ResourceSet "bootstrap" needs Infrastructure "machine" needs ResourceSet "bootstrap"` |
-| the target takes imports | `compile` | `the document imports "user_data", and target "ansible" has no way ...` |
+| the target takes imports | `compile` | `the document imports "user_data", and target "salt" has no way ...` |
 | the file is one the other document compiles to | `plan`, `apply` | `import "user_data" is the file "userdata" of ResourceSet "bootstrap", which compiles to no file of that name (it compiles to: meta-data, user-data)` |
 | the output was produced | `apply` | `Infrastructure "network" did not produce the output "vpc_id" that import "vpc_id" needs (it produced: ...)` |
 
@@ -301,9 +308,10 @@ site (ResourceSet, target ansible)
 
 ## What cannot be expressed yet
 
-- An import reaches only a tool variable, not a param through `${...}`. Configuration
-  management targets cannot import. See the
-  [language expansion](../../plans/language-expansion.md).
+- A configuration management target takes an import only where its tool has a variable
+  channel the runner can write: `ansible` does. The other four still refuse one, because
+  their channel — a `salt` pillar, a Chef attribute file, a Puppet Hiera layer — is not
+  written yet. See [the language expansion](../../plans/language-expansion.md) and issue 266.
 - A ResourceSet has no outputs; its compiled files can be imported.
 - A ResourceSet configures one host.
 

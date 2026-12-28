@@ -17,6 +17,7 @@ resource web 'Microsoft.Network/virtualNetworks/subnets@2023-09-01' = {
   parent: net
   properties: {
     addressPrefix: '10.0.1.0/24'
+    privateEndpointNetworkPolicies: 'Disabled'
   }
 }
 
@@ -189,7 +190,9 @@ resource files_blobs 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01'
 resource files_objects 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
   name: 'objects'
   parent: files_blobs
-  properties: {}
+  properties: {
+    publicAccess: 'None'
+  }
 }
 
 resource www 'Microsoft.Network/dnsZones/A@2018-05-01' = {

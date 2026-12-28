@@ -414,24 +414,7 @@ pub(crate) fn type_and_name(resource_id: &str) -> Option<(String, String)> {
     })
 }
 
-/// The resources a deployment's record says it made
-/// (`properties.outputResources`), in the order to delete them: children
-/// before their parents, and otherwise last made first.
-pub(crate) fn removal_order(record: &Value) -> Vec<String> {
-    let mut ids: Vec<String> = record
-        .as_map()
-        .and_then(|m| m.get("properties"))
-        .and_then(Value::as_map)
-        .and_then(|p| p.get("outputResources"))
-        .and_then(Value::as_list)
-        .unwrap_or(&[])
-        .iter()
-        .filter_map(|r| Some(r.as_map()?.get("id")?.as_str()?.to_owned()))
-        .collect();
-    ids.reverse();
-    ids.sort_by_key(|id| std::cmp::Reverse(id.trim_end_matches('/').matches('/').count()));
-    ids
-}
+use meridian_target_bicep::whatif::removal_order;
 
 /// The change that deleting one resource is, by the id the author wrote.
 fn deletion(resource_id: &str, resources: &BTreeMap<(String, String), String>) -> Change {
@@ -475,21 +458,15 @@ fn read_changes(result: &Value, resources: &BTreeMap<(String, String), String>) 
         let action = match text("changeType") {
             "Create" => ChangeAction::Create,
             "Delete" => ChangeAction::Delete,
+            // Azure's own noise alone is no change.
             "Modify" => {
-                let paths: Vec<&str> = change
-                    .get("delta")
-                    .and_then(Value::as_list)
-                    .unwrap_or(&[])
-                    .iter()
-                    .filter_map(|d| d.as_map()?.get("path")?.as_str())
-                    .collect();
-                if !paths.is_empty() {
-                    summary.push_str(", changes ");
-                    summary.push_str(&paths[..paths.len().min(5)].join(", "));
-                    if paths.len() > 5 {
-                        summary.push_str(&format!(" and {} more", paths.len() - 5));
-                    }
+                let changed =
+                    meridian_target_bicep::whatif::real_changes(&Value::Map(change.clone()));
+                if changed.as_ref().is_some_and(Vec::is_empty) {
+                    continue;
                 }
+                summary =
+                    meridian_target_bicep::whatif::summary(&summary, &changed.unwrap_or_default());
                 ChangeAction::Update
             }
             // Resource Manager will deploy it again and cannot say whether
@@ -786,27 +763,6 @@ impl Runner for ArmRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn resources_are_deleted_children_first_then_last_made_first() {
-        let record = decode_value(
-            br#"{"properties":{"outputResources":[
-              {"id":"/subscriptions/s/resourceGroups/g"},
-              {"id":"/subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/net"},
-              {"id":"/subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/net/subnets/a"},
-              {"id":"/subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/st"}]}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            removal_order(&record),
-            [
-                "/subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/net/subnets/a",
-                "/subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/st",
-                "/subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/net",
-                "/subscriptions/s/resourceGroups/g",
-            ]
-        );
-    }
 
     #[test]
     fn a_resource_id_splits_into_type_and_name() {

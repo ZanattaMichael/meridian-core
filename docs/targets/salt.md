@@ -734,7 +734,7 @@ spec:
 ```
 
 - **The user** is the roster's `user:`.
-- **A password** is the roster's `passwd:`; the roster is then a private file, removed
+- **A password** (with `allowPassword: true`) is the roster's `passwd:`; the roster is then a private file, removed
   after the run, named by `--roster-file`. Otherwise the roster is in the work directory.
 - **A key** is the roster's `priv: agent-forwarding`, which makes `salt-ssh` use the agent
   `SSH_AUTH_SOCK` names.

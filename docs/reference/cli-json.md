@@ -533,7 +533,9 @@ read as `meridian.run.id`; empty when the case could not run), `failures`
 `outcome`: `compiled`, `refused`, `left-out`, `planned`, `deferred`, `failed`,
 `not-run` or `applied`), `phases` (a lifecycle case's `provision`, `verify` and `destroy`,
 each with `name`, `status` (`passed`, `failed` or `skipped`), `failures` and `millis`;
-empty otherwise) and `millis`; then a `summary` of `files`, `cases`, `passed`,
+empty otherwise), `endpoints` (each case the verify phase's [endpoints](testing.md#endpoints)
+reported: `endpoint`, `case` (empty when no report could be read), `status` (`passed`,
+`failed`, `error` or `skipped`), `message` and `millis`; empty otherwise) and `millis`; then a `summary` of `files`, `cases`, `passed`,
 `failed` and `errors`. `ok` is true only when every case passed. Schema: `schemas/output/test.schema.json`.
 
 ```json
@@ -547,10 +549,10 @@ empty otherwise) and `millis`; then a `summary` of `files`, `cases`, `passed`,
       "ok": false,
       "cases": [
         { "name": "dev compiles nginx", "run": "compile", "status": "passed", "runId": "test", "failures": [],
-          "documents": [{ "name": "web", "target": "ansible", "outcome": "compiled" }], "phases": [], "millis": 12 },
+          "documents": [{ "name": "web", "target": "ansible", "outcome": "compiled" }], "phases": [], "endpoints": [], "millis": 12 },
         { "name": "production says so", "run": "compile", "status": "failed", "runId": "test",
           "failures": ["assert contains(stages.web.files['playbook.yml'], 'welcome to prod'): false"],
-          "documents": [{ "name": "web", "target": "ansible", "outcome": "compiled" }], "phases": [], "millis": 9 }
+          "documents": [{ "name": "web", "target": "ansible", "outcome": "compiled" }], "phases": [], "endpoints": [], "millis": 9 }
       ]
     }
   ],
@@ -584,7 +586,7 @@ Schema: `schemas/output/lab-sweep.schema.json`.
 
 `lab report`: `lab`, `run`, `cells` (each with `cell`, `name`, `environment`, `values`,
 `runId`, `status` (the first attempt), `outcome` (`flaky` when the second attempt passed),
-`millis`, `failures`, `phases` and `rerun`), `swept` (what `lab sweep` found of the run, each
+`millis`, `failures`, `phases`, `endpoints` and `rerun`), `swept` (what `lab sweep` found of the run, each
 with `dir`, `name`, `runId`, `outcome` and `error`; `destroyed` is a leak) and a `summary` of
 `cells`, `passed`, `failed`, `error`, `flaky`, `skipped` and `leaks`. `ok` is false when a cell
 failed or could not run, or the run leaked. The same object, without `command` and `ok`, is

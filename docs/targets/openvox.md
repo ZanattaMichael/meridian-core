@@ -526,7 +526,8 @@ spec:
       privateKey: ${{ secret.deploy_key }}
 ```
 
-- **A user and password** (`ssh` with `password`, or `usernamePassword`) go into a private
+- **A user and password** (`ssh` with `password`, or `usernamePassword`, each with
+  `allowPassword: true`) go into a private
   inventory, removed after the run, passed by `--inventoryfile`:
 
   ```yaml

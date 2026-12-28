@@ -223,11 +223,23 @@ Missing modules, undescribed types and PowerShell errors are noted.
 | | |
 |---|---|
 | Plan | `Invoke-DscRunner -Mode Test`: every resource is tested, none is set. A resource that is not in its desired state is a change |
-| Apply | `Invoke-DscRunner -Mode Set`, in one PowerShell. A Set tests every resource itself and sets the ones that drifted; its result says which had drifted (`Drifted`), and those are the apply's changes. A resource the runner never tested, such as one a condition skipped, has `Drifted` set to null and is no change. With a DscPipelineRunner older than that, the same PowerShell runs `-Mode Test` first to learn what has drifted |
+| Apply | `Invoke-DscRunner -Mode Set`, in one PowerShell. A Set tests every resource itself and sets the ones that drifted; its result says which had drifted (`Drifted`), and those are the apply's changes. A resource the runner never tested, such as one a condition skipped, has `Drifted` set to null and is no change. With a DscPipelineRunner older than 1.4.0, the same PowerShell runs `-Mode Test` first to learn what has drifted |
 | `MERIDIAN_PWSH` | the PowerShell to run, when it is not `pwsh` on `PATH` |
 | `MERIDIAN_DSC_MODULE` | the module to import: a name PowerShell can find, or the path of its manifest. `Dsc.PipelineRunner` by default |
 
 Settings can also go in `meridian.yaml` under `spec.settings.dsc`; the environment wins.
+
+### Module versions
+
+| Module | Version | Needed for |
+|---|---|---|
+| `Dsc.PipelineRunner` | 1.4.0 or newer; CI pins 1.6.0 | running the compiled project. From 1.4.0 (`Resolve-DscV3ResourcePath`) an apply is one `Set`; an older runner still works, with one extra `-Mode Test` before the `Set` |
+| `Datum.InvokeCommand` | CI pins 0.4.1; the runner's 1.6.0 manifest allows up to 1.0.0 | the `Datum.InvokeCommand::InvokeCommand` handler the compiled `Datum.yml` declares |
+| `datum`, `powershell-yaml` | CI pins 0.41.0 and 0.4.12; the runner caps both at 1.0.0 | reading the Datum project |
+| `PSDscResources` | CI pins 2.12.0.0 | the Windows DSC v2 tests only |
+
+An older runner is not refused and prints no error. CI pins every version once, in
+`.github/workflows/dsc.yml`'s `env:`.
 See the [plugin settings reference](../reference/plugin-settings.md#dsc).
 
 In `Test` mode, drift and untestable resources both show as changes.

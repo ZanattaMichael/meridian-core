@@ -5,6 +5,30 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- Terraform and OpenTofu: a data source named as its provider, such as `data.http` or
+  `data.external`, is accepted; it was refused as not a Terraform type
+  ([Terraform](../targets/terraform.md#what-a-document-looks-like)).
+- CloudFormation: `meridian lint` and the language server take `Custom::<Name>` types, as
+  compile already did.
+- **Breaking:** a credential's `password` or `passphrase` is refused unless the credential says
+  `allowPassword: true` (rule `password-not-allowed`,
+  [decision 0047](../decisions/0047-credentials-come-from-providers-and-passwords-only-on-request.md)).
+  This covers `ssh`, `usernamePassword` and `registry` credentials in documents and in a project
+  manifest's registry logins. To keep a password, add `allowPassword: true` to its credential; the
+  plan line then names it with a not-best-practice warning
+  ([passwords](dsl/credentials.md#passwords-allowpassword)).
+- `meridian test`: a lifecycle case's `verify.endpoints` reads the case report each deployed
+  service serves, by `url` or by a `command` such as `kubectl exec` or `ssh`, and checks every
+  case by name; `require` and `wait` per endpoint. Each case is its own line, JSON entry
+  (`endpoints`), JUnit `testcase` and `lab report` row; assertions read `endpoints.<name>`
+  ([testing](testing.md#endpoints),
+  [decision 0076](../decisions/0076-a-lifecycle-case-reads-each-case-a-deployed-service-reports.md)).
+- Bicep and ARM: a plan after a deploy no longer reports Azure's defaults on subnets,
+  `blobServices` and blob containers, or read-only properties, as updates; an update names the
+  properties that change. A subnet is written with `privateEndpointNetworkPolicies: Disabled` and a
+  container with `publicAccess: None`, Azure's own settings, which what-if otherwise reads as changes. Destroy deletes a child with its parent, so an `objectStore`'s
+  `blobServices/default` no longer fails it ([Bicep](../targets/bicep.md#running),
+  [ARM](../targets/arm.md)).
 - `lab sweep --by-tag --provider gcp` finds Google Cloud resources by the lab's labels (Cloud
   Asset Inventory) and deletes Compute Engine resources and Cloud Storage buckets; `--project`
   names the projects ([lab](../operations/lab.md#finding-what-a-lost-state-directory-left),

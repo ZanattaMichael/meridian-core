@@ -21,11 +21,12 @@ fn escape(text: &str) -> String {
     out
 }
 
-/// One row of the report: a case, or one phase of a lifecycle case.
+/// One row of the report: a case, one phase of a lifecycle case, or one
+/// case an endpoint reported in verify.
 struct Row<'a> {
     name: String,
     status: Status,
-    failures: &'a [String],
+    failures: std::borrow::Cow<'a, [String]>,
     millis: u128,
 }
 
@@ -34,29 +35,42 @@ fn rows(file: &FileResult) -> Vec<Row<'_>> {
         .iter()
         .flat_map(|case| {
             if case.phases.is_empty() {
-                vec![Row {
+                return vec![Row {
                     name: case.name.clone(),
                     status: case.status,
-                    failures: &case.failures,
+                    failures: (&case.failures[..]).into(),
                     millis: case.millis,
-                }]
-            } else {
-                case.phases
-                    .iter()
-                    .map(|phase| Row {
-                        name: format!("{}: {}", case.name, phase.name),
-                        status: phase.status,
-                        failures: &phase.failures,
-                        millis: phase.millis,
-                    })
-                    .collect()
+                }];
             }
+            let mut rows = Vec::new();
+            for phase in &case.phases {
+                rows.push(Row {
+                    name: format!("{}: {}", case.name, phase.name),
+                    status: phase.status,
+                    failures: (&phase.failures[..]).into(),
+                    millis: phase.millis,
+                });
+                if phase.name == "verify" {
+                    rows.extend(case.endpoints.iter().map(|e| Row {
+                        name: format!("{}: verify: {}", case.name, e.label()),
+                        status: e.status,
+                        failures: if e.message.is_empty() {
+                            Vec::new().into()
+                        } else {
+                            vec![e.message.clone()].into()
+                        },
+                        millis: e.millis,
+                    }));
+                }
+            }
+            rows
         })
         .collect()
 }
 
 /// One `testsuite` per test document, one `testcase` per case, or per phase
-/// of a lifecycle case (`<case>: <phase>`); a failed one carries a
+/// of a lifecycle case (`<case>: <phase>`) and per case its endpoints
+/// reported (`<case>: verify: <endpoint>/<id>`); a failed one carries a
 /// `failure` with every failure's text, one that could not run an `error`,
 /// a phase that did not run `skipped`.
 pub fn junit(results: &[FileResult]) -> String {

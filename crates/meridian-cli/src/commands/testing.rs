@@ -144,6 +144,22 @@ pub(crate) fn print_case(name: &str, case: &CaseResult) {
             _ => String::new(),
         };
         outln!("        {}: {word}{why}", phase.name);
+        if phase.name == "verify" {
+            for endpoint in &case.endpoints {
+                let word = match endpoint.status {
+                    Status::Passed => "ok  ",
+                    Status::Failed => "FAIL",
+                    Status::Error => "ERR ",
+                    Status::Skipped => "skip",
+                };
+                let message = if endpoint.message.is_empty() {
+                    String::new()
+                } else {
+                    format!("  {}", endpoint.message)
+                };
+                outln!("          {word}  {}{message}", endpoint.label());
+            }
+        }
     }
     for failure in &case.failures {
         let mut lines = failure.lines();
@@ -183,6 +199,13 @@ pub(crate) fn case_json(c: &CaseResult) -> serde_json::Value {
             "status": p.status.as_str(),
             "failures": p.failures,
             "millis": p.millis as u64,
+        })).collect::<Vec<_>>(),
+        "endpoints": c.endpoints.iter().map(|e| serde_json::json!({
+            "endpoint": e.endpoint,
+            "case": e.id,
+            "status": e.status.as_str(),
+            "message": e.message,
+            "millis": e.millis as u64,
         })).collect::<Vec<_>>(),
         "millis": c.millis as u64,
     })

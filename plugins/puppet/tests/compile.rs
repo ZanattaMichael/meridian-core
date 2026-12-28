@@ -338,9 +338,9 @@ fn with_credential(entry: &str) -> Result<Emitted, CompileError> {
 fn a_credential_bolt_can_take_is_accepted_and_leaves_nothing_in_the_manifest() {
     for entry in [
         "{name: deploy, type: ssh, user: deploy, privateKey: \"${{ secret.deploy_key }}\"}",
-        "{name: deploy, type: ssh, user: deploy, privateKey: \"${{ secret.deploy_key }}\", passphrase: \"${{ secret.deploy_password }}\"}",
-        "{name: deploy, type: ssh, user: deploy, password: \"${{ secret.deploy_password }}\"}",
-        "{name: deploy, type: usernamePassword, user: deploy, password: \"${{ secret.deploy_password }}\"}",
+        "{name: deploy, type: ssh, user: deploy, privateKey: \"${{ secret.deploy_key }}\", allowPassword: true, passphrase: \"${{ secret.deploy_password }}\"}",
+        "{name: deploy, type: ssh, user: deploy, allowPassword: true, password: \"${{ secret.deploy_password }}\"}",
+        "{name: deploy, type: usernamePassword, user: deploy, allowPassword: true, password: \"${{ secret.deploy_password }}\"}",
         "{name: deploy, type: ssh, agent: true}",
         "{name: deploy, type: ssh, from: ambient, user: ops}",
     ] {
@@ -361,7 +361,7 @@ fn what_bolt_cannot_take_of_a_credential_is_refused_with_the_reason() {
             "bolt takes no certificate for a key from Meridian",
         ),
         (
-            "{name: deploy, type: usernamePassword, user: admin, password: \"${{ secret.deploy_password }}\", domain: CORP}",
+            "{name: deploy, type: usernamePassword, user: admin, allowPassword: true, password: \"${{ secret.deploy_password }}\", domain: CORP}",
             "bolt over SSH takes no domain",
         ),
         (

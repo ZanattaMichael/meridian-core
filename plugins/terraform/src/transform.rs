@@ -49,7 +49,7 @@ fn classify(r: &Resource) -> Result<(Kind, String), CompileError> {
         "local" => (Kind::Local, String::new()),
         _ => {
             if let Some(data_type) = t.strip_prefix("data.") {
-                if is_resource_type(data_type) {
+                if is_data_type(data_type) {
                     return Ok((Kind::Data, data_type.to_owned()));
                 }
             } else if is_resource_type(t) {
@@ -66,6 +66,15 @@ fn classify(r: &Resource) -> Result<(Kind, String), CompileError> {
             ));
         }
     })
+}
+
+/// A data source's type: `<provider>_<type>`, or a provider's one data source
+/// named as the provider itself (`http`, `external`).
+fn is_data_type(t: &str) -> bool {
+    is_resource_type(t)
+        || (t.starts_with(|c: char| c.is_ascii_lowercase())
+            && t.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()))
 }
 
 /// `<provider>_<type>`: lower-case words joined by underscores, at least two.
@@ -315,6 +324,21 @@ mod tests {
             ("9aws_x", false),
         ] {
             assert_eq!(is_resource_type(t), want, "{t}");
+        }
+    }
+
+    #[test]
+    fn a_data_source_may_be_named_as_its_provider() {
+        for (t, want) in [
+            ("http", true),
+            ("external", true),
+            ("aws_ami", true),
+            ("Http", false),
+            ("9http", false),
+            ("http-get", false),
+            ("", false),
+        ] {
+            assert_eq!(is_data_type(t), want, "{t}");
         }
     }
 }

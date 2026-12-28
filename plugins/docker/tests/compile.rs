@@ -297,6 +297,78 @@ fn a_secret_in_the_projects_settings_is_refused_because_they_are_the_command_lin
     assert!(!err.msg.contains("(secret "), "{err}");
 }
 
+/// The two places a secret may go, as the refusal message names them.
+const TWO_PLACES: &str = "A secret goes in a service's params, or as the value of a secret element";
+
+/// A secret in one of the places decision 0022 refuses is refused here too,
+/// naming the param and the two places a secret may go.
+fn refused_place(resources: &str, id: &str, path: &[&str]) -> CompileError {
+    let graph = with_secret(resources, id, path);
+    let err = emit(&graph).expect_err("the document should be refused");
+    assert_eq!(err.rule, "unsupported-secret-place", "{err}");
+    assert!(
+        err.msg.contains(TWO_PLACES),
+        "the two places are named: {err}"
+    );
+    assert!(!err.msg.contains("(secret "), "{err}");
+    err
+}
+
+#[test]
+fn a_secret_in_a_configs_content_is_refused_because_the_daemon_keeps_the_object() {
+    let err = refused_place(
+        "    - id: site\n      type: config\n      params:\n        content: placeholder\n",
+        "site",
+        &["content"],
+    );
+    assert!(err.msg.contains("param \"content\""), "{err}");
+    assert!(err.msg.contains("of the config"), "{err}");
+}
+
+#[test]
+fn a_secret_in_a_networks_params_is_refused() {
+    let err = refused_place(
+        "    - id: backend\n      type: network\n      params:\n        name: backend\n",
+        "backend",
+        &["name"],
+    );
+    assert!(err.msg.contains("param \"name\""), "{err}");
+    assert!(err.msg.contains("of the network"), "{err}");
+}
+
+#[test]
+fn a_secret_in_a_volumes_params_is_refused() {
+    let err = refused_place(
+        "    - id: data\n      type: volume\n      params:\n        name: shop_data\n",
+        "data",
+        &["name"],
+    );
+    assert!(err.msg.contains("param \"name\""), "{err}");
+    assert!(err.msg.contains("of the volume"), "{err}");
+}
+
+#[test]
+fn a_secret_in_a_secret_elements_other_params_is_refused() {
+    let err = refused_place(
+        "    - id: db_pw\n      type: secret\n      params:\n        file: /run/secrets/db\n",
+        "db_pw",
+        &["file"],
+    );
+    assert!(err.msg.contains("param \"file\""), "{err}");
+    assert!(err.msg.contains("takes one in `value` only"), "{err}");
+}
+
+#[test]
+fn a_secret_on_a_type_this_target_does_not_have_is_refused_as_the_type() {
+    let graph = with_secret(
+        "    - id: odd\n      type: stack\n      params:\n        name: placeholder\n",
+        "odd",
+        &["name"],
+    );
+    let err = emit(&graph).unwrap_err();
+    assert_eq!(err.rule, "unsupported-resource-type");
+}
+
 #[test]
 fn adopt_replace_is_kept_for_the_runner_and_only_for_the_adopted_service() {
     let emitted = compile(&format!(

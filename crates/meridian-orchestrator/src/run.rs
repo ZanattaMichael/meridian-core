@@ -139,6 +139,13 @@ pub(crate) enum Halt {
     Deferred { waiting_on: StageId, output: String },
 }
 
+/// What a plan line says of a credential that opted in to a password.
+const PASSWORD_NOTE: &str = "by password (allowPassword), not best practice";
+
+/// The warning a plan gives for it, with what to use instead.
+const PASSWORD_WARNING: &str = "uses a password (allowPassword): not best practice; a key, a \
+                                token or a federated login is better";
+
 /// The credential as a plan names it, with how it reaches the tool when
 /// that is worth reviewing: a cloud credential goes in the tool's own
 /// environment, rank 4 of the plan's channels, because the providers take
@@ -147,7 +154,10 @@ fn credential_line(
     credential: &meridian_ir::Credential,
     endpoint: Option<&meridian_ir::Endpoint>,
 ) -> String {
-    let summary = credential.summary();
+    let mut summary = credential.summary();
+    if credential.flag(meridian_secret::ALLOW_PASSWORD) {
+        summary.push_str(&format!(", {PASSWORD_NOTE}"));
+    }
     match endpoint {
         // An ambient one hands nothing secret, but its plain fields (a
         // profile, a region) still go the same way.
@@ -349,6 +359,16 @@ impl Run<'_> {
             .map(|c| credential_line(c, document.endpoint()))
             .unwrap_or_default();
         report.warnings = emitted.warnings;
+        if let Some(c) = credential
+            .as_ref()
+            .filter(|c| c.flag(meridian_secret::ALLOW_PASSWORD))
+        {
+            report.warnings.push(Warning {
+                target: stage.target().to_owned(),
+                resource: String::new(),
+                msg: format!("the credential {:?} {PASSWORD_WARNING}", c.name),
+            });
+        }
         // What the inverse could not express is named, so the user knows what
         // a destroy left in place and can add it to the teardown document.
         for kept in &unremovable {
@@ -1364,6 +1384,22 @@ impl Run<'_> {
         // write a reference the operator recognises. Only a target that
         // takes secrets is read with any (see `read`).
         name_secrets(&mut graph, declared_secrets);
+        // An imported value reaches the plugin by name, so the target can
+        // write its own tool's reference for it inside a param (`{{ user_data }}`
+        // on ansible) and its runner can hand the value over at run time. A
+        // target that takes no inputs was already refused above.
+        // Which of them is sensitive goes too, so the target can keep its tool
+        // from printing what reads one.
+        if info.accepts_inputs {
+            graph.imports = stage.imports().iter().map(|i| i.name.clone()).collect();
+            let sensitive = self.sensitive_inputs(stage, stage);
+            graph.sensitive_imports = graph
+                .imports
+                .iter()
+                .filter(|name| sensitive.contains(name.as_str()))
+                .cloned()
+                .collect();
+        }
         // A lab cell's tags go on everything it makes that takes tags, so
         // what it made can be told apart, and found, by run and cell.
         crate::lab_tags::apply(

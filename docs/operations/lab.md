@@ -112,7 +112,9 @@ window, an S3 bucket name) can fail the rerun. `--junit` writes a flaky cell as 
 second attempt, and `lab list` shows it as `flaky`.
 
 The run keeps what it came to in `<state>/lab/<lab>/<run>/results.json`, with each cell's
-phases, why it failed and its second attempt. `meridian lab report` reads it back.
+phases, each case its [endpoints](../reference/testing.md#endpoints) reported, why it failed
+and its second attempt. `meridian lab report` reads it back; its `Endpoint cases` table lists
+every endpoint case of every cell.
 
 `meridian lab list nightly.lab.yaml` shows each cell and how it ended in the last run:
 

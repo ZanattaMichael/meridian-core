@@ -347,7 +347,7 @@ fn a_test_file_with_a_mistake_is_refused_before_anything_runs() {
         ),
         (
             &format!("{head}  cases:\n    - name: a\n      assert: [\"param.x == 1\"]\n"),
-            "error: tests/t.test.yaml: spec.cases[0].assert[0]: unknown name \"param\" (an assertion can read stages.<document> and data)\n",
+            "error: tests/t.test.yaml: spec.cases[0].assert[0]: unknown name \"param\" (an assertion can read stages.<document>, endpoints.<name> and data)\n",
         ),
         (
             &format!("{head}  cases:\n    - name: a\n      assert: [\"1 +\"]\n"),
