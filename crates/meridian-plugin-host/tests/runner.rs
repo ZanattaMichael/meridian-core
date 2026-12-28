@@ -94,6 +94,7 @@ fn graph(resources: Vec<Resource>) -> ResourceGraph {
         sensitive_imports: Vec::new(),
         secrets: Vec::new(),
         credential: None,
+        endpoint: None,
         settings: BTreeMap::new(),
     }
 }
@@ -141,6 +142,7 @@ fn a_rust_plugin_describes_its_category_and_operations() {
             secrets: true,
             credentials: true,
             cloud_credentials: true,
+            onprem_credentials: true,
             narrow_endpoint: false,
             narrow_resource: false,
             adopt: meridian_sdk::Adoption::Import,

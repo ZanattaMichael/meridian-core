@@ -142,6 +142,8 @@ impl Emitter for Fake {
             // A cloud credential is handed over the same way as a host's:
             // the fake has no provider to tell, so it records the handover.
             cloud_credentials: std::env::var("FAKE_SECRETS").as_deref() != Ok("none"),
+            // So is an on-premises one, and the endpoint's server.
+            onprem_credentials: std::env::var("FAKE_SECRETS").as_deref() != Ok("none"),
             // FAKE_NARROW=on makes it a target whose runner can narrow its
             // tool to named endpoints and resources, as Terraform's -target
             // and Ansible's --limit do. Default: it cannot, so a narrowed

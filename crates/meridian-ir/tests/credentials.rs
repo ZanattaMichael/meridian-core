@@ -2,9 +2,10 @@
 //! are secrets and nothing else, and how a host names one.
 
 use meridian_ir::{
-    endpoint_credential_types, parse, resolve_with, secret_reference, Bundle, Data, Document,
-    Resolution, Secrets, Value, CLOUD_CREDENTIAL_TYPES, CLUSTER_CREDENTIAL_TYPES,
-    CREDENTIAL_FROM_AMBIENT, ENDPOINT_TYPES, HOST_CREDENTIAL_TYPES,
+    endpoint_credential_types, endpoint_takes_server, parse, resolve_with, secret_reference,
+    Bundle, Data, Document, Resolution, Secrets, Value, CLOUD_CREDENTIAL_TYPES,
+    CLUSTER_CREDENTIAL_TYPES, CREDENTIAL_FROM_AMBIENT, ENDPOINT_TYPES, HOST_CREDENTIAL_TYPES,
+    HYPERV_CREDENTIAL_TYPES, VCENTER_CREDENTIAL_TYPES,
 };
 use meridian_secret::SecretValue;
 
@@ -587,7 +588,7 @@ fn cloud(endpoint_type: &str, credential: &str, credentials: &[&str]) -> String 
 
 #[test]
 fn an_endpoint_names_a_declared_credential_of_the_type_its_kind_takes() {
-    assert_eq!(ENDPOINT_TYPES, ["cloud", "cluster"]);
+    assert_eq!(ENDPOINT_TYPES, ["cloud", "cluster", "hyperv", "vcenter"]);
     assert_eq!(CLOUD_CREDENTIAL_TYPES, ["aws", "azure", "gcp"]);
     assert_eq!(CLUSTER_CREDENTIAL_TYPES, ["kubeconfig"]);
     assert_eq!(
@@ -663,7 +664,7 @@ fn an_endpoint_of_the_wrong_kind_or_credential_is_refused_with_the_reason() {
         &cloud("daemon", "prod", &[AWS_KEY]),
         &[
             "spec.endpoint.type",
-            "unknown endpoint type \"daemon\" (expected cloud or cluster)",
+            "unknown endpoint type \"daemon\" (expected cloud, cluster, hyperv or vcenter)",
         ],
     );
     refused(
@@ -702,6 +703,78 @@ fn an_endpoint_of_the_wrong_kind_or_credential_is_refused_with_the_reason() {
     assert!(
         err.contains("spec.endpoint") && err.contains("region"),
         "{err}"
+    );
+}
+
+const VCENTER_LOGIN: &str = "{name: vc, type: usernamePassword, user: meridian, allowPassword: true, password: \"${{ secret.deploy_password }}\"}";
+
+/// An Infrastructure document applied to an on-premises endpoint written
+/// as `endpoint`.
+fn onprem(endpoint: &str, credentials: &[&str]) -> String {
+    let entries: String = credentials.iter().map(|c| format!("  - {c}\n")).collect();
+    infrastructure(&format!(
+        "{SECRETS}credentials:\n{entries}endpoint: {endpoint}\n{RESOURCES}"
+    ))
+}
+
+#[test]
+fn an_on_premises_endpoint_names_its_server_and_a_credential_its_vendor_takes() {
+    assert_eq!(VCENTER_CREDENTIAL_TYPES, ["usernamePassword"]);
+    assert_eq!(HYPERV_CREDENTIAL_TYPES, ["certificate", "usernamePassword"]);
+    assert!(endpoint_takes_server("vcenter") && endpoint_takes_server("hyperv"));
+    assert!(!endpoint_takes_server("cloud") && !endpoint_takes_server("cluster"));
+
+    let text = onprem(
+        "{type: vcenter, server: vc.lab.example, credential: vc}",
+        &[VCENTER_LOGIN],
+    );
+    valid(&text);
+    let doc = document(&text);
+    assert_eq!(doc.endpoint().unwrap().server, "vc.lab.example");
+    valid(&onprem(
+        "{type: hyperv, server: \"hv01:5986\", credential: vc}",
+        &[VCENTER_LOGIN],
+    ));
+    valid(&onprem(
+        "{type: vcenter, server: 10.0.0.5, credential: vc}",
+        &["{name: vc, type: usernamePassword, from: ambient}"],
+    ));
+
+    refused(
+        &onprem("{type: vcenter, credential: vc}", &[VCENTER_LOGIN]),
+        &[
+            "spec.endpoint.server",
+            "missing required field: the address of the vcenter",
+        ],
+    );
+    refused(
+        &onprem(
+            "{type: vcenter, server: \"https://vc.lab.example\", credential: vc}",
+            &[VCENTER_LOGIN],
+        ),
+        &["spec.endpoint.server", "no scheme"],
+    );
+    let open = concat!("$", "{{");
+    refused(
+        &onprem(
+            &format!("{{type: vcenter, server: \"{open} data.vc }}}}\", credential: vc}}"),
+            &[VCENTER_LOGIN],
+        ),
+        &["spec.endpoint.server", "it is not interpolated"],
+    );
+    refused(
+        &onprem("{type: vcenter, server: vc, credential: prod}", &[AWS_KEY]),
+        &[
+            "spec.endpoint.credential",
+            "a vcenter takes a usernamePassword credential; \"prod\" is aws",
+        ],
+    );
+    refused(
+        &onprem("{type: cloud, server: vc, credential: prod}", &[AWS_KEY]),
+        &[
+            "spec.endpoint.server",
+            "a cloud is located by its credential and takes no server",
+        ],
     );
 }
 

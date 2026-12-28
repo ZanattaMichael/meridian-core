@@ -478,6 +478,10 @@ pub fn to_sdk(graph: &meridian_ast::ResourceGraph) -> meridian_sdk::ResourceGrap
                 secret_fields,
             }
         }),
+        endpoint: graph.endpoint.as_ref().map(|e| meridian_sdk::Endpoint {
+            r#type: e.r#type.clone(),
+            server: e.server.clone(),
+        }),
     }
 }
 

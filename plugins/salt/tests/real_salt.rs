@@ -678,3 +678,37 @@ fn inspect_runs_one_state_in_test_mode_and_changes_nothing() {
         "inspect changes nothing"
     );
 }
+
+/// `destroy` applies the inverse by the name Salt resolves to the file the
+/// plugin wrote (issue 411): a file the document made is removed.
+#[ignore = "needs a real salt-call or salt-ssh; see docs/contributing/real-tool-tests.md"]
+#[test]
+fn a_file_the_document_made_is_removed_by_destroy() {
+    let dir = scratch(TMP, "real-destroy");
+    let Some(runner) = real(&dir) else { return };
+    let marker = dir.join("node/marker.txt");
+    fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    let ctx = context(&dir);
+    let log = KeptLog::default();
+    let artifact = compile(&format!(
+        "    - id: marker\n      type: file\n      params:\n        path: {}\n        content: \"made\\n\"\n",
+        marker.display()
+    ));
+
+    runner
+        .apply(&ctx, &artifact, &log)
+        .unwrap_or_else(|e| panic!("applying: {e}"));
+    assert!(marker.exists(), "apply made the file");
+
+    let preview = runner
+        .plan_destroy(&ctx, &artifact, &log)
+        .unwrap_or_else(|e| panic!("planning the destroy: {e}\n{}", log.text().join("\n")));
+    assert_eq!(ids(&preview.changes), ["marker"]);
+    assert!(marker.exists(), "a destroy plan changed nothing");
+
+    let removed = runner
+        .destroy(&ctx, &artifact, &log)
+        .unwrap_or_else(|e| panic!("destroying: {e}\n{}", log.text().join("\n")));
+    assert_eq!(ids(&removed), ["marker"]);
+    assert!(!marker.exists(), "destroy removed the file");
+}

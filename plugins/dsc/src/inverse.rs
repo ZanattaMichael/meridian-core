@@ -104,6 +104,9 @@ fn inverse_resource(resource: &meridian_import::yaml::Node) -> Result<Yaml, (Str
         props.insert("State".to_owned(), Yaml::str("Stopped"));
     } else if has("Ensure") {
         props.insert("Ensure".to_owned(), Yaml::str("Absent"));
+        if r#type.rsplit('/').next() == Some("Registry") {
+            short_registry_root(&mut props);
+        }
     } else if has("_exist") {
         props.insert("_exist".to_owned(), Yaml::Bool(false));
     } else {
@@ -133,6 +136,39 @@ fn inverse_resource(resource: &meridian_import::yaml::Node) -> Result<Yaml, (Str
         Yaml::Map(props.into_iter().collect()),
     ));
     Ok(Yaml::Map(fields))
+}
+
+/// The registry hives by the drive names the DSC v2 `Registry` resource
+/// knows them by.
+const REGISTRY_DRIVES: &[(&str, &str)] = &[
+    ("HKEY_CURRENT_CONFIG", "HKCC"),
+    ("HKEY_CLASSES_ROOT", "HKCR"),
+    ("HKEY_CURRENT_USER", "HKCU"),
+    ("HKEY_LOCAL_MACHINE", "HKLM"),
+    ("HKEY_USERS", "HKUS"),
+];
+
+/// Writes a DSC v2 `Registry` resource's `Key` with the hive as a drive,
+/// `HKLM:\SOFTWARE\...` for `HKEY_LOCAL_MACHINE\SOFTWARE\...`.
+///
+/// The resource finds the key by either form, but removes a value or a key
+/// with `Remove-ItemProperty -Path $Key` and `Remove-Item -Path $Key`, which
+/// read a bare `HKEY_LOCAL_MACHINE\...` as a file path under the working
+/// directory and fail with "Cannot find path". The drive form is the same key
+/// to every part of the resource, and the resource mounts the drive itself.
+fn short_registry_root(props: &mut BTreeMap<String, Yaml>) {
+    let Some(Yaml::Str(key)) = props.get("Key") else {
+        return;
+    };
+    let (root, rest) = key.split_once('\\').unwrap_or((key.as_str(), ""));
+    let Some((_, drive)) = REGISTRY_DRIVES
+        .iter()
+        .find(|(hive, _)| hive.eq_ignore_ascii_case(root))
+    else {
+        return;
+    };
+    let short = format!("{drive}:\\{rest}");
+    props.insert("Key".to_owned(), Yaml::str(short));
 }
 
 /// A node read from the artifact as the YAML to write back.
@@ -257,6 +293,43 @@ resources:
         assert!(kept[0].reason.contains("removes"), "{kept:?}");
         assert!(!yaml.contains("spooler"), "{yaml}");
         assert!(!yaml.contains("State: Stopped"), "{yaml}");
+    }
+
+    #[test]
+    fn a_v2_registry_key_is_written_with_its_hive_as_a_drive() {
+        let node = "\
+resources:
+  - name: marker
+    type: PSDscResources/Registry
+    properties:
+      Ensure: Present
+      Key: HKEY_LOCAL_MACHINE\\SOFTWARE\\MeridianE2E
+      ValueData:
+        - l6c1df504-1
+      ValueName: run
+      ValueType: String
+  - name: user
+    type: PSDscResources/Registry
+    properties:
+      Ensure: Present
+      Key: hkey_current_user
+      ValueName: ''
+  - name: drive
+    type: PSDscResources/Registry
+    properties:
+      Ensure: Present
+      Key: HKCU:\\Software\\Meridian
+      ValueName: run
+";
+        let (yaml, kept) = invert(node);
+        assert!(kept.is_empty(), "{kept:?}");
+        // `Remove-ItemProperty -Path $Key` reads a bare hive name as a file
+        // path; the drive form is the key itself.
+        assert!(yaml.contains("Key: HKLM:\\SOFTWARE\\MeridianE2E"), "{yaml}");
+        assert!(yaml.contains("Key: HKCU:\\\n"), "{yaml}");
+        assert!(yaml.contains("Key: HKCU:\\Software\\Meridian"), "{yaml}");
+        assert!(!yaml.contains("HKEY_"), "{yaml}");
+        assert!(yaml.contains("ValueName: run"), "{yaml}");
     }
 
     #[test]

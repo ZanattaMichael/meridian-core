@@ -69,6 +69,7 @@ fn runner(dir: &Path, cases: &str) -> OpenTofuRunner {
     OpenTofuRunner {
         program: program.to_str().unwrap().to_owned(),
         extra_args: Vec::new(),
+        handover: meridian_target_opentofu::cloud_handover,
     }
 }
 
@@ -317,6 +318,7 @@ fn a_missing_program_says_what_was_looked_for() {
     let runner = OpenTofuRunner {
         program: dir.join("no-such-tofu").to_str().unwrap().to_owned(),
         extra_args: Vec::new(),
+        handover: meridian_target_opentofu::cloud_handover,
     };
     let err = runner
         .plan(&context(&dir), &compiled(), &KeptLog::default())

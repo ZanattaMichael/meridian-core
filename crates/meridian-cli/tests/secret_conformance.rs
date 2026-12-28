@@ -57,6 +57,7 @@ const TAKE_A_SECRET: &[(&str, &str)] = &[
         "{{ pillar['meridian_secret_db_password'] | yaml_encode }}",
     ),
     ("terraform", "var.meridian_secret_db_password"),
+    ("vsphere", "var.meridian_secret_db_password"),
 ];
 
 /// Where a target's example has no scalar param a secret may go in, because

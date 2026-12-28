@@ -131,6 +131,10 @@ pub struct ResourceGraph {
     /// host's, in `targetHost.credential`, or the endpoint's, in
     /// `endpoint.credential`. Resolved: its secret fields are slots.
     pub credential: Option<meridian_ir::Credential>,
+    /// The document's on-premises endpoint (`vcenter`, `hyperv`), whose
+    /// server the target writes where its tool reads it. `None` for a cloud
+    /// or a cluster, and for a document without an endpoint.
+    pub endpoint: Option<meridian_ir::Endpoint>,
     /// `spec.settings`: the tool's own settings for the whole document, which
     /// the target checks as it checks params. Empty when none are set.
     pub settings: BTreeMap<String, Value>,
@@ -153,6 +157,15 @@ fn named_credential(
         .filter(|name| !name.is_empty())
         .or_else(|| endpoint.as_ref().map(|e| e.credential.as_str()))?;
     declared.iter().find(|c| c.name == name).cloned()
+}
+
+/// The endpoint, when it is on the premises and so has a server a target
+/// must be told.
+fn onprem_endpoint(endpoint: &Option<meridian_ir::Endpoint>) -> Option<meridian_ir::Endpoint> {
+    endpoint
+        .as_ref()
+        .filter(|e| meridian_ir::endpoint_takes_server(&e.r#type))
+        .cloned()
 }
 
 impl ResourceGraph {
@@ -182,6 +195,7 @@ impl ResourceGraph {
             &rs.spec.target_host,
             &rs.spec.endpoint,
         );
+        graph.endpoint = onprem_endpoint(&rs.spec.endpoint);
         Ok(graph)
     }
 
@@ -198,6 +212,7 @@ impl ResourceGraph {
         graph.outputs = doc.spec.outputs.clone();
         graph.target_version = doc.spec.target_version.clone();
         graph.credential = named_credential(&doc.spec.credentials, &None, &doc.spec.endpoint);
+        graph.endpoint = onprem_endpoint(&doc.spec.endpoint);
         graph.settings = doc.spec.settings.clone();
         Ok(graph)
     }
@@ -293,6 +308,7 @@ impl ResourceGraph {
             target_version: String::new(),
             outputs: Vec::new(),
             credential: None,
+            endpoint: None,
             settings: BTreeMap::new(),
             resources: kept,
             by_id,

@@ -423,3 +423,61 @@ fn inspect_tests_one_resource_and_sets_nothing() {
     assert!(!state.join("page.marker").exists(), "inspect sets nothing");
     assert_eq!(sets(&state, "page"), 1);
 }
+
+/// A registry value a DSC v2 document made is removed by `destroy`. The key
+/// is written as the hive's full name, `HKEY_CURRENT_USER\...`, which
+/// `PSDscResources/Registry` finds but cannot remove a value under (issue
+/// 412); the inverse hands it the drive form.
+#[ignore = "needs Windows, DscPipelineRunner and PSDscResources; see docs/contributing/real-tool-tests.md"]
+#[test]
+fn a_registry_value_dsc_v2_made_is_removed_by_destroy() {
+    if !engine("2") {
+        return;
+    }
+    if let Err(why) = pwsh("$ErrorActionPreference = 'Stop'; Import-Module PSDscResources") {
+        panic!("MERIDIAN_TEST_REAL_DSC_V2=1, and PSDscResources is not installed: {why}");
+    }
+    let dir = scratch(TMP, "real-destroy-registry");
+    let key = r"HKCU:\Software\MeridianRealDestroy";
+    // A missing key is an error PowerShell ignores but still reports in its
+    // exit status, so these commands end with `exit 0`.
+    let clean =
+        format!("Remove-Item -Path '{key}' -Recurse -Force -ErrorAction SilentlyContinue; exit 0");
+    pwsh(&clean).unwrap();
+    let artifact = compile(
+        "2",
+        "    - id: marker\n      type: PSDscResources/Registry\n      params:\n        Key: HKEY_CURRENT_USER\\Software\\MeridianRealDestroy\n        ValueName: run\n        ValueData: [\"one\"]\n        ValueType: String\n        Ensure: Present\n",
+    );
+    let value = format!(
+        "(Get-ItemProperty -Path '{key}' -Name run -ErrorAction SilentlyContinue).run; exit 0"
+    );
+
+    apply(&dir, &artifact);
+    assert_eq!(pwsh(&value).unwrap().trim(), "one", "apply set the value");
+
+    let log = KeptLog::default();
+    let runner = DscRunner::from_env();
+    let preview = runner
+        .plan_destroy(&context(&dir), &artifact, &log)
+        .unwrap_or_else(|e| panic!("{e}\n{}", log.text().join("\n")));
+    let previewed: Vec<&str> = preview
+        .changes
+        .iter()
+        .map(|c| c.resource.as_str())
+        .collect();
+    assert_eq!(
+        previewed,
+        ["marker"],
+        "the preview names the value to remove"
+    );
+    let removed = runner
+        .destroy(&context(&dir), &artifact, &log)
+        .unwrap_or_else(|e| panic!("{e}\n{}\n{}", e.output, log.text().join("\n")));
+    assert_eq!(changes(&removed), [("marker", ChangeAction::Delete)]);
+    assert_eq!(
+        pwsh(&value).unwrap().trim(),
+        "",
+        "destroy removed the value"
+    );
+    pwsh(&clean).unwrap();
+}
