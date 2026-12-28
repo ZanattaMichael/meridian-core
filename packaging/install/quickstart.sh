@@ -62,7 +62,9 @@ sha256_of() {
 }
 
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT INT TERM
+trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # 1. Meridian.
 install_dir="${MERIDIAN_INSTALL_DIR:-$HOME/.meridian/bin}"
@@ -108,7 +110,7 @@ else
     arm64 | aarch64) arch=arm64 ;;
     *) fail "no OpenTofu build for a $(uname -m) processor; install terraform or tofu yourself" ;;
     esac
-    if [ -x "$tools_dir/tofu" ] && "$tools_dir/tofu" version 2>/dev/null | grep -q "v$version"; then
+    if [ -x "$tools_dir/tofu" ] && [ "$("$tools_dir/tofu" version 2>/dev/null | head -n 1)" = "OpenTofu v$version" ]; then
         say "Using OpenTofu $version in $tools_dir"
     else
         have unzip || fail "unzip is needed to install OpenTofu; or install terraform or tofu yourself"
@@ -130,7 +132,14 @@ else
     tool="$tools_dir/tofu"
 fi
 
-# 3. The starter project.
+# 3. The starter project. One that is already there is checked, not
+# written again.
+if [ -e "$dir/site.yaml" ]; then
+    say ""
+    say "$dir already holds a project; checking it. To write a new one, name another directory: sh -s -- $cloud my-project"
+    (cd "$dir" && "$meridian" doctor) || true
+    exit 0
+fi
 if [ -n "$tool" ]; then
     "$meridian" init --cloud "$cloud" --tool "$tool" "$dir"
 else

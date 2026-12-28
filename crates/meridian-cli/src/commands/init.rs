@@ -32,14 +32,21 @@ pub(crate) fn init(starter: &Starter) -> Result<(), Failure> {
         .tool
         .clone()
         .or_else(|| (!on_path("terraform") && on_path("tofu")).then(|| PathBuf::from("tofu")));
+    let gitignore_path = starter.dir.join(".gitignore");
+    let gitignore = match std::fs::read_to_string(&gitignore_path) {
+        // A repository's own .gitignore is added to, never replaced.
+        Ok(existing) => with_ignored(&existing),
+        Err(_) => GITIGNORE.to_owned(),
+    };
     let files = [
         (STARTER_FILE, document),
         (meridian_module::MANIFEST_FILE, manifest(tool.as_deref())),
-        (".gitignore", GITIGNORE.to_owned()),
+        (".gitignore", gitignore),
     ];
     if !starter.force {
         if let Some((name, _)) = files
             .iter()
+            .filter(|(name, _)| *name != ".gitignore")
             .find(|(name, _)| starter.dir.join(name).exists())
         {
             return Err(Failure::Message(format!(
@@ -98,6 +105,31 @@ pub(crate) const LOGS_NOTICE: &str = "Logs: each run's tool output is saved on t
 const GITIGNORE: &str = "# Meridian's state, the tools' working files and each run's logs.\n\
                          .meridian/\n\
                          meridian-bug-report-*.tar.gz\n";
+
+/// The patterns the starter needs ignored.
+const IGNORED: [&str; 2] = [".meridian/", "meridian-bug-report-*.tar.gz"];
+
+/// An existing `.gitignore` with each of [`IGNORED`] it lacks added at the end.
+fn with_ignored(existing: &str) -> String {
+    let missing: Vec<&str> = IGNORED
+        .iter()
+        .copied()
+        .filter(|pattern| !existing.lines().any(|line| line.trim() == *pattern))
+        .collect();
+    if missing.is_empty() {
+        return existing.to_owned();
+    }
+    let mut text = existing.to_owned();
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str("# Meridian's state, the tools' working files and each run's logs.\n");
+    for pattern in missing {
+        text.push_str(pattern);
+        text.push('\n');
+    }
+    text
+}
 
 fn cloud_name(cloud: StarterCloud) -> &'static str {
     match cloud {
@@ -373,6 +405,16 @@ mod tests {
         assert_eq!(yaml_text("1234-abcd"), "\"1234-abcd\"");
         assert_eq!(yaml_text("a b"), "\"a b\"");
         assert_eq!(yaml_text(""), "\"\"");
+    }
+
+    #[test]
+    fn an_existing_gitignore_gains_only_the_lines_it_lacks() {
+        assert_eq!(
+            with_ignored("target/\n.meridian/"),
+            "target/\n.meridian/\n# Meridian's state, the tools' working files and each run's logs.\nmeridian-bug-report-*.tar.gz\n"
+        );
+        let full = "target/\n.meridian/\nmeridian-bug-report-*.tar.gz\n";
+        assert_eq!(with_ignored(full), full);
     }
 
     #[test]

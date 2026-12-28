@@ -388,3 +388,15 @@ fn the_quick_start_script_is_released_and_documented() {
     let page = fs::read_to_string(root.join("docs/quickstart/quickstart.md")).unwrap();
     assert!(page.contains("quickstart.sh | sh -s -- aws"), "{page}");
 }
+
+#[test]
+fn init_in_a_repository_adds_to_its_gitignore() {
+    let dir = scratch("gitignore");
+    fs::write(dir.join(".gitignore"), "target/\n").unwrap();
+    let out = meridian(&dir, &["init", "--cloud", "local", "."], None, &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    let ignore = fs::read_to_string(dir.join(".gitignore")).unwrap();
+    assert!(ignore.starts_with("target/\n"), "{ignore}");
+    assert!(ignore.contains("\n.meridian/\n"), "{ignore}");
+    assert!(ignore.contains("meridian-bug-report-*.tar.gz"), "{ignore}");
+}

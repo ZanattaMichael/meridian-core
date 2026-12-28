@@ -75,8 +75,8 @@ Infrastructure document for the `terraform` target with one resource that costs 
 A cloud is reached as a credential [`from: ambient`](dsl/credentials.md#from-ambient):
 the sign-in the machine already has. Bucket names end in eight random hex digits.
 `--tool` writes `spec.settings.terraform.program` into `meridian.yaml`; without it, `tofu`
-is written when `terraform` is not on `PATH` and `tofu` is. An existing file is refused
-unless `--force`. See the [quick start](../quickstart/quickstart.md).
+is written when `terraform` is not on `PATH` and `tofu` is. An existing `site.yaml` or
+`meridian.yaml` is refused unless `--force`; an existing `.gitignore` gains the lines it lacks. See the [quick start](../quickstart/quickstart.md).
 
 ### `doctor`
 

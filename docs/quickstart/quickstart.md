@@ -42,7 +42,8 @@ It needs no root, and does four things:
 4. Runs [`meridian doctor`](../reference/cli.md#doctor), which checks the plugin, the tool,
    the sign-in and the state directory, and prints the fix for anything that fails.
 
-A second argument names another directory: `sh -s -- gcp my-first-project`.
+A second argument names another directory: `sh -s -- gcp my-first-project`. Run again on a
+directory that already holds a project, the script only runs `meridian doctor` there.
 
 On Windows, install with [`install.ps1`](install.md#windows) and then run
 `meridian init --cloud local` and `meridian doctor` yourself.

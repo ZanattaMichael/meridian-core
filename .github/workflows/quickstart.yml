@@ -50,7 +50,7 @@ jobs:
       - name: Run quickstart.sh
         run: |
           mkdir -p "$RUNNER_TEMP/path"
-          for tool in sh dash bash mkdir mktemp rm cp chmod cat tr awk cut dirname uname grep unzip curl sha256sum env; do
+          for tool in sh dash bash mkdir mktemp rm cp chmod cat tr awk cut dirname uname grep head unzip curl sha256sum env; do
             ln -sf "$(command -v "$tool")" "$RUNNER_TEMP/path/$tool"
           done
           ln -sf "$PWD/target/debug/meridian" "$RUNNER_TEMP/path/meridian"

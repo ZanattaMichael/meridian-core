@@ -319,15 +319,29 @@ fn without_home(content: &[u8], home: &str) -> Vec<u8> {
     replace_bytes(&content, home.as_bytes())
 }
 
+/// `content` with `home` written `~` wherever it is a whole path prefix:
+/// followed by a separator, a quote, a blank or the end, so `/home/ana` is
+/// not found inside `/home/anabel`.
 fn replace_bytes(content: &[u8], home: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(content.len());
-    let mut rest = content;
-    while let Some(at) = rest.windows(home.len()).position(|w| w == home) {
-        out.extend_from_slice(&rest[..at]);
-        out.push(b'~');
-        rest = &rest[at + home.len()..];
+    let mut at = 0;
+    while at < content.len() {
+        let ends_well = |end: usize| {
+            content.get(end).is_none_or(|b| {
+                matches!(
+                    b,
+                    b'/' | b'\\' | b'"' | b'\'' | b' ' | b'\n' | b'\r' | b'\t'
+                )
+            })
+        };
+        if content[at..].starts_with(home) && ends_well(at + home.len()) {
+            out.push(b'~');
+            at += home.len();
+        } else {
+            out.push(content[at]);
+            at += 1;
+        }
     }
-    out.extend_from_slice(rest);
     out
 }
 
@@ -397,10 +411,15 @@ mod home_tests {
             String::from_utf8(without_home(windows.as_bytes(), r"C:\Users\ana")).unwrap(),
             r#"{"binary":"~\\bin\\x.exe"} ~\log"#
         );
-        let unix = "/home/ana/x and /home/ana/y";
+        let unix = "/home/ana/x and /home/ana/y, not /home/anabel/z; \"/home/ana\"";
         assert_eq!(
             String::from_utf8(without_home(unix.as_bytes(), "/home/ana/")).unwrap(),
-            "~/x and ~/y"
+            "~/x and ~/y, not /home/anabel/z; \"~\""
+        );
+        // A short home rewrites only whole path prefixes.
+        assert_eq!(
+            String::from_utf8(without_home(b"/u/x /usr/bin /u", "/u")).unwrap(),
+            "~/x /usr/bin ~"
         );
     }
 }
