@@ -11,6 +11,11 @@ and protocol numbers are on that page.
   (`wait-timeout`), `restart` notifies run as `nomad job restart`, outputs read from
   `nomad job status -json` ([nomad](../targets/nomad.md),
   [decision 0083](../decisions/0083-nomad-registers-jobs-in-order-and-meridian-restarts-them.md)).
+- Terraform and OpenTofu: a data source named as its provider, such as `data.http` or
+  `data.external`, is accepted; it was refused as not a Terraform type
+  ([Terraform](../targets/terraform.md#what-a-document-looks-like)).
+- CloudFormation: `meridian lint` and the language server take `Custom::<Name>` types, as
+  compile already did.
 - **Breaking:** a credential's `password` or `passphrase` is refused unless the credential says
   `allowPassword: true` (rule `password-not-allowed`,
   [decision 0047](../decisions/0047-credentials-come-from-providers-and-passwords-only-on-request.md)).
