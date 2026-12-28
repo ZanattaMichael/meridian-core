@@ -439,14 +439,18 @@ fn a_registry_value_dsc_v2_made_is_removed_by_destroy() {
     }
     let dir = scratch(TMP, "real-destroy-registry");
     let key = r"HKCU:\Software\MeridianRealDestroy";
-    let clean = format!("Remove-Item -Path '{key}' -Recurse -Force -ErrorAction SilentlyContinue");
+    // A missing key is an error PowerShell ignores but still reports in its
+    // exit status, so these commands end with `exit 0`.
+    let clean =
+        format!("Remove-Item -Path '{key}' -Recurse -Force -ErrorAction SilentlyContinue; exit 0");
     pwsh(&clean).unwrap();
     let artifact = compile(
         "2",
         "    - id: marker\n      type: PSDscResources/Registry\n      params:\n        Key: HKEY_CURRENT_USER\\Software\\MeridianRealDestroy\n        ValueName: run\n        ValueData: [\"one\"]\n        ValueType: String\n        Ensure: Present\n",
     );
-    let value =
-        format!("(Get-ItemProperty -Path '{key}' -Name run -ErrorAction SilentlyContinue).run");
+    let value = format!(
+        "(Get-ItemProperty -Path '{key}' -Name run -ErrorAction SilentlyContinue).run; exit 0"
+    );
 
     apply(&dir, &artifact);
     assert_eq!(pwsh(&value).unwrap().trim(), "one", "apply set the value");
