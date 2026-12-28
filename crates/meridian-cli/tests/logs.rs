@@ -379,10 +379,12 @@ fn a_bug_report_shown_first_writes_nothing_and_hides_the_home_directory() {
     );
     assert!(shown.contains("nothing was written or sent"), "{shown}");
     assert!(!shown.contains(PASSWORD), "{shown}");
-    assert!(
-        !shown.contains(&home),
-        "the home directory is shown:\n{shown}"
-    );
+    for written in [home.clone(), home.replace('\\', "\\\\")] {
+        assert!(
+            !shown.contains(&written),
+            "the home directory is shown:\n{shown}"
+        );
+    }
     assert!(shown.contains("~"), "{shown}");
     let written: Vec<_> = fs::read_dir(&dir)
         .unwrap()

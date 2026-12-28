@@ -307,12 +307,19 @@ pub(crate) fn bug_report(
 }
 
 /// `content` with each occurrence of the home directory written `~`, so that
-/// a report does not carry the user's name in its paths.
+/// a report does not carry the user's name in its paths. A Windows path is
+/// also found as JSON writes it, each `\` doubled.
 fn without_home(content: &[u8], home: &str) -> Vec<u8> {
-    let home = home.trim_end_matches(['/', '\\']).as_bytes();
+    let home = home.trim_end_matches(['/', '\\']);
     if home.is_empty() {
         return content.to_vec();
     }
+    let escaped = home.replace('\\', "\\\\");
+    let content = replace_bytes(content, escaped.as_bytes());
+    replace_bytes(&content, home.as_bytes())
+}
+
+fn replace_bytes(content: &[u8], home: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(content.len());
     let mut rest = content;
     while let Some(at) = rest.windows(home.len()).position(|w| w == home) {
@@ -377,4 +384,23 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         options.mode(0o600);
     }
     options.open(path)?.write_all(bytes)
+}
+
+#[cfg(test)]
+mod home_tests {
+    use super::without_home;
+
+    #[test]
+    fn the_home_directory_is_written_as_a_tilde_raw_and_as_json_escapes_it() {
+        let windows = r#"{"binary":"C:\\Users\\ana\\bin\\x.exe"} C:\Users\ana\log"#;
+        assert_eq!(
+            String::from_utf8(without_home(windows.as_bytes(), r"C:\Users\ana")).unwrap(),
+            r#"{"binary":"~\\bin\\x.exe"} ~\log"#
+        );
+        let unix = "/home/ana/x and /home/ana/y";
+        assert_eq!(
+            String::from_utf8(without_home(unix.as_bytes(), "/home/ana/")).unwrap(),
+            "~/x and ~/y"
+        );
+    }
 }
