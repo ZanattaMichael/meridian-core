@@ -141,6 +141,7 @@ impl Emitter for Template {
             secrets: false,
             credentials: false,
             cloud_credentials: false,
+            onprem_credentials: false,
             narrow_endpoint: false,
             narrow_resource: false,
             adopt: Adoption::None,

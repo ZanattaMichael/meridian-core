@@ -5,6 +5,18 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- New target [`vsphere`](../targets/vsphere.md): an Infrastructure document for VMware vSphere,
+  compiled for the hashicorp/vsphere provider and run with `tofu`; types are the provider's
+  without `vsphere_`. `spec.endpoint` takes the on-premises types `vcenter` and `hyperv`, with a
+  new `server` field; plugins declare them with the `onprem_credentials` capability (protocol
+  field, additive) and read the server in `ResourceGraph.endpoint`
+  ([on-premises endpoints](dsl/credentials.md#reaching-an-on-premises-endpoint),
+  [decision 0078](../decisions/0078-an-on-premises-endpoint-is-a-kind-per-vendor-with-a-server.md)).
+- Terraform and OpenTofu: a data source named as its provider, such as `data.http` or
+  `data.external`, is accepted; it was refused as not a Terraform type
+  ([Terraform](../targets/terraform.md#what-a-document-looks-like)).
+- CloudFormation: `meridian lint` and the language server take `Custom::<Name>` types, as
+  compile already did.
 - **Breaking:** a credential's `password` or `passphrase` is refused unless the credential says
   `allowPassword: true` (rule `password-not-allowed`,
   [decision 0047](../decisions/0047-credentials-come-from-providers-and-passwords-only-on-request.md)).
@@ -30,6 +42,12 @@ and protocol numbers are on that page.
   [decision 0072](../decisions/0072-a-sweep-by-tag-deletes-by-cloud-id-and-never-runs-a-plugin.md)).
 - `lab run` destroys what its cells left at its end and exits `1` on any such leak; its JSON
   gains `swept`, `summary.leaks` and `summary.leftUp` ([lab](../operations/lab.md)).
+- Fixed: `destroy` on `salt` now finds its inverse state file; it is written to
+  `states/<document>/destroy.sls`, the file Salt reads for `<document>.destroy`
+  ([Salt](../targets/salt.md)).
+- Fixed: `destroy` of a DSC v2 `Registry` resource whose `Key` names the hive in full
+  (`HKEY_LOCAL_MACHINE\...`) no longer fails with "Cannot find path"; the inverse writes the hive
+  as a drive (`HKLM:\...`) ([DSC](../targets/dsc.md#destroy)).
 
 ## 0.2.0 (2026-12-26)
 

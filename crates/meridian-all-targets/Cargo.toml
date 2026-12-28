@@ -31,6 +31,7 @@ meridian-target-pulumi = { path = "../../plugins/pulumi" }
 meridian-target-puppet = { path = "../../plugins/puppet" }
 meridian-target-salt = { path = "../../plugins/salt" }
 meridian-target-terraform = { path = "../../plugins/terraform" }
+meridian-target-vsphere = { path = "../../plugins/vsphere" }
 
 [dev-dependencies]
 meridian-plugin-testkit = { path = "../meridian-plugin-testkit" }

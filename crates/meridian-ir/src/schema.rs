@@ -12,8 +12,8 @@
 
 use crate::types::{
     Kind, API_VERSION_V1, CREDENTIAL_FROM_AMBIENT, ENDPOINT_TYPE_CLOUD, ENDPOINT_TYPE_CLUSTER,
-    IMPORT_FROM_ARTIFACT, IMPORT_FROM_OUTPUT, NOTIFY_ON_CHANGED, TARGET_HOST_FROM_INFRASTRUCTURE,
-    TARGET_HOST_FROM_INLINE,
+    ENDPOINT_TYPE_HYPERV, ENDPOINT_TYPE_VCENTER, IMPORT_FROM_ARTIFACT, IMPORT_FROM_OUTPUT,
+    NOTIFY_ON_CHANGED, TARGET_HOST_FROM_INFRASTRUCTURE, TARGET_HOST_FROM_INLINE,
 };
 
 /// One mapping in a document: the fields it may hold, in the order the
@@ -651,6 +651,16 @@ pub const ENDPOINT_TYPE: &[Choice] = &[
         "A Kubernetes API, for an orchestration target; reached as a `kubeconfig` \
          credential.",
     ),
+    choice(
+        ENDPOINT_TYPE_HYPERV,
+        "A Hyper-V host, named by `server`; reached as a `usernamePassword` or \
+         `certificate` credential.",
+    ),
+    choice(
+        ENDPOINT_TYPE_VCENTER,
+        "A VMware vCenter Server, named by `server`; reached as a `usernamePassword` \
+         credential, which needs `allowPassword: true`.",
+    ),
 ];
 
 /// `spec.endpoint`.
@@ -667,12 +677,21 @@ pub const ENDPOINT: Shape = Shape {
             role: Role::None,
         },
         text(
+            "server",
+            false,
+            Role::None,
+            "The address of an on-premises endpoint (`vcenter`, `hyperv`): a host name or \
+             an IP address, optionally with `:port`, and no scheme. Written as is, never \
+             interpolated. A cloud or a cluster takes none.",
+        ),
+        text(
             "credential",
             true,
             Role::None,
             "The credential the endpoint is reached with, by the name `spec.credentials` \
              declares it under: `aws`, `azure` or `gcp` for a cloud, `kubeconfig` for a \
-             cluster.",
+             cluster, `usernamePassword` for a vCenter, `usernamePassword` or \
+             `certificate` for a Hyper-V host.",
         ),
     ],
 };

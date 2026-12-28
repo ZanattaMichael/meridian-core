@@ -107,3 +107,4 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [A plugin writes an imported name as its own tool's reference](0075-a-plugin-writes-an-import-name-as-its-own-tools-reference.md) | Language | proposed |
 | [A lifecycle case reads each case a deployed service reports](0076-a-lifecycle-case-reads-each-case-a-deployed-service-reports.md) | Testing | proposed |
 | [Hyper-V is planned by Meridian from its own cmdlets](0077-hyper-v-is-planned-by-meridian-from-its-own-cmdlets.md) | Targets | proposed |
+| [An on-premises endpoint is a kind per vendor, with a server](0078-an-on-premises-endpoint-is-a-kind-per-vendor-with-a-server.md) | Language | proposed |

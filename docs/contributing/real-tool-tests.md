@@ -47,6 +47,7 @@ MERIDIAN_TEST_REAL_ANSIBLE=1 cargo test -p meridian-target-ansible --test real -
 | `puppet` | `puppet.yml` | `puppet` from the gem, applying on the machine itself; Bolt has only met a stand-in | `MERIDIAN_TEST_REAL_PUPPET=1` |
 | `salt` | `salt.yml` | `salt-call` and `salt-ssh` | `MERIDIAN_TEST_REAL_SALT_CALL=<program>` |
 | `terraform` | `terraform.yml` | `terraform`, and the same tests again with `tofu` | `MERIDIAN_TEST_REAL_TERRAFORM=1` |
+| `vsphere` | `vsphere.yml` | `tofu` and the hashicorp/vsphere provider against vcsim, the vCenter simulator (no guest boots) | `MERIDIAN_TEST_VCSIM=127.0.0.1:8989` |
 
 [Schema export](../tooling/schema-sync.md) tests use the same switch: against the installed
 tool for terraform, opentofu, kubernetes, helm, pulumi, dsc, ansible, puppet, openvox, chef

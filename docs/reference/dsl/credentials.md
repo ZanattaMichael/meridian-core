@@ -221,7 +221,8 @@ spec:
 
 | Field | Required | Value |
 |---|---|---|
-| `type` | yes | `cloud`: an account, subscription or project, reached as an `aws`, `azure` or `gcp` credential. `cluster`: a Kubernetes API, reached as a `kubeconfig` credential (no target takes one yet) |
+| `type` | yes | `cloud`: an account, subscription or project, reached as an `aws`, `azure` or `gcp` credential. `cluster`: a Kubernetes API, reached as a `kubeconfig` credential (no target takes one yet). `vcenter`, `hyperv`: [on the premises](#reaching-an-on-premises-endpoint) |
+| `server` | for `vcenter` and `hyperv` | the endpoint's address; refused for `cloud` and `cluster` |
 | `credential` | yes | the name of a credential in `spec.credentials`, of a type the endpoint's kind takes |
 
 - The name is written as it is, not interpolated, as for a host.
@@ -235,6 +236,43 @@ spec:
 A cloud credential is handed to the tool differently from a host's: the
 providers take a login from their environment, so that is where it goes,
 and the plan line says so. See [below](#handing-a-credential-to-a-tool).
+
+## Reaching an on-premises endpoint
+
+A vCenter or a Hyper-V host is located by an address. Its endpoint type names
+the vendor, and `server` names the address ([decision 0078](../../decisions/0078-an-on-premises-endpoint-is-a-kind-per-vendor-with-a-server.md)):
+
+```yaml
+spec:
+  target: vsphere
+  endpoint:
+    type: vcenter
+    server: vcenter.lab.example
+    credential: vcenter
+  credentials:
+    - name: vcenter
+      type: usernamePassword
+      user: meridian
+      password: ${{ secret.vcenter_password }}
+      allowPassword: true
+      domain: vsphere.local
+```
+
+| `type` | `server` | Credential types | Target |
+|---|---|---|---|
+| `vcenter` | a vCenter Server | `usernamePassword` (needs `allowPassword: true`) | [`vsphere`](../../targets/vsphere.md) |
+| `hyperv` | a Hyper-V host | `usernamePassword`, `certificate` | none yet (issue 394) |
+
+- `server` is a host name or an IP address, optionally `:port`, with no
+  scheme. It is written as is, never interpolated, and required for these
+  types: `spec.endpoint.server: missing required field: the address of the
+  vcenter, such as vcenter.example.com`.
+- `cloud` and `cluster` take no `server`: `spec.endpoint.server: a cloud is
+  located by its credential and takes no server`.
+- A target takes an on-premises endpoint only with the `onprem_credentials`
+  capability; for any other the document is refused, as for a cloud.
+- The credential reaches the tool in its environment, as a cloud one does;
+  the plan line says so. What each target does is on its page.
 
 ## What each target does
 
@@ -342,7 +380,7 @@ See [secrets in memory](../../concepts/secrets-in-memory.md#a-credential-in-a-ru
 | `a credential is named as written ... it is not interpolated` | an interpolation in `targetHost.credential` |
 | `spec.targetHost names the credential "deploy", and target "dsc" does not take one` | a target without the capability, at `compile`, `plan` and `apply` |
 | `a cloud takes an aws, azure or gcp credential; "prod" is ssh` | the wrong type for an endpoint; `a cluster takes a kubeconfig credential` |
-| `unknown endpoint type "daemon" (expected cloud or cluster)` | a type the language does not have; `host` says to use `targetHost` |
+| `unknown endpoint type "daemon" (expected cloud, cluster, hyperv or vcenter)` | a type the language does not have; `host` says to use `targetHost` |
 | `the document already names a credential for its host in spec.targetHost.credential; a document is applied as one identity` | a ResourceSet naming both |
 | `spec.endpoint names the credential "prod" for a cloud, and target "bicep" does not take one` | a target without the `cloud` capability, at `compile`, `plan` and `apply` |
 | `the credential "prod": terraform takes no roleArn from Meridian: the AWS SDK assumes a role through a profile that names it ...; declare that profile instead` | a cloud plugin's refusals, rule `unsupported-credential` |

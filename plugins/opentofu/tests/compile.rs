@@ -76,6 +76,7 @@ fn the_plugin_describes_itself_as_infrastructure_as_code() {
             secrets: true,
             credentials: false,
             cloud_credentials: true,
+            onprem_credentials: false,
             narrow_endpoint: false,
             narrow_resource: false,
             adopt: meridian_sdk::Adoption::Import,
@@ -348,7 +349,13 @@ fn a_type_that_is_not_opentofus_is_refused() {
          data.<type>, ephemeral.<type>"
     );
 
-    for bad in ["data.ami", "ephemeral.token", "data.", "ephemeral.Aws_x"] {
+    for bad in [
+        "data.Ami",
+        "data.http-get",
+        "ephemeral.token",
+        "data.",
+        "ephemeral.Aws_x",
+    ] {
         let err = refusal(&format!(
             "  resources:\n    - id: x\n      type: {bad}\n      params: {{a: 1}}\n"
         ));

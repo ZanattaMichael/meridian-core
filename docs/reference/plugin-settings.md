@@ -206,3 +206,10 @@ for each target by name.
 | `program` | `MERIDIAN_TERRAFORM` | `terraform` | The `terraform` program to run, when it is not on `PATH`. OpenTofu's `tofu` takes the same commands. |
 | `args` | `MERIDIAN_TERRAFORM_ARGS` | none | Extra arguments for `terraform init`, `terraform plan` and `terraform apply`, split like a shell command line: `-parallelism=4`, `-lock-timeout=30s`. The calls that read a saved plan or the outputs get none. |
 
+## [vsphere](../targets/vsphere.md)
+
+| Setting | Variable | Default | What it does |
+|---|---|---|---|
+| `program` | `MERIDIAN_TOFU` | `tofu` | The `tofu` program to run, when it is not on `PATH`. |
+| `args` | `MERIDIAN_TOFU_ARGS` | none | Extra arguments for `tofu init`, `tofu plan` and `tofu apply`, split like a shell command line: `-parallelism=4`, `-lock-timeout=30s`. The calls that read a saved plan or the outputs get none. |
+

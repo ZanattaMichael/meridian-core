@@ -8,6 +8,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'crates/meridian-analyze*/**'
       - 'crates/meridian-value/**'
@@ -25,6 +26,7 @@ concurrency:
 
 jobs:
   real:
+    if: github.event.pull_request.draft != true
     name: analyzers with checkov and trivy
     runs-on: ubuntu-latest
     timeout-minutes: 30

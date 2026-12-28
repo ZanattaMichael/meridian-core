@@ -27,7 +27,7 @@ with `terraform`. OpenTofu's `tofu` takes the same commands.
 | `type` | Becomes |
 |---|---|
 | `aws_instance`, `azurerm_resource_group`, any `<provider>_<type>` | a `resource` block named by the resource's id |
-| `data.<type>` | a `data` block |
+| `data.<type>` | a `data` block. A provider's one data source named as the provider itself, such as `data.http`, is taken too |
 | `module` | a `module` block |
 | `provider` | a `provider` block; `source` and `version` go to `required_providers` |
 | `backend` | the `backend` block, whose type is the resource's id |
