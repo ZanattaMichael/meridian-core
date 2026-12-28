@@ -284,6 +284,7 @@ DscPipelineRunner ([decision 0061](../decisions/0061-a-configuration-management-
 |---|---|
 | `Ensure` | `Ensure = 'Absent'` |
 | `_exist` | `_exist = false` |
+| a DSC v2 `Registry` (`Key`) | `Ensure = 'Absent'`, with the hive in `Key` written as a drive (`HKEY_LOCAL_MACHINE\SOFTWARE\App` becomes `HKLM:\SOFTWARE\App`): the resource removes a value with `Remove-ItemProperty -Path $Key`, which reads the full hive name as a file path |
 | a `Service` | `State = 'Stopped'` and `StartupType = 'Disabled'`, with `Ensure` dropped: `Ensure = 'Absent'` deletes the registration, which breaks a built-in service. A `Service` whose document already removes it (`Ensure = 'Absent'`) is left in place: there is nothing to undo, and the inverse would create it again |
 | a resource with none of these | left in place, and named in the output with `unsupported-destroy` |
 

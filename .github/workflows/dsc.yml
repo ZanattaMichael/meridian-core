@@ -149,8 +149,9 @@ jobs:
         shell: pwsh
         run: |
           Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
-          Install-Module -Name Dsc.PipelineRunner, Datum.InvokeCommand -Scope CurrentUser -Force
-          Get-Module -ListAvailable Dsc.PipelineRunner, Datum, Datum.InvokeCommand, powershell-yaml, PSDesiredStateConfiguration |
+          # PSDscResources: a real resource for the DSC v2 destroy test.
+          Install-Module -Name Dsc.PipelineRunner, Datum.InvokeCommand, PSDscResources -Scope CurrentUser -Force
+          Get-Module -ListAvailable Dsc.PipelineRunner, Datum, Datum.InvokeCommand, powershell-yaml, PSDesiredStateConfiguration, PSDscResources |
             Format-Table Name, Version
           # The test resource ships with the tests.
           $modules = Join-Path $env:GITHUB_WORKSPACE 'plugins/dsc/tests/modules'

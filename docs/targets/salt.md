@@ -699,7 +699,7 @@ another state contributes with `onchanges_in`, `onfail_in` or `prereq_in` — is
 inverse cannot tell whether the condition held on the host, so it removes nothing rather than
 remove something a branch the condition excluded never made. For that reason the inverse is
 written as plain `#!yaml`, never Jinja. The compiled artifact is unchanged: the inverse is
-written beside the forward file, `states/<document>.destroy.sls`, only when a destroy runs.
+written beside the forward file, `states/<document>/destroy.sls` (applied as `<document>.destroy`), only when a destroy runs.
 
 `apply` also stores the inverse beside the source as a teardown document — `site.yaml` gets
 `site.teardown.yaml`, in Meridian's own DSL — and `destroy` compiles that file instead of
