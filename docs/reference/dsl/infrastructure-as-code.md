@@ -21,7 +21,33 @@ API.
 | `pulumi` | the Pulumi type token | `aws:ec2:Instance` | `stack`, `config` | [pulumi](../../targets/pulumi.md) |
 | `arm` | the Azure type, with the API version in the `apiVersion` param | `Microsoft.Network/publicIPAddresses` | `deployment`, `parameter` | [arm](../../targets/arm.md) |
 | `packer` | the part of a build and its Packer type | `source.amazon-ebs`, `provisioner.shell` | `variable`, `local`, `plugin` | [packer](../../targets/packer.md) |
+| `vsphere` | the hashicorp/vsphere type without `vsphere_` | `virtual_machine`, `data.datacenter` | `provider`, `backend`, `encryption` | [vsphere](../../targets/vsphere.md) |
 | `hyperv` | a Hyper-V object; params are the cmdlets' parameters | `vmSwitch`, `vhd`, `virtualMachine` | none | [hyperv](../../targets/hyperv.md) |
+
+## Virtual machines on your own hosts
+
+Two targets make machines on premises; `packer` makes the images they start from.
+
+| | `vsphere` | `hyperv` |
+|---|---|---|
+| Applied to | a vCenter Server | one Hyper-V host, this machine or the `host` setting |
+| Runs | `tofu` with the hashicorp/vsphere provider | `pwsh` and Hyper-V's cmdlets |
+| Who plans | OpenTofu | Meridian, against what the host reports |
+| Types | the provider's: `virtual_machine`, `folder`, `tag`, `distributed_virtual_switch`, ... | `vmSwitch`, `vhd`, `virtualMachine` |
+| Endpoint and login | `spec.endpoint` of type `vcenter`, a `usernamePassword` credential with `allowPassword: true`, or `from: ambient` | none yet: the identity Meridian runs as |
+| A machine's address | `${web.default_ip_address}` | `${web.privateAddress}`, after apply waits for it |
+| `adopt` | an `import` block | the object of the same name is made what the document says |
+| Destroy | `tofu` destroy | last first; a `vhd` the document only uses is kept |
+| Common `vm` type | not yet (issue 151) | not yet (issue 394) |
+
+A machine's address is handed to a `ResourceSet`'s `targetHost` as on a cloud, so
+configuration management runs on it next. The
+[on-premises endpoints](credentials.md#reaching-an-on-premises-endpoint) section covers
+`vcenter` and `hyperv` endpoints.
+[`examples/vsphere/lab-web.yaml`](../../../examples/vsphere/lab-web.yaml) and
+[`examples/hyperv/lab-web.yaml`](../../../examples/hyperv/lab-web.yaml) each make one machine.
+
+<p align="center"><img src="../../graphics/meridian-virtualization.svg" alt="vSphere and Hyper-V documents: what each compiles to, what runs it, and where the machine's address goes" width="860"></p>
 
 ## Native passthrough
 
@@ -120,8 +146,8 @@ the target's page.
 Left out. What the document declares exists. What it no longer declares is
 removed, except that a Bicep resource group or ARM deployment leaves it alone
 and Packer never removes anything (a build only creates images). `state:
-absent` is refused on every target in the segment; remove the resource from
-the document instead.
+absent` is refused on every target in the segment but `hyperv`, where it removes the
+object; elsewhere remove the resource from the document instead.
 
 ## References
 
@@ -136,7 +162,7 @@ Other targets, in their tool's spelling:
 
 | Target | A reference becomes |
 |---|---|
-| `opentofu` | the same as Terraform |
+| `opentofu`, `vsphere` | the same as Terraform. On `vsphere`, `${dc.id}` becomes `${data.vsphere_datacenter.dc.id}` |
 | `pulumi` | Pulumi YAML's own `${web.property}`, carried over unchanged. Nothing computed is accepted inside `${}`; use Pulumi's `fn::` functions |
 | `arm` | `resourceId(...)` for the resource, `reference(...)` for its state, and `format(...)` inside longer text. ARM's own expressions are written in square brackets |
 | `packer` | a read of a `variable`, a `local` or a `data.<type>`. A source's results are read only by an output |
@@ -162,7 +188,7 @@ No handlers. Instead:
 
 | Target | Notify |
 |---|---|
-| `terraform`, `opentofu` | synthetic: the action `replace` only, aimed at a managed resource. It becomes `replace_triggered_by`, so the notified resource is destroyed and created again. The compile warns |
+| `terraform`, `opentofu`, `vsphere` | synthetic: the action `replace` only, aimed at a managed resource. It becomes `replace_triggered_by`, so the notified resource is destroyed and created again. The compile warns |
 | `cloudformation` | refused. There is no way to react to a change in another resource |
 | `bicep`, `arm`, `pulumi` | refused, for the same reason |
 | `packer` | refused. A build runs each step once on a machine it then discards |
@@ -180,7 +206,7 @@ into its state instead of creating it. See
 
 | Target | `adopt` is |
 |---|---|
-| `terraform`, `opentofu` | an `import` block. Only on a managed resource |
+| `terraform`, `opentofu`, `vsphere` | an `import` block. Only on a managed resource |
 | `pulumi` | the resource's `import` option |
 | `bicep`, `arm` | accepted with a warning, and changes nothing: Resource Manager updates a resource of the same name in place |
 | `hyperv` | accepted with a warning: an object of the same name is made what the document says |

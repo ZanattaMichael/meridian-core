@@ -64,7 +64,7 @@ An editor accepts exactly what `meridian compile` accepts.
 |---|---|
 | ansible, puppet, openvox, chef, salt, cloud-init, hyperv | Every resource type, every param with its meaning and kind, which are required, the states and the notify actions. An unknown param or state is an error in the editor. |
 | terraform, opentofu, kubernetes, pulumi, dsc | The resource types by name or by shape (such as `<provider>_<type>`) from the plugin, and, once `meridian schema sync` has run, the tool's own types with every param, read from the tool itself: see [Tool schemas](schema-sync.md). Before a sync, params are not completed or checked in the editor. |
-| cloudformation, bicep, arm, packer, docker, podman, helm | The resource types by name or by shape. Params belong to the tool's own providers and are not listed, so they are not completed or checked in the editor. The plugin still checks them when the document is compiled, and those errors are shown. |
+| cloudformation, bicep, arm, packer, vsphere, docker, podman, helm | The resource types by name or by shape. Params belong to the tool's own providers and are not listed, so they are not completed or checked in the editor. The plugin still checks them when the document is compiled, and those errors are shown. |
 
 See [Writing a plugin](../contributing/writing-a-plugin.md#describe-your-resource-types-for-editors).
 

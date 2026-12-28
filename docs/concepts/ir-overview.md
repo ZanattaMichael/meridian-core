@@ -62,6 +62,7 @@ The same resource compiles for any of them. `cloud-init` applies them once, on f
 |---|---|---|
 | `terraform` | the Terraform type | `aws_instance` |
 | `opentofu` | the OpenTofu type | `aws_instance` |
+| `vsphere` | the hashicorp/vsphere type without `vsphere_` | `virtual_machine`, `data.datacenter` |
 | `cloudformation` | the CloudFormation type | `AWS::EC2::Instance` |
 | `bicep` | the Azure type and API version | `Microsoft.Network/publicIPAddresses@2023-09-01` |
 | `arm` | the Azure type; the API version is the `apiVersion` param | `Microsoft.Network/publicIPAddresses` |
@@ -85,8 +86,9 @@ Most passthrough targets also take a **settings resource** with a fixed type nam
 - `helm` has four: `values`, `chart`, `release` and `kustomization`.
 - `arm` also has `parameter`, a template parameter.
 - `packer` and `hyperv` have none.
-- `terraform` and `opentofu` have none; their `provider` and `backend` resources, and
-  `opentofu`'s `encryption`, `variable` and `local`, become configuration blocks.
+- `terraform`, `opentofu` and `vsphere` have none; their `provider` and `backend` resources, and
+  `opentofu`'s and `vsphere`'s `encryption`, `variable` and `local`, become configuration blocks.
+  `vsphere` adds a `provider` named `vsphere` when the document has none.
 
 ## References
 
