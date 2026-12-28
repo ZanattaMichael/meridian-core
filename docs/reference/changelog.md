@@ -13,6 +13,8 @@ and protocol numbers are on that page.
   part 1). Both say that logs stay on the machine. `meridian bug-report --show` prints what the
   archive would hold and writes nothing; the archive writes the home directory `~`
   ([quick start](../quickstart/quickstart.md)).
+- `meridian lab run`: its first line gives the cell count and `spec.concurrency`
+  (`run l1, 3 cells, 1 at a time`); it gave the cell count as the concurrency.
 - New target [`vsphere`](../targets/vsphere.md): an Infrastructure document for VMware vSphere,
   compiled for the hashicorp/vsphere provider and run with `tofu`; types are the provider's
   without `vsphere_`. `spec.endpoint` takes the on-premises types `vcenter` and `hyperv`, with a
