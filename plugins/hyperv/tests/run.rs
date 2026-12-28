@@ -173,7 +173,7 @@ fn a_disk_is_never_shrunk() {
     let err = runner
         .plan(&context(&dir), &compiled(LAB, ""), &KeptLog::default())
         .unwrap_err();
-    assert!(err.msg.contains("does not shrink a disk"), "{}", err.msg);
+    assert!(err.msg.contains("does not shrink a disk"));
 }
 
 #[test]
@@ -188,11 +188,7 @@ fn a_disk_the_document_only_uses_must_be_there() {
     let err = runner
         .plan(&context(&dir), &artifact, &KeptLog::default())
         .unwrap_err();
-    assert!(
-        err.msg.contains("no sizeBytes or parentPath"),
-        "{}",
-        err.msg
-    );
+    assert!(err.msg.contains("no sizeBytes or parentPath"));
 }
 
 #[test]
@@ -416,7 +412,7 @@ fn a_remote_host_is_named_to_the_script_and_checked_first() {
     let err = runner
         .plan(&context(&dir), &compiled(LAB, ""), &KeptLog::default())
         .unwrap_err();
-    assert!(err.msg.contains("MERIDIAN_HYPERV_HOST"), "{}", err.msg);
+    assert!(err.msg.contains("MERIDIAN_HYPERV_HOST"));
 }
 
 #[test]
