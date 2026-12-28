@@ -68,6 +68,22 @@ pub fn transient_status(status: u16) -> bool {
     status == 429 || (500..600).contains(&status)
 }
 
+/// `true` for a transport error that says the publisher could not be
+/// reached: a refused or dropped connection, a name that does not resolve,
+/// a timeout or a stalled body. A TLS failure, a redirect off HTTPS, too
+/// many redirects or a bad proxy is the runner's or the address's fault,
+/// so it is not.
+fn transient_transport(e: &ureq::Error) -> bool {
+    matches!(
+        e,
+        ureq::Error::Io(_)
+            | ureq::Error::Timeout(_)
+            | ureq::Error::HostNotFound
+            | ureq::Error::ConnectionFailed
+            | ureq::Error::BodyStalled
+    )
+}
+
 /// The rule [`fetch`] follows for `status`, given whether a copy is kept.
 pub fn status_action(status: u16, kept: bool) -> StatusAction {
     match status {
@@ -156,8 +172,11 @@ pub fn fetch(
                     log.err(&note);
                     Ok(done(path, bytes, true, Some(note)))
                 }
-                None => Err(RunError::new(format!(
+                None if transient_transport(&e) => Err(RunError::new(format!(
                     "{what} could not be fetched from {url}: {UNAVAILABLE} ({e})"
+                ))),
+                None => Err(RunError::new(format!(
+                    "{what} could not be fetched from {url}: {e}"
                 ))),
             };
         }
@@ -332,6 +351,22 @@ mod tests {
             status_action(304, false),
             StatusAction::Fail { unavailable: false }
         );
+    }
+
+    #[test]
+    fn only_a_connection_failure_is_a_transient_transport_error() {
+        let io = std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "refused");
+        assert!(transient_transport(&ureq::Error::Io(io)));
+        assert!(transient_transport(&ureq::Error::HostNotFound));
+        assert!(transient_transport(&ureq::Error::ConnectionFailed));
+        assert!(!transient_transport(&ureq::Error::Tls("bad certificate")));
+        assert!(!transient_transport(&ureq::Error::TooManyRedirects));
+        assert!(!transient_transport(&ureq::Error::RequireHttpsOnly(
+            "http://x".into()
+        )));
+        assert!(!transient_transport(&ureq::Error::ConnectProxyFailed(
+            "refused".into()
+        )));
     }
 
     #[test]
