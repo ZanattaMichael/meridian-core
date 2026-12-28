@@ -123,7 +123,7 @@ nomad job restart -yes -on-error=fail [-namespace=<ns>] <ID>
 after the stage applies. It restarts the job's allocations in place and fails on the first that
 does not come back. `nomad job plan` does not show it; the compile warns. Any other action is
 refused (`unsupported-action`). See
-[decision 0077](../decisions/0077-nomad-registers-jobs-in-order-and-meridian-restarts-them.md).
+[decision 0083](../decisions/0083-nomad-registers-jobs-in-order-and-meridian-restarts-them.md).
 
 ```yaml
 - id: seed
