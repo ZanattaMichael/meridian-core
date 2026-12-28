@@ -303,9 +303,10 @@ fn run(
     };
     let run = meridian_test::new_lab_run_id(&lab);
     eprintln!(
-        "lab {}: run {run}, {} at a time",
+        "lab {}: run {run}, {}, {} at a time",
         lab.name,
         count(cells.len(), "cell"),
+        lab.concurrency,
     );
     let results = meridian_test::run_lab(&lab, &tests, &cells, &runner, &run);
     let reruns = rerun_failed(&lab, &tests, &cells, &results, &runner, &run);
