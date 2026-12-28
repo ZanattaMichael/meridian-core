@@ -322,6 +322,23 @@ jobs:
           name: release-files
           path: dist
 
+      # The quick start as a person runs it, with no cloud account: install,
+      # init, doctor, then plan, apply and destroy the one local file. Before
+      # the next step, which corrupts the archives on purpose.
+      - name: Quick start with quickstart.sh
+        if: runner.os != 'Windows'
+        run: |
+          export MERIDIAN_DOWNLOAD_BASE="$PWD/dist" MERIDIAN_INSTALL_DIR="$PWD/qs-installed" MERIDIAN_TOOLS_DIR="$PWD/qs-tools"
+          sh dist/quickstart.sh local qs
+          export PATH="$PWD/qs-installed:$PATH"
+          cd qs
+          meridian doctor
+          meridian plan site.yaml
+          meridian apply site.yaml
+          grep -qx 'Hello from Meridian' hello.txt
+          meridian destroy site.yaml --yes
+          test ! -e hello.txt
+
       # The install script, exactly as a person would run it, pointed at this
       # run's files in place of a published release.
       - name: Install with install.sh
@@ -349,22 +366,6 @@ jobs:
             echo "::error::a corrupted archive was unpacked"
             exit 1
           fi
-
-      # The quick start as a person runs it, with no cloud account: install,
-      # init, doctor, then plan, apply and destroy the one local file.
-      - name: Quick start with quickstart.sh
-        if: runner.os != 'Windows'
-        run: |
-          export MERIDIAN_DOWNLOAD_BASE="$PWD/dist" MERIDIAN_INSTALL_DIR="$PWD/qs-installed" MERIDIAN_TOOLS_DIR="$PWD/qs-tools"
-          sh dist/quickstart.sh local qs
-          export PATH="$PWD/qs-installed:$PATH"
-          cd qs
-          meridian doctor
-          meridian plan site.yaml
-          meridian apply site.yaml
-          grep -qx 'Hello from Meridian' hello.txt
-          meridian destroy site.yaml --yes
-          test ! -e hello.txt
 
       - name: Install with install.ps1
         if: runner.os == 'Windows'
