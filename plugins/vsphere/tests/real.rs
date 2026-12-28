@@ -40,7 +40,10 @@ fn explain(what: &str, failure: &RunFailure, printed: &[String]) -> String {
 }
 
 /// A folder, a tag and a machine without a guest, in vcsim's default
-/// inventory (datacenter DC0, cluster DC0_C0, datastore LocalDS_0).
+/// inventory (datacenter DC0, standalone host DC0_H0, datastore
+/// LocalDS_0). The machine goes on the standalone host: vcsim does not
+/// answer a cluster's default device list, which the provider reads to
+/// create a machine from scratch.
 fn document(server: &str) -> String {
     format!(
         r#"apiVersion: meridian/v1
@@ -72,10 +75,15 @@ spec:
       type: data.datacenter
       params:
         name: DC0
-    - id: cluster
-      type: data.compute_cluster
+    - id: host
+      type: data.host
       params:
-        name: DC0_C0
+        name: DC0_H0
+        datacenter_id: ${{dc.id}}
+    - id: pool
+      type: data.resource_pool
+      params:
+        name: DC0_H0/Resources
         datacenter_id: ${{dc.id}}
     - id: datastore
       type: data.datastore
@@ -109,7 +117,8 @@ spec:
       params:
         name: meridian-web
         folder: ${{lab.path}}
-        resource_pool_id: ${{cluster.resource_pool_id}}
+        resource_pool_id: ${{pool.id}}
+        host_system_id: ${{host.id}}
         datastore_id: ${{datastore.id}}
         num_cpus: 1
         memory: 256
