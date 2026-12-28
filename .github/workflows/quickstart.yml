@@ -1,0 +1,76 @@
+name: quickstart
+
+# The quick start as a person runs it, with no cloud account: quickstart.sh
+# with the meridian built here, OpenTofu installed by the script, then plan,
+# apply and destroy of the local starter. The rust workflow runs the init and
+# doctor tests; this one runs the real tool.
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - 'crates/meridian-cli/**'
+      - 'plugins/terraform/**'
+      - 'packaging/install/quickstart.sh'
+      - '.github/workflows/quickstart.yml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  local:
+    if: github.event.pull_request.draft != true
+    name: quick start with no cloud account
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-rust
+
+      - name: Build meridian and the terraform plugin
+        run: cargo build --locked -p meridian-cli -p meridian-target-terraform
+
+      - name: Lint the script
+        run: |
+          shellcheck packaging/install/quickstart.sh
+          sh -n packaging/install/quickstart.sh
+
+      # The runner image has terraform; it is hidden so the script installs
+      # OpenTofu, which is the path a fresh machine takes.
+      - name: Run quickstart.sh
+        run: |
+          mkdir -p "$RUNNER_TEMP/path"
+          for tool in sh dash bash mkdir mktemp rm cp chmod cat tr awk cut dirname uname grep unzip curl sha256sum env; do
+            ln -sf "$(command -v "$tool")" "$RUNNER_TEMP/path/$tool"
+          done
+          ln -sf "$PWD/target/debug/meridian" "$RUNNER_TEMP/path/meridian"
+          cd "$RUNNER_TEMP"
+          PATH="$RUNNER_TEMP/path" MERIDIAN_SKIP_INSTALL=1 MERIDIAN_TOOLS_DIR="$RUNNER_TEMP/tools" \
+            sh "$GITHUB_WORKSPACE/packaging/install/quickstart.sh" local qs | tee quickstart.txt
+          grep -q 'Installing OpenTofu' quickstart.txt
+          grep -q '0 checks failed' quickstart.txt
+          grep -q 'Nothing is sent anywhere' quickstart.txt
+
+      - name: Plan, apply and destroy the starter
+        working-directory: ${{ runner.temp }}/qs
+        env:
+          MERIDIAN_ANNOTATIONS: 'off'
+        run: |
+          meridian=$GITHUB_WORKSPACE/target/debug/meridian
+          "$meridian" plan site.yaml
+          "$meridian" apply site.yaml
+          grep -qx 'Hello from Meridian' hello.txt
+          "$meridian" destroy site.yaml --yes
+          test ! -e hello.txt
+          "$meridian" bug-report --show > shown.txt
+          grep -q 'nothing was written or sent' shown.txt

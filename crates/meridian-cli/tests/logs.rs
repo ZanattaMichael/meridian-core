@@ -339,3 +339,66 @@ fn a_bug_report_packs_the_run_masked_and_sends_nothing() {
         .collect();
     assert_eq!(files, names);
 }
+
+#[test]
+fn a_bug_report_shown_first_writes_nothing_and_hides_the_home_directory() {
+    let dir = scratch("shown", SITE);
+    assert!(meridian(&dir, &["apply", "site.yaml"]).status.success());
+    let run = only_run(&dir);
+    // The record names the plugin's binary, which is under this directory:
+    // as a home directory, it is written `~`.
+    let home = meridian_target_fake::plugin_dir()
+        .parent()
+        .unwrap()
+        .display()
+        .to_string();
+    let show = |extra: &[&str]| {
+        let mut args = vec!["bug-report", "--show"];
+        args.extend_from_slice(extra);
+        Command::new(env!("CARGO_BIN_EXE_meridian"))
+            .env("MERIDIAN_ANNOTATIONS", "off")
+            .env("SITE_DB_PASSWORD", PASSWORD)
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .env("MERIDIAN_PLUGIN_DIR", meridian_target_fake::plugin_dir())
+            .env_remove("MERIDIAN_STATE_DIR")
+            .env_remove("MERIDIAN_OUTPUT")
+            .args(&args)
+            .current_dir(&dir)
+            .output()
+            .unwrap()
+    };
+
+    let out = show(&[]);
+    assert!(out.status.success(), "{}", text(&out));
+    let shown = stdout(&out);
+    assert!(shown.contains("==> run.json"), "{shown}");
+    assert!(
+        shown.contains("==> logs/resourceset/web@10.0.0.5.log"),
+        "{shown}"
+    );
+    assert!(shown.contains("nothing was written or sent"), "{shown}");
+    assert!(!shown.contains(PASSWORD), "{shown}");
+    assert!(
+        !shown.contains(&home),
+        "the home directory is shown:\n{shown}"
+    );
+    assert!(shown.contains("~"), "{shown}");
+    let written: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".tar.gz"))
+        .collect();
+    assert!(written.is_empty(), "--show wrote {written:?}");
+
+    let out = show(&["--output", "json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let value = checked(&out, "bug-report");
+    assert_eq!(value["run"], run.as_str());
+    assert!(value.get("out").is_none());
+    let shown = value["shown"].as_array().unwrap();
+    assert_eq!(shown.len(), value["files"].as_array().unwrap().len());
+    assert!(shown
+        .iter()
+        .all(|f| !f["text"].as_str().unwrap().contains(PASSWORD)));
+}

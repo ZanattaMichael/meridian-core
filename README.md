@@ -39,7 +39,7 @@ and apply it. If a tool cannot do what a document asks, the compile fails and sa
 | [`helm`](docs/targets/helm.md) | container orchestration | a Helm chart, with an optional Kustomize overlay | `helm upgrade --install`, with `kustomize build` for an overlay |
 
 - [Capability matrix](docs/reference/capability-matrix.md): what each target can express.
-- [Quickstart](docs/quickstart/install.md), and an example per target in [`examples/`](examples).
+- [Quick start](docs/quickstart/quickstart.md) (one command, ten minutes), [install](docs/quickstart/install.md), and an example per target in [`examples/`](examples).
 - [Common infrastructure types](docs/reference/dsl/common-infrastructure-types.md): `network`,
   `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore` and `dnsRecord` compile for Terraform and OpenTofu (AWS, Azure, Google Cloud), Pulumi (AWS, Azure),
   CloudFormation, Bicep and ARM.

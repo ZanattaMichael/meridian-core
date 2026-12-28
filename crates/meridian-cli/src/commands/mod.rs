@@ -2,7 +2,9 @@
 //! `args` parsed and returns a [`Failure`](super::Failure) or nothing.
 
 pub(crate) mod diagnose;
+pub(crate) mod doctor;
 pub(crate) mod documents;
+pub(crate) mod init;
 pub(crate) mod inspect;
 pub(crate) mod lab;
 pub(crate) mod logs;
@@ -16,7 +18,9 @@ pub(crate) mod signing;
 pub(crate) mod testing;
 
 pub(crate) use diagnose::*;
+pub(crate) use doctor::*;
 pub(crate) use documents::*;
+pub(crate) use init::*;
 pub(crate) use inspect::*;
 pub(crate) use lab::*;
 pub(crate) use logs::*;

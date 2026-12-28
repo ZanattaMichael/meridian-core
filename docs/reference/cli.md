@@ -1,6 +1,8 @@
 # The `meridian` command
 
 ```
+meridian init     [DIR] --cloud aws|azure|gcp|local [--region R] [--project P] [--subscription ID] [--tool PROGRAM] [--force]
+meridian doctor   [<files>...]
 meridian validate <files>... [--portable]
 meridian compile  <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--out DIR]
 meridian plan     <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--strict-secrets] [--detailed-exitcode] [--out FILE | --destroy] [--endpoint HOST]... [--resource ID]... [--exact]
@@ -16,7 +18,7 @@ meridian events   [RUN] [--type TYPE]
 meridian logs     [RUN] [--step NAME] [--endpoint ENDPOINT] [--stream STREAM] [--grep RE] [--tail N] [--all]
 meridian diagnose [RUN] [--step NAME] [--endpoint ENDPOINT] [--cause WORD] [--against last-good|RUN]
 meridian inspect  <resource> <files>... [--step NAME] [--endpoint ENDPOINT] [--data FILE] [--set KEY=VALUE]
-meridian bug-report [RUN] [--out FILE]
+meridian bug-report [RUN] [--out FILE | --show]
 meridian report   [RUN] [--format FORMAT] [--out FILE] [--from FILE]
 meridian unlock   <ID>
 meridian plugins
@@ -56,6 +58,42 @@ meridian plan site.yaml @acme/nginx:documents/proxy.yaml --data @acme/nginx:data
 The module must already be installed; commands never fetch and always verify the hash.
 
 ## Commands
+
+### `init`
+
+Writes a starter project into `DIR` (default `meridian-quickstart`): `site.yaml`, one
+Infrastructure document for the `terraform` target with one resource that costs nothing,
+`meridian.yaml` and `.gitignore`. It signs in to nothing and runs no tool.
+
+| `--cloud` | Makes | Needs |
+|---|---|---|
+| `aws` | an empty S3 bucket, `force_destroy` | `--region`, else `AWS_REGION`, `AWS_DEFAULT_REGION`, `us-east-1` |
+| `azure` | an empty resource group | `--subscription`, else `ARM_SUBSCRIPTION_ID`, `AZURE_SUBSCRIPTION_ID`, or `az account show`; `--region` (default `eastus`) |
+| `gcp` | an empty Cloud Storage bucket, `force_destroy` | `--project`, else `GOOGLE_CLOUD_PROJECT`, `CLOUDSDK_CORE_PROJECT`, or `gcloud config get-value project`; `--region` (default `us-central1`) |
+| `local` | a file, `hello.txt`, in `DIR` | nothing |
+
+A cloud is reached as a credential [`from: ambient`](dsl/credentials.md#from-ambient):
+the sign-in the machine already has. Bucket names end in eight random hex digits.
+`--tool` writes `spec.settings.terraform.program` into `meridian.yaml`; without it, `tofu`
+is written when `terraform` is not on `PATH` and `tofu` is. An existing file is refused
+unless `--force`. See the [quick start](../quickstart/quickstart.md).
+
+### `doctor`
+
+Checks, read-only, that everything the documents need is here, one line each
+(`ok`, `warn`, `fail`, `skip`) with the fix. With no files, `site.yaml` in the
+current directory; with neither, only the checks below that need no document.
+
+| Check | Looks at |
+|---|---|
+| `documents` | they validate |
+| `plugin <target>` | the plugin is found, and its signature |
+| `tool <target>` | the plugin's `program` [setting](plugin-settings.md) (environment, then `meridian.yaml`, then the default) is a file or on `PATH`; its `--version` |
+| `sign-in <cloud> (<document>)` | each `aws`, `azure` or `gcp` credential `from: ambient`, and each cloud a `provider`'s `source` or the target implies, where the cloud's own tools look ([as `secret check`](#secret-check)); no token is fetched. A credential declared in full is `skip` |
+| `state`, `lock` | the state directory can be written; who holds the lock |
+
+It writes nothing, not even the state directory. Exit status 1 when a check fails.
+It ends by saying where logs are kept and that nothing is sent.
 
 ### `validate`
 
@@ -376,9 +414,11 @@ by its owner.
 | `version.txt` | what `meridian version` prints |
 | `plugins.json` | the plugins of the run's targets, as `meridian plugins --output json` lists them |
 
-Everything in it is copied as it was kept, so it holds no secret value. The
-record names the operating system user and the machine that ran; read the
-archive before you share it.
+Everything in it is copied as it was kept, so it holds no secret value; the
+home directory is written `~` in every file. The record names the operating
+system user and the machine that ran. `--show` prints every file the archive
+would hold and writes nothing: read it before you share it. To report a bug,
+attach the archive to an [issue](https://github.com/ZanattaMichael/meridian-core/issues).
 
 ### `report`
 

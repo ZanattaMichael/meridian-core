@@ -940,6 +940,37 @@ def troubleshooting_flow() -> str:
     return doc(W, H, "meridian diagnose reads the run record, its events and the failures this machine kept, and prints each failed step with its machine, resource and cause, the steps not run because of it, and the command to run next", "".join(p))
 
 
+def quickstart_flow() -> str:
+    """The quick start: one script installs, writes a starter, checks it; then plan, apply, destroy."""
+    W, H = 1200, 470
+    p: list[str] = []
+    p.append(card(40, 60, 1120, 56, "curl -fsSL …/quickstart.sh | sh -s -- aws | azure | gcp | local", None, WHITE, 16))
+    p.append(heading(40, 160, "What the script does, with no root and no sign-in of its own"))
+    steps = [
+        ("install", ["meridian and its plugins,", "checked against checksums"], IAC),
+        ("tool", ["terraform or tofu on PATH,", "else OpenTofu, checked"], CM),
+        ("meridian init", ["site.yaml: one resource", "that costs nothing"], ORC),
+        ("meridian doctor", ["plugin, tool, sign-in, state:", "ok / warn / fail + the fix"], GREEN),
+    ]
+    for i, (name, body, colour) in enumerate(steps):
+        x = 40 + i * 285
+        p.append(card(x, 176, 265, 96, name, body, colour, 16, 12.5))
+        if i:
+            p.append(flow(f"M{x - 20} 224L{x} 224", WHITE, delay=0.4 * i, seconds=1.8))
+    p.append(flow("M172 116L172 176", WHITE, delay=0.0, seconds=1.6))
+    p.append(heading(40, 324, "Then, in meridian-quickstart/"))
+    runs = [("plan", "one resource to add", LINE), ("apply", "make it", IAC), ("destroy", "remove it", RED)]
+    for i, (name, body, colour) in enumerate(runs):
+        x = 40 + i * 228
+        p.append(chip(x, 340, 208, name, colour, 28, 13, True))
+        p.append(text(x + 104, 388, body, 12.5, 400, TEXT_SOFT))
+        if i:
+            p.append(flow(f"M{x - 20} 354L{x} 354", WHITE, delay=0.4 * i, seconds=1.8))
+    p.append(card(740, 330, 420, 76, "logs stay on this machine", [".meridian/runs/<run>/logs, masked; sent nowhere", "bug-report --show, then attach the file"], LINE, 15, 12))
+    p.append(caption(W, H, "The cloud is reached with the sign-in the shell already has: a cloud shell, an SSO login or a pipeline's federated token."))
+    return doc(W, H, "The Meridian quick start: one script installs Meridian, finds or installs terraform or OpenTofu, writes a starter project with meridian init and checks it with meridian doctor; then plan, apply and destroy one free resource, with logs kept on the machine and sent nowhere", "".join(p))
+
+
 GRAPHIC_FILES = {
     "meridian-architecture.svg": architecture,
     "meridian-compile-pipeline.svg": compile_pipeline,
@@ -958,6 +989,7 @@ GRAPHIC_FILES = {
     "meridian-adopt.svg": adopt_flow,
     "meridian-retarget.svg": retarget_flow,
     "meridian-troubleshooting.svg": troubleshooting_flow,
+    "meridian-quickstart.svg": quickstart_flow,
 }
 
 # ---------------------------------------------------------------------------

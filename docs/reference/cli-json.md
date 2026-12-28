@@ -334,6 +334,33 @@ The archive written. Schema: `schemas/output/bug-report.schema.json`.
 
 `files` are relative to the archive's one directory,
 `meridian-bug-report-<run>/`.
+With `--show`, nothing is written: `out` and `bytes` are absent, and `shown` holds each
+file in full, as `{ "name", "bytes", "text" }`.
+
+### `init`
+
+The starter project written. Schema: `schemas/output/init.schema.json`.
+
+```json
+{ "command": "init", "ok": true, "dir": "meridian-quickstart", "cloud": "aws",
+  "files": ["site.yaml", "meridian.yaml", ".gitignore"],
+  "logs": "Logs: each run's tool output is saved on this machine, ..." }
+```
+
+### `doctor`
+
+Each check and how it ended. Schema: `schemas/output/doctor.schema.json`.
+
+```json
+{ "command": "doctor", "ok": false,
+  "checks": [
+    { "check": "plugin terraform", "status": "ok", "detail": "/opt/meridian/meridian-target-terraform, signed by 3f1a…", "fix": "" },
+    { "check": "tool terraform", "status": "fail", "detail": "terraform is not found",
+      "fix": "install terraform, or set MERIDIAN_TERRAFORM to where it is; ..." } ],
+  "logs": "Logs: ..." }
+```
+
+`status` is `ok`, `warn`, `fail` or `skip`; `ok` is false when any check failed.
 
 ### `unlock`
 

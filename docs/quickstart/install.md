@@ -1,7 +1,8 @@
 # Install
 
 Meridian is the `meridian` command plus one plugin binary per target, in one directory.
-Releases are built for Linux, macOS and Windows, on x86-64 and arm64.
+Releases are built for Linux, macOS and Windows, on x86-64 and arm64. To install and
+try it in one step, see the [quick start](quickstart.md).
 
 > The Homebrew tap, Scoop bucket and winget package are not public yet.
 > Use the install scripts, the container image, `cargo install`, or

@@ -185,11 +185,14 @@ fn line_json(line: &Line) -> Json {
 
 /// Writes one archive of a run: its record and events, the tool output this
 /// machine kept, and the versions of meridian and of the plugins the run
-/// used. Everything in it is as it was kept, masked; nothing is sent.
+/// used. Everything in it is as it was kept, masked, with the home
+/// directory written `~`; nothing is sent. With `show`, what it would hold
+/// is printed and nothing is written.
 pub(crate) fn bug_report(
     state: &State,
     run: Option<&str>,
     out: Option<&Path>,
+    show: bool,
 ) -> Result<(), Failure> {
     let backend = backend(state)?;
     let record = find_run(backend.as_ref(), run)?;
@@ -222,6 +225,49 @@ pub(crate) fn bug_report(
         plugins_of(&state.plugins, &record).into_bytes(),
     ));
 
+    let home = ["HOME", "USERPROFILE"]
+        .iter()
+        .find_map(|name| std::env::var(name).ok().filter(|h| !h.trim().is_empty()));
+    if let Some(home) = home.filter(|h| h.len() > 1) {
+        for (_, content) in &mut files {
+            *content = without_home(content, &home);
+        }
+    }
+
+    if show {
+        if json_output() {
+            let shown: Vec<Json> = files
+                .iter()
+                .map(|(name, content)| {
+                    json!({ "name": name, "bytes": content.len(), "text": String::from_utf8_lossy(content) })
+                })
+                .collect();
+            let names: Vec<String> = files.iter().map(|(name, _)| name.clone()).collect();
+            emit(
+                true,
+                body([
+                    ("run", id.into()),
+                    ("files", names.into()),
+                    ("shown", shown.into()),
+                ]),
+            );
+        } else {
+            for (name, content) in &files {
+                outln!("==> {name} ({} bytes)", content.len());
+                let text = String::from_utf8_lossy(content);
+                out!("{text}");
+                if !text.is_empty() && !text.ends_with('\n') {
+                    outln!("");
+                }
+            }
+            outln!(
+                "== {} would go in the bug report for run {id}; nothing was written or sent",
+                count(files.len(), "file")
+            );
+        }
+        return Ok(());
+    }
+
     let path = out.map_or_else(
         || PathBuf::from(format!("{root}.tar.gz")),
         Path::to_path_buf,
@@ -243,14 +289,39 @@ pub(crate) fn bug_report(
             ]),
         );
     } else {
+        for (name, content) in &files {
+            outln!("  {name} ({} bytes)", content.len());
+        }
         outln!(
             "wrote {} ({}, {} bytes) for run {id}; nothing was sent anywhere",
             path.display(),
             count(names.len(), "file"),
             archive.len()
         );
+        outln!(
+            "Read it first with `meridian bug-report --show`; to share it, attach it to an issue at \
+             https://github.com/ZanattaMichael/meridian-core/issues"
+        );
     }
     Ok(())
+}
+
+/// `content` with each occurrence of the home directory written `~`, so that
+/// a report does not carry the user's name in its paths.
+fn without_home(content: &[u8], home: &str) -> Vec<u8> {
+    let home = home.trim_end_matches(['/', '\\']).as_bytes();
+    if home.is_empty() {
+        return content.to_vec();
+    }
+    let mut out = Vec::with_capacity(content.len());
+    let mut rest = content;
+    while let Some(at) = rest.windows(home.len()).position(|w| w == home) {
+        out.extend_from_slice(&rest[..at]);
+        out.push(b'~');
+        rest = &rest[at + home.len()..];
+    }
+    out.extend_from_slice(rest);
+    out
 }
 
 /// The plugins of the targets the run used, as `meridian plugins --output
