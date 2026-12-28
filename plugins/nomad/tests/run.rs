@@ -227,7 +227,7 @@ fn a_job_that_runs_over_the_wait_timeout_fails_timed_out() {
     assert_eq!(err.failures.len(), 1);
     assert_eq!(err.failures[0].cause, Cause::TimedOut);
     assert_eq!(err.failures[0].resource, "db");
-    assert!(err.msg.contains("wait-timeout"), "{}", err.msg);
+    assert!(err.msg.contains("wait-timeout"));
 }
 
 #[test]
@@ -247,11 +247,7 @@ fn a_job_refused_by_validate_names_the_job() {
         .plan(&context(&dir), &compiled(), &KeptLog::default())
         .unwrap_err();
     assert_eq!(err.failures[0].resource, "db");
-    assert!(
-        err.output.contains("Missing job task groups"),
-        "{}",
-        err.output
-    );
+    assert!(err.output.contains("Missing job task groups"));
 }
 
 #[test]
@@ -266,7 +262,7 @@ fn a_plan_the_plugin_cannot_read_is_a_failure_not_no_change() {
     let err = runner
         .plan(&context(&dir), &compiled(), &KeptLog::default())
         .unwrap_err();
-    assert!(err.msg.contains("cannot read"), "{}", err.msg);
+    assert!(err.msg.contains("cannot read"));
 }
 
 #[test]
