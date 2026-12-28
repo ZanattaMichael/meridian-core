@@ -198,11 +198,21 @@ fn a_folder_a_tag_and_a_machine_are_planned_applied_read_and_destroyed_on_vcsim(
     assert_eq!(folder.value.as_str(), Some("meridian-lab"));
     assert!(applied.outputs.iter().any(|o| o.name == "web_id"));
 
-    // A second plan changes nothing: what was made is what the document says.
+    // A second plan makes and removes nothing: the state holds what was
+    // made. It may update in place: vcsim reports back fewer attributes
+    // than a vCenter (a tag category's types, a machine's hardware), so the
+    // provider sees drift a real vCenter would not show.
     let again = client
         .plan(&context, &artifact, &mut |_| {})
         .unwrap_or_else(|e| panic!("{}", explain("the second plan", &e, &[])));
-    assert!(again.changes.is_empty(), "{:?}", again.changes);
+    assert!(
+        again
+            .changes
+            .iter()
+            .all(|c| c.action == ChangeAction::Update),
+        "{:?}",
+        again.changes
+    );
 
     let removed = client
         .destroy_with(&context, &artifact, &mut |_| {}, &Default::default())
