@@ -189,7 +189,14 @@ pub fn stage_value(report: &StageReport) -> Value {
 
 /// Checks a case against what its run came to. Every failure is listed,
 /// not only the first.
-pub(crate) fn check(case: &Case, stages: &[StageReport], data: &Data) -> Vec<String> {
+/// `endpoints` is what verify read from each endpoint, by name; empty
+/// outside a lifecycle case.
+pub(crate) fn check(
+    case: &Case,
+    stages: &[StageReport],
+    data: &Data,
+    endpoints: &BTreeMap<String, Value>,
+) -> Vec<String> {
     let mut failures = Vec::new();
     for (name, expect) in &case.expect {
         let Some(report) = stages.iter().find(|s| s.id.name == *name) else {
@@ -214,9 +221,14 @@ pub(crate) fn check(case: &Case, stages: &[StageReport], data: &Data) -> Vec<Str
         let scope = Scope::new()
             .with("stages", Value::Map(stage_values))
             .with("data", Value::Map(data.clone()))
+            .with("endpoints", Value::Map(endpoints.clone()))
             .with_unset_hint(
                 "stages",
                 "the case has no document called that, or the stage has no such field",
+            )
+            .with_unset_hint(
+                "endpoints",
+                "the case's verify phase reads no endpoint of that name, or its report has no such field",
             );
         for assertion in &case.assert {
             match assertion.expr.truth(&scope) {

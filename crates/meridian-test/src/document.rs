@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use meridian_expr::{Expr, Names};
+use meridian_expr::{Expr, Names, Template};
 use meridian_ir::Data;
 use meridian_value::Value;
 
@@ -82,11 +82,42 @@ pub struct Case {
 
 /// The phases of a lifecycle case. Provision and destroy always run; the
 /// checks of `expect` and `assert` are made in verify.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Phases {
     /// `verify.drift: none`: a second plan after provision must change
     /// nothing.
     pub no_drift: bool,
+    /// `verify.endpoints`: services the deployment runs that report their
+    /// own test cases, each read and checked case by case.
+    pub endpoints: Vec<Endpoint>,
+}
+
+/// A service that answers a case report: Meridian reads it in verify and
+/// checks every case it holds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Endpoint {
+    /// `name`: what its cases are reported under, and what `endpoints.<name>`
+    /// reads in an assertion.
+    pub name: String,
+    /// Where the report comes from.
+    pub from: Source,
+    /// `require`: case ids the report must hold, each passed. A required
+    /// case that is skipped or missing fails.
+    pub require: Vec<String>,
+    /// `wait`: how long to keep asking until the report passes. Asked once
+    /// when not given.
+    pub wait: Option<Duration>,
+}
+
+/// How a report is fetched. Each piece may interpolate `stages`, `data`
+/// and `env(...)`, decided after provision.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Source {
+    /// `url`: Meridian sends `GET` and reads the body, whatever the status.
+    Url(Template),
+    /// `command`: Meridian runs the program, in the test file's directory,
+    /// and reads what it prints. The first item is the program.
+    Command(Vec<Template>),
 }
 
 /// What one document of a case is expected to come to.
@@ -142,7 +173,16 @@ pub(crate) fn names() -> Names {
     Names::new()
         .allow("stages")
         .allow("data")
-        .hint("an assertion can read stages.<document> and data")
+        .allow("endpoints")
+        .hint("an assertion can read stages.<document>, endpoints.<name> and data")
+}
+
+/// The names an endpoint's `url` or `command` may read.
+pub(crate) fn endpoint_names() -> Names {
+    Names::new()
+        .allow("stages")
+        .allow("data")
+        .hint("an endpoint can read stages.<document> and data")
 }
 
 /// Every `*.test.yaml` under `tests/` in `dir`, sorted; empty when there is
@@ -507,7 +547,26 @@ fn phases(r: &Reader<'_>, value: &Value, path: &str) -> Result<Phases, String> {
         }
         let at = format!("{path}.verify");
         let verify = r.map(v, &at)?;
-        r.only(verify, &at, &["drift"])?;
+        r.only(verify, &at, &["drift", "endpoints"])?;
+        if let Some(v) = verify.get("endpoints") {
+            let at = format!("{at}.endpoints");
+            let Value::List(items) = v else {
+                return Err(r.refuse(
+                    &at,
+                    format!("expected a list of endpoints, found {}", v.describe()),
+                ));
+            };
+            for (i, item) in items.iter().enumerate() {
+                let endpoint = endpoint(r, item, &format!("{at}[{i}]"))?;
+                if out.endpoints.iter().any(|e| e.name == endpoint.name) {
+                    return Err(r.refuse(
+                        &format!("{at}[{i}].name"),
+                        format!("{:?} names another endpoint already", endpoint.name),
+                    ));
+                }
+                out.endpoints.push(endpoint);
+            }
+        }
         if let Some(v) = verify.get("drift") {
             match r.text(v, &format!("{at}.drift"))?.as_str() {
                 "none" => out.no_drift = true,
@@ -522,6 +581,86 @@ fn phases(r: &Reader<'_>, value: &Value, path: &str) -> Result<Phases, String> {
         }
     }
     Ok(out)
+}
+
+fn endpoint(r: &Reader<'_>, value: &Value, path: &str) -> Result<Endpoint, String> {
+    let map = r.map(value, path)?;
+    r.only(map, path, &["name", "url", "command", "require", "wait"])?;
+    let name = map
+        .get("name")
+        .ok_or_else(|| r.refuse(&format!("{path}.name"), "missing required field"))
+        .and_then(|v| r.text(v, &format!("{path}.name")))?;
+    if name.trim().is_empty() || name.contains('/') {
+        return Err(r.refuse(&format!("{path}.name"), "must not be empty or hold a /"));
+    }
+    let template = |text: &str, at: &str| -> Result<Template, String> {
+        let t = Template::parse(text).map_err(|e| r.refuse(at, e))?;
+        t.check(&endpoint_names()).map_err(|e| r.refuse(at, e))?;
+        Ok(t)
+    };
+    let from = match (map.get("url"), map.get("command")) {
+        (Some(url), None) => {
+            let at = format!("{path}.url");
+            let text = r.text(url, &at)?;
+            Source::Url(template(&text, &at)?)
+        }
+        (None, Some(command)) => {
+            let at = format!("{path}.command");
+            let Value::List(items) = command else {
+                return Err(r.refuse(
+                    &at,
+                    format!(
+                        "expected a list: the program, then each argument, found {}",
+                        command.describe()
+                    ),
+                ));
+            };
+            if items.is_empty() {
+                return Err(r.refuse(&at, "must name the program"));
+            }
+            let mut pieces = Vec::new();
+            for (i, item) in items.iter().enumerate() {
+                let at = format!("{at}[{i}]");
+                let text = match item {
+                    Value::String(s) => s.clone(),
+                    Value::Int(n) => n.to_string(),
+                    other => {
+                        return Err(
+                            r.refuse(&at, format!("expected text, found {}", other.describe()))
+                        )
+                    }
+                };
+                pieces.push(template(&text, &at)?);
+            }
+            Source::Command(pieces)
+        }
+        (Some(_), Some(_)) => {
+            return Err(r.refuse(path, "give url or command, not both"));
+        }
+        (None, None) => {
+            return Err(r.refuse(
+                path,
+                "give url (Meridian asks it) or command (prints the report)",
+            ));
+        }
+    };
+    let require = match map.get("require") {
+        None => Vec::new(),
+        Some(v) => r.texts(v, &format!("{path}.require"))?,
+    };
+    let wait = map
+        .get("wait")
+        .map(|v| {
+            let at = format!("{path}.wait");
+            duration(&r.text(v, &at)?).map_err(|e| r.refuse(&at, e))
+        })
+        .transpose()?;
+    Ok(Endpoint {
+        name,
+        from,
+        require,
+        wait,
+    })
 }
 
 /// A length of time as a person writes one: `90`, `30s`, `5m`, `1h`. A
@@ -720,5 +859,59 @@ mod tests {
         assert!(duration("0s").is_err());
         assert!(duration("5d").is_err());
         assert!(duration("soon").is_err());
+    }
+
+    /// Reads a test whose one lifecycle case's verify phase is `verify`.
+    fn verify(name: &str, verify: &str) -> Result<Vec<TestFile>, String> {
+        let dir = std::env::temp_dir().join(format!("meridian-test-doc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{name}.test.yaml"));
+        std::fs::write(
+            &path,
+            format!(
+                "apiVersion: meridian/v1\nkind: Test\nmetadata:\n  name: t\nspec:\n  documents: [site.yaml]\n  cases:\n    - name: c\n      run: lifecycle\n      phases:\n        verify:\n{verify}"
+            ),
+        )
+        .unwrap();
+        load(&path)
+    }
+
+    #[test]
+    fn an_endpoint_is_read_by_url_or_by_command() {
+        let files = verify(
+            "endpoints",
+            "          drift: none\n          endpoints:\n            - name: api\n              url: \"http://${{ stages.net.outputs.address }}:8080/v1/report\"\n              require: [database, dns]\n              wait: 3m\n            - name: web\n              command: [kubectl, exec, deploy/web, --, /meridian-probe, report, --url, http://127.0.0.1:8080]\n              require: database\n",
+        )
+        .unwrap();
+        let phases = &files[0].cases[0].phases;
+        assert!(phases.no_drift);
+        assert_eq!(phases.endpoints.len(), 2);
+        let api = &phases.endpoints[0];
+        assert_eq!(api.name, "api");
+        assert!(matches!(api.from, Source::Url(_)));
+        assert_eq!(api.require, vec!["database", "dns"]);
+        assert_eq!(api.wait, Some(Duration::from_secs(180)));
+        let web = &phases.endpoints[1];
+        assert!(matches!(&web.from, Source::Command(argv) if argv.len() == 8));
+        assert_eq!(web.require, vec!["database"]);
+        assert_eq!(web.wait, None);
+    }
+
+    #[test]
+    fn a_wrong_endpoint_is_refused_where_it_is() {
+        for (name, body, wanted) in [
+            ("both", "            - name: a\n              url: http://x\n              command: [x]\n", "give url or command, not both"),
+            ("neither", "            - name: a\n", "give url (Meridian asks it) or command"),
+            ("text", "            - name: a\n              command: curl http://x\n", "expected a list: the program"),
+            ("empty", "            - name: a\n              command: []\n", "must name the program"),
+            ("slash", "            - name: a/b\n              url: http://x\n", "must not be empty or hold a /"),
+            ("twice", "            - name: a\n              url: http://x\n            - name: a\n              url: http://y\n", "endpoints[1].name: \"a\" names another endpoint already"),
+            ("unknown", "            - name: a\n              url: http://x\n              every: 5s\n", "endpoints[0].every: unknown field"),
+            ("secret", "            - name: a\n              url: \"http://${{ secret.x }}\"\n", "endpoints[0].url"),
+            ("wait", "            - name: a\n              url: http://x\n              wait: soon\n", "endpoints[0].wait"),
+        ] {
+            let err = verify(name, &format!("          endpoints:\n{body}")).unwrap_err();
+            assert!(err.contains(wanted), "{name}: {err}");
+        }
     }
 }

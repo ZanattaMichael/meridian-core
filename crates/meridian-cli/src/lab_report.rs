@@ -32,6 +32,27 @@ pub struct Phase {
     pub failures: Vec<String>,
 }
 
+/// One case an endpoint reported in a cell's verify phase.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EndpointCase {
+    pub endpoint: String,
+    /// Empty when the endpoint gave no report.
+    pub case: String,
+    pub status: String,
+    pub message: String,
+    pub millis: u128,
+}
+
+impl EndpointCase {
+    fn label(&self) -> String {
+        if self.case.is_empty() {
+            self.endpoint.clone()
+        } else {
+            format!("{}/{}", self.endpoint, self.case)
+        }
+    }
+}
+
 /// A cell's second attempt. A failed cell is rerun once, so a flake is told
 /// apart from a failure.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,6 +76,8 @@ pub struct Cell {
     pub millis: u128,
     pub failures: Vec<String>,
     pub phases: Vec<Phase>,
+    /// What the verify phase's endpoints reported, case by case.
+    pub endpoints: Vec<EndpointCase>,
     pub rerun: Option<Rerun>,
 }
 
@@ -177,6 +200,17 @@ pub fn cell_of(
                 failures: p.failures.clone(),
             })
             .collect(),
+        endpoints: result
+            .endpoints
+            .iter()
+            .map(|e| EndpointCase {
+                endpoint: e.endpoint.clone(),
+                case: e.id.clone(),
+                status: e.status.as_str().to_owned(),
+                message: e.message.clone(),
+                millis: e.millis,
+            })
+            .collect(),
         rerun: rerun.map(|r| Rerun {
             status: r.status.as_str().to_owned(),
             millis: r.millis,
@@ -254,6 +288,23 @@ fn cell_json(cell: &Cell) -> Json {
                         "status": p.status,
                         "millis": p.millis as u64,
                         "failures": p.failures,
+                    })
+                })
+                .collect(),
+        ),
+    );
+    object.insert(
+        "endpoints".to_owned(),
+        Json::Array(
+            cell.endpoints
+                .iter()
+                .map(|e| {
+                    json!({
+                        "endpoint": e.endpoint,
+                        "case": e.case,
+                        "status": e.status,
+                        "message": e.message,
+                        "millis": e.millis as u64,
                     })
                 })
                 .collect(),
@@ -393,6 +444,31 @@ fn cell_from_json(value: &Json) -> Result<Cell, String> {
             failures: words(phase.get("failures")),
         });
     }
+    let field = |v: &Json, key: &str| {
+        v.get(key)
+            .and_then(Json::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    // A run recorded before endpoints existed has none.
+    let endpoints = value
+        .get("endpoints")
+        .and_then(Json::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(|e| EndpointCase {
+            endpoint: field(e, "endpoint"),
+            case: field(e, "case"),
+            status: e
+                .get("status")
+                .and_then(Json::as_str)
+                .unwrap_or("failed")
+                .to_owned(),
+            message: field(e, "message"),
+            millis: millis(e),
+        })
+        .collect();
     let rerun = value.get("rerun").and_then(|r| {
         r.as_object().map(|_| Rerun {
             status: r
@@ -414,6 +490,7 @@ fn cell_from_json(value: &Json) -> Result<Cell, String> {
         millis: millis(value),
         failures: words(value.get("failures")),
         phases,
+        endpoints,
         rerun,
     })
 }
@@ -609,6 +686,29 @@ pub fn markdown(report: &Report) -> String {
             }
             out.push_str(&row);
             out.push('\n');
+        }
+        out.push('\n');
+    }
+
+    let probed: Vec<&Cell> = report
+        .cells
+        .iter()
+        .filter(|c| !c.endpoints.is_empty())
+        .collect();
+    if !probed.is_empty() {
+        out.push_str("## Endpoint cases\n\n");
+        out.push_str("| cell | case | result | message |\n");
+        out.push_str(&separator(4));
+        for cell in probed {
+            for e in &cell.endpoints {
+                out.push_str(&format!(
+                    "| {} | {} | {} | {} |\n",
+                    cell_text(&cell.name),
+                    cell_text(&e.label()),
+                    word(&e.status),
+                    cell_text(&e.message)
+                ));
+            }
         }
         out.push('\n');
     }

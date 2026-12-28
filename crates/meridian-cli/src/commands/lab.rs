@@ -226,6 +226,7 @@ fn fault(
         stages: Vec::new(),
         run_id: result.run_id.clone(),
         phases: result.phases.clone(),
+        endpoints: Vec::new(),
         millis: result.millis,
     };
     if json_output() {
@@ -910,6 +911,7 @@ mod tests {
                 failures: Vec::new(),
                 millis: 1,
             }],
+            endpoints: Vec::new(),
             millis: 1,
         }
     }

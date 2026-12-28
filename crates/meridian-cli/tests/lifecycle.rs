@@ -358,3 +358,160 @@ fn a_target_that_cannot_destroy_is_refused() {
     );
     assert!(!case_dir(&dir).exists());
 }
+
+/// Answers every request with `503` and `body`, as a service whose report
+/// fails still does, until the test ends.
+fn serve(body: &'static str) -> u16 {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 503 Service Unavailable\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    port
+}
+
+const API_REPORT: &str = r#"{"schema":"meridian-probe/v1","service":{"name":"probe-api"},"status":"pass","cases":[{"id":"process","status":"pass","message":"running","durationMs":1},{"id":"database","status":"pass","message":"a row was written","durationMs":32,"details":{"serverVersion":"17.12"}},{"id":"dependencies","status":"skip","message":"PROBE_DEPENDENCIES is not set"}]}"#;
+
+#[test]
+fn verify_reads_each_endpoint_and_reports_every_case() {
+    let port = serve(API_REPORT);
+    let cases = format!(
+        r#"    - name: web tier
+      run: lifecycle
+      phases:
+        verify:
+          endpoints:
+            - name: api
+              url: http://127.0.0.1:{port}/v1/report
+              require: [database]
+            - name: web
+              command: [sh, -c, "printf '{{\"id\":\"address\",\"status\":\"pass\",\"message\":\"%s\"}}' \"$0\"", "${{{{ stages.network.outputs.address }}}}"]
+      assert:
+        - endpoints.api.cases.database.details.serverVersion == '17.12'
+        - endpoints.web.cases.address.message == '10.0.0.5'
+        - endpoints.api.service.name == 'probe-api'
+"#
+    );
+    let dir = scratch("endpoints", &cases);
+    let junit = dir.join("junit.xml");
+    let out = meridian(&dir, &["test", "--junit", junit.to_str().unwrap()]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "tests/site.test.yaml (site)\n\
+         \x20 ok    web tier (lifecycle, 2 documents)\n\
+         \x20       provision: ok\n\
+         \x20       verify: ok\n\
+         \x20         ok    api/process  running\n\
+         \x20         ok    api/database  a row was written\n\
+         \x20         skip  api/dependencies  PROBE_DEPENDENCIES is not set\n\
+         \x20         ok    web/address  10.0.0.5\n\
+         \x20       destroy: ok\n\
+         1 case: 1 passed\n"
+    );
+    let xml = fs::read_to_string(&junit).unwrap();
+    for row in ["api/process", "api/database", "web/address"] {
+        assert!(
+            xml.contains(&format!("name=\"web tier: verify: {row}\"")),
+            "{xml}"
+        );
+    }
+    assert!(
+        xml.contains("name=\"web tier: verify: api/dependencies\" time=\"0.000\">\n      <skipped message=\"PROBE_DEPENDENCIES is not set\"/>"),
+        "{xml}"
+    );
+    assert!(
+        xml.contains("tests=\"7\" failures=\"0\" errors=\"0\" skipped=\"1\""),
+        "{xml}"
+    );
+
+    let out = meridian(&dir, &["test", "--output", "json"]);
+    let schema = meridian_plugin_testkit::repo_root().join("schemas/output/test.schema.json");
+    let schema: Json = serde_json::from_str(&fs::read_to_string(schema).unwrap()).unwrap();
+    let result: Json = serde_json::from_slice(&out.stdout).unwrap();
+    let errors: Vec<String> = jsonschema::draft7::new(&schema)
+        .unwrap()
+        .iter_errors(&result)
+        .map(|e| e.to_string())
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    let case = case(&out);
+    assert_eq!(
+        case["endpoints"][1],
+        serde_json::json!({
+            "endpoint": "api", "case": "database", "status": "passed",
+            "message": "a row was written", "millis": 32
+        })
+    );
+}
+
+#[test]
+fn a_failing_or_missing_case_fails_verify_by_name_and_destroy_still_runs() {
+    let dir = scratch(
+        "endpoint-fails",
+        r#"    - name: web tier
+      run: lifecycle
+      phases:
+        verify:
+          endpoints:
+            - name: api
+              command: [sh, -c, "printf '{\"cases\":[{\"id\":\"database\",\"status\":\"fail\",\"message\":\"connection refused\"}]}'; exit 1"]
+              require: [database, dns]
+              wait: 1s
+            - name: gone
+              command: [sh, -c, "echo no route to host >&2; exit 7"]
+"#,
+    );
+    let out = meridian(&dir, &["test", "--output", "json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    let case = case(&out);
+    assert_eq!(
+        phases(&case),
+        pairs(&[
+            ("provision", "passed"),
+            ("verify", "failed"),
+            ("destroy", "passed")
+        ])
+    );
+    assert_eq!(
+        failures(&case),
+        "verify: endpoint api: case database failed: connection refused\n\
+         verify: endpoint api: case dns is required, and the report does not hold it\n\
+         verify: endpoint api: still failing after 2 reads over 1s\n\
+         verify: endpoint gone: `sh -c echo no route to host >&2; exit 7` printed no report (exit 7): no route to host"
+    );
+    let rows: Vec<(String, String)> = case["endpoints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                format!(
+                    "{}/{}",
+                    e["endpoint"].as_str().unwrap(),
+                    e["case"].as_str().unwrap()
+                ),
+                e["status"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        pairs(&[
+            ("api/database", "failed"),
+            ("api/dns", "failed"),
+            ("gone/", "error")
+        ])
+    );
+    assert!(!case_dir(&dir).exists());
+}
