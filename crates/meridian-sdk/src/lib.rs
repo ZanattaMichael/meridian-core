@@ -105,7 +105,7 @@ pub use settings::Setting;
 pub use types::{check_adopt, check_settings, emit_checked};
 pub use types::{
     Adoption, Artifact, Capabilities, CompileError, Data, Edge, EdgeKind, Emitted, Emitter,
-    OutputDeclaration, Position, Resource, ResourceGraph, Warning,
+    Endpoint, OutputDeclaration, Position, Resource, ResourceGraph, Warning,
 };
 pub use version::PROTOCOLS_ENV;
 

@@ -64,6 +64,7 @@ on:
       - 'plugins/puppet/**'
       - 'plugins/salt/**'
       - 'plugins/terraform/**'
+      - 'plugins/vsphere/**'
       - 'examples/dsc/**'
       - 'Cargo.toml'
       - 'Cargo.lock'

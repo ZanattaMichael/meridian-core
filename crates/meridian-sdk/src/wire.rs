@@ -85,6 +85,10 @@ pub fn graph_to_wire(g: &ResourceGraph) -> pb::ResourceGraph {
             })
             .collect(),
         credential: g.credential.as_ref().map(credential_to_wire),
+        endpoint: g.endpoint.as_ref().map(|e| pb::Endpoint {
+            r#type: e.r#type.clone(),
+            server: e.server.clone(),
+        }),
         edges: g
             .edges
             .iter()
@@ -144,6 +148,10 @@ pub fn graph_from_wire(g: pb::ResourceGraph) -> Result<ResourceGraph, String> {
         })
         .collect();
     out.credential = g.credential.map(credential_from_wire);
+    out.endpoint = g.endpoint.map(|e| crate::Endpoint {
+        r#type: e.r#type,
+        server: e.server,
+    });
     if !g.settings_json.is_empty() {
         out.settings = decode_map(&g.settings_json).map_err(|e| format!("settings: {e}"))?;
     }
@@ -285,6 +293,7 @@ pub fn capabilities_to_wire(c: Capabilities) -> pb::Capabilities {
         secrets: c.secrets,
         credentials: c.credentials,
         cloud_credentials: c.cloud_credentials,
+        onprem_credentials: c.onprem_credentials,
         narrow_endpoint: c.narrow_endpoint,
         narrow_resource: c.narrow_resource,
         adopt: adoption_to_wire(c.adopt) as i32,
@@ -366,6 +375,7 @@ pub fn capabilities_from_wire(c: Option<pb::Capabilities>) -> Capabilities {
         secrets: c.secrets,
         credentials: c.credentials,
         cloud_credentials: c.cloud_credentials,
+        onprem_credentials: c.onprem_credentials,
         narrow_endpoint: c.narrow_endpoint,
         narrow_resource: c.narrow_resource,
         adopt: adoption_from_wire(c.adopt),
@@ -1742,6 +1752,7 @@ mod tests {
             secrets: true,
             credentials: false,
             cloud_credentials: false,
+            onprem_credentials: false,
             narrow_endpoint: true,
             narrow_resource: false,
             adopt: Adoption::Import,
@@ -1769,6 +1780,7 @@ mod tests {
         assert!(!capabilities_from_wire(None).credentials);
         let with_cloud = Capabilities {
             cloud_credentials: true,
+            onprem_credentials: false,
             ..all
         };
         assert_eq!(

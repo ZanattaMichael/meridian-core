@@ -71,7 +71,9 @@ use meridian_sdk::{
 
 pub use emit::CONFIG_PATH;
 pub use import::OpenTofuImporter;
-pub use runner::{OpenTofuRunner, PROGRAM_VARIABLE};
+pub use runner::{
+    cloud_handover, settings as runner_settings, Handover, OpenTofuRunner, PROGRAM_VARIABLE,
+};
 
 /// The target name a document selects with `spec.target`.
 pub const NAME: &str = "opentofu";
@@ -308,6 +310,7 @@ impl Emitter for OpenTofu {
             secrets: true,
             credentials: false,
             cloud_credentials: true,
+            onprem_credentials: false,
             narrow_endpoint: false,
             narrow_resource: false,
             adopt: Adoption::Import,

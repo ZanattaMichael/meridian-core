@@ -244,6 +244,7 @@ impl Emitter for CloudFormation {
         Capabilities {
             secrets: true,
             cloud_credentials: true,
+            onprem_credentials: false,
             narrow_endpoint: false,
             narrow_resource: false,
             ..Capabilities::default()

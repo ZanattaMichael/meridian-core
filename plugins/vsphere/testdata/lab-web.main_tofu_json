@@ -1,0 +1,86 @@
+{
+  "data": {
+    "vsphere_compute_cluster": {
+      "cluster": {
+        "datacenter_id": "${data.vsphere_datacenter.dc.id}",
+        "name": "compute-01"
+      }
+    },
+    "vsphere_datacenter": {
+      "dc": {
+        "name": "lab"
+      }
+    },
+    "vsphere_datastore": {
+      "datastore": {
+        "datacenter_id": "${data.vsphere_datacenter.dc.id}",
+        "name": "vsan-01"
+      }
+    },
+    "vsphere_network": {
+      "network": {
+        "datacenter_id": "${data.vsphere_datacenter.dc.id}",
+        "name": "vm-network"
+      }
+    },
+    "vsphere_virtual_machine": {
+      "template": {
+        "datacenter_id": "${data.vsphere_datacenter.dc.id}",
+        "name": "ubuntu-24.04"
+      }
+    }
+  },
+  "output": {
+    "web_address": {
+      "value": "${vsphere_virtual_machine.web.default_ip_address}"
+    }
+  },
+  "provider": {
+    "vsphere": {
+      "vsphere_server": "vcenter.lab.example"
+    }
+  },
+  "resource": {
+    "vsphere_folder": {
+      "web_folder": {
+        "datacenter_id": "${data.vsphere_datacenter.dc.id}",
+        "path": "web",
+        "type": "vm"
+      }
+    },
+    "vsphere_virtual_machine": {
+      "web": {
+        "clone": [
+          {
+            "template_uuid": "${data.vsphere_virtual_machine.template.id}"
+          }
+        ],
+        "datastore_id": "${data.vsphere_datastore.datastore.id}",
+        "disk": [
+          {
+            "label": "disk0",
+            "size": 40
+          }
+        ],
+        "folder": "${vsphere_folder.web_folder.path}",
+        "guest_id": "${data.vsphere_virtual_machine.template.guest_id}",
+        "memory": 4096,
+        "name": "web-01",
+        "network_interface": [
+          {
+            "network_id": "${data.vsphere_network.network.id}"
+          }
+        ],
+        "num_cpus": 2,
+        "resource_pool_id": "${data.vsphere_compute_cluster.cluster.resource_pool_id}"
+      }
+    }
+  },
+  "terraform": {
+    "required_providers": {
+      "vsphere": {
+        "source": "hashicorp/vsphere"
+      }
+    }
+  }
+}

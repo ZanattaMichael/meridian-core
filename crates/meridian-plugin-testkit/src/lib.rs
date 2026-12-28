@@ -681,6 +681,9 @@ pub const CLOUD_VARIABLES: &[&str] = &[
     "CLOUDSDK_CORE_PROJECT",
     "GOOGLE_IMPERSONATE_SERVICE_ACCOUNT",
     "GOOGLE_APPLICATION_CREDENTIALS",
+    "VSPHERE_PASSWORD",
+    "VSPHERE_SERVER",
+    "VSPHERE_USER",
 ];
 
 /// The lines of a stand-in's shell script that record the cloud variables

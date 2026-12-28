@@ -106,3 +106,4 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [A stored teardown is the inverse of what the apply compiled](0074-a-stored-teardown-is-the-inverse-of-what-the-apply-compiled.md) | Targets | accepted |
 | [A plugin writes an imported name as its own tool's reference](0075-a-plugin-writes-an-import-name-as-its-own-tools-reference.md) | Language | proposed |
 | [A lifecycle case reads each case a deployed service reports](0076-a-lifecycle-case-reads-each-case-a-deployed-service-reports.md) | Testing | proposed |
+| [An on-premises endpoint is a kind per vendor, with a server](0078-an-on-premises-endpoint-is-a-kind-per-vendor-with-a-server.md) | Language | proposed |

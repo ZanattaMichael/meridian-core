@@ -1,0 +1,41 @@
+# A folder and a tag for a team's machines. The document names no endpoint,
+# so the provider reads the vCenter and its login from the environment
+# (VSPHERE_SERVER, VSPHERE_USER, VSPHERE_PASSWORD). lab-web.yaml names them
+# in the document instead.
+#
+#   meridian apply examples/vsphere/folders.yaml
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: lab-folders
+spec:
+  target: vsphere
+  resources:
+    - id: dc
+      type: data.datacenter
+      params:
+        name: lab
+
+    - id: team
+      type: folder
+      params:
+        path: web-team
+        type: vm
+        datacenter_id: ${dc.id}
+
+    - id: owner
+      type: tag_category
+      params:
+        name: owner
+        cardinality: SINGLE
+        associable_types:
+          - VirtualMachine
+
+    - id: web_team
+      type: tag
+      params:
+        name: web-team
+        category_id: ${owner.id}
+  outputs:
+    - name: folder
+      value: ${team.path}

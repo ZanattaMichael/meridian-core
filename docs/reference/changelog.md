@@ -5,6 +5,13 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- New target [`vsphere`](../targets/vsphere.md): an Infrastructure document for VMware vSphere,
+  compiled for the hashicorp/vsphere provider and run with `tofu`; types are the provider's
+  without `vsphere_`. `spec.endpoint` takes the on-premises types `vcenter` and `hyperv`, with a
+  new `server` field; plugins declare them with the `onprem_credentials` capability (protocol
+  field, additive) and read the server in `ResourceGraph.endpoint`
+  ([on-premises endpoints](dsl/credentials.md#reaching-an-on-premises-endpoint),
+  [decision 0078](../decisions/0078-an-on-premises-endpoint-is-a-kind-per-vendor-with-a-server.md)).
 - **Breaking:** a credential's `password` or `passphrase` is refused unless the credential says
   `allowPassword: true` (rule `password-not-allowed`,
   [decision 0047](../decisions/0047-credentials-come-from-providers-and-passwords-only-on-request.md)).

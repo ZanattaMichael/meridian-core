@@ -305,6 +305,7 @@ impl Emitter for Packer {
             secrets: true,
             credentials: false,
             cloud_credentials: true,
+            onprem_credentials: false,
             narrow_endpoint: false,
             narrow_resource: false,
             adopt: Adoption::None,
