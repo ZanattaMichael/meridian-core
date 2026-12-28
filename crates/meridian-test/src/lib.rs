@@ -18,6 +18,7 @@
 mod assert;
 mod discovery;
 mod document;
+mod endpoint;
 mod fault;
 mod junit;
 mod lab;
@@ -30,9 +31,10 @@ pub use discovery::{
     TagOutcome,
 };
 pub use document::{
-    discover, load, Assertion, Case, ChangeExpect, Expect, FileExpect, Phases, Run, TestFile,
-    TEST_FILE_SUFFIX, TEST_KIND,
+    discover, load, Assertion, Case, ChangeExpect, Endpoint, Expect, FileExpect, Phases, Run,
+    Source, TestFile, TEST_FILE_SUFFIX, TEST_KIND,
 };
+pub use endpoint::EndpointCase;
 pub use fault::{load_fault, Applies, ExpectRun, FaultExpect, FaultFile, Inject, FAULT_KIND};
 pub use junit::junit;
 pub use lab::{

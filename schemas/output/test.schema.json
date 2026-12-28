@@ -133,6 +133,48 @@
                     ]
                   }
                 },
+                "endpoints": {
+                  "type": "array",
+                  "description": "Each case the verify phase's endpoints reported, as a result of its own, endpoint by endpoint; then each required case a report left out. Empty when the case reads no endpoint",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "endpoint": {
+                        "type": "string",
+                        "description": "The endpoint's name"
+                      },
+                      "case": {
+                        "type": "string",
+                        "description": "The case's id; empty when the endpoint gave no report, and message says why"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "passed",
+                          "failed",
+                          "error",
+                          "skipped"
+                        ]
+                      },
+                      "message": {
+                        "type": "string",
+                        "description": "The case's own message, or why Meridian failed it"
+                      },
+                      "millis": {
+                        "type": "integer",
+                        "description": "The case's durationMs, else 0"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "endpoint",
+                      "case",
+                      "status",
+                      "message",
+                      "millis"
+                    ]
+                  }
+                },
                 "millis": {
                   "type": "integer",
                   "description": "How long the case took"
@@ -147,6 +189,7 @@
                 "failures",
                 "documents",
                 "phases",
+                "endpoints",
                 "millis"
               ]
             }
