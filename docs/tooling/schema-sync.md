@@ -172,8 +172,9 @@ advice: the plugin still decides what compiles, the tool what applies.
 
 CloudFormation, Bicep, ARM, cloud-init and Docker fetch a published file
 ([decision 0036](../decisions/0036-a-published-schema-file-is-fetched-over-https-pinned-by-hash-and-reused-offline.md)):
-HTTPS only, pinned by SHA-256, refetched by `ETag`, last copy used offline (a first sync
-offline fails).
+HTTPS only, pinned by SHA-256, refetched by `ETag`. The last copy is used, with a note,
+when the server cannot be reached or answers a 5xx or a 429; with no copy, the sync fails
+for that target. Any other status, such as a 404, fails even with a copy.
 
 Equivalent spellings match, such as Pulumi's `random:RandomPet` and
 `random:index:RandomPet`.
