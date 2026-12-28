@@ -148,7 +148,7 @@ fn jobs_are_registered_in_order_waited_for_planned_in_sync_and_restarted() {
     assert!(
         acted
             .command
-            .ends_with("job restart -yes -on-error=fail meridian-real-svc"),
+            .ends_with("job restart -yes -on-error=fail -- meridian-real-svc"),
         "{}",
         acted.command
     );
