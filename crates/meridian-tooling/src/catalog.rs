@@ -338,6 +338,8 @@ mod tests {
             "AWS::S3::Bucket"
         ));
         assert!(pattern_fits("<apiVersion>/<Kind>", "apps/v1/Deployment"));
+        assert!(pattern_fits("Custom::<Name>", "Custom::Compute"));
+        assert!(!pattern_fits("Custom::<Name>", "Custom::"));
         assert!(!pattern_fits("data.<type>", "data."));
         assert!(!pattern_fits("<provider>_<type>", "backend"));
         assert!(!pattern_fits("<Module>/<Resource>", "runner"));

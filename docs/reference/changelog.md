@@ -8,6 +8,8 @@ and protocol numbers are on that page.
 - Terraform and OpenTofu: a data source named as its provider, such as `data.http` or
   `data.external`, is accepted; it was refused as not a Terraform type
   ([Terraform](../targets/terraform.md#what-a-document-looks-like)).
+- CloudFormation: `meridian lint` and the language server take `Custom::<Name>` types, as
+  compile already did.
 - Bicep and ARM: a plan after a deploy no longer reports Azure's defaults on subnets,
   `blobServices` and blob containers, or read-only properties, as updates; an update names the
   properties that change. A subnet is written with `privateEndpointNetworkPolicies: Disabled` and a
