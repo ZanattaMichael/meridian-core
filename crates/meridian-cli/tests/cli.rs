@@ -770,3 +770,84 @@ fn migrate_leaves_current_documents_alone_and_refuses_what_it_cannot_do() {
         "{err}"
     );
 }
+
+#[test]
+fn a_directory_is_the_workflow_its_documents_make() {
+    // Decision 0084. Each document its own file, and the one that must run
+    // first named last: a cross-document dependsOn orders them, not the
+    // file names.
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("directory-workflow");
+    let _ = fs::remove_dir_all(&dir);
+    let workflow = dir.join("workflow");
+    fs::create_dir_all(&workflow).unwrap();
+    let (network, web) = WORKFLOW.split_once("---\n").unwrap();
+    let after_network = r#"apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: app
+spec:
+  target: fake
+  resources:
+    - id: bucket
+      type: file
+      params:
+        content: data
+      dependsOn:
+        - resource: vm
+          document: network
+"#;
+    fs::write(workflow.join("a-app.yaml"), after_network).unwrap();
+    fs::write(workflow.join("b-web.yml"), web).unwrap();
+    fs::write(workflow.join("c-network.yaml"), network).unwrap();
+    // Not documents: values for --data, notes, and a directory inside.
+    fs::write(workflow.join("site.data.yaml"), "env: dev\n").unwrap();
+    fs::write(workflow.join("README.md"), "# notes\n").unwrap();
+    fs::create_dir_all(workflow.join("old")).unwrap();
+    fs::write(workflow.join("old/stale.yaml"), "not: a document\n").unwrap();
+
+    let valid = meridian(&dir, &["validate", "workflow"]);
+    assert!(valid.status.success(), "{}", stderr(&valid));
+    assert_eq!(stdout(&valid), "3 documents valid\n");
+
+    let plan = meridian(&dir, &["plan", "workflow", "--out", "plan.json"]);
+    assert!(plan.status.success(), "{}", stderr(&plan));
+    let text = stdout(&plan);
+    let at = |name: &str| {
+        text.find(&format!("{name} ("))
+            .unwrap_or_else(|| panic!("{text}"))
+    };
+    assert!(at("network") < at("app") && at("app") < at("web"), "{text}");
+
+    // The plan holds the files, so the same directory matches it.
+    let apply = meridian(&dir, &["apply", "workflow", "--plan", "plan.json", "--yes"]);
+    assert!(apply.status.success(), "{}", stderr(&apply));
+    let teardowns: Vec<_> = fs::read_dir(&workflow)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".teardown."))
+        .collect();
+    // A teardown stored beside its source is not run as a document of its
+    // own, and says nothing about it.
+    let again = meridian(&dir, &["plan", "workflow"]);
+    assert!(again.status.success(), "{}", stderr(&again));
+    assert!(
+        !stderr(&again).contains("skipped"),
+        "{teardowns:?}: {}",
+        stderr(&again)
+    );
+    assert_eq!(
+        stdout(&again).matches("in sync, nothing to change").count(),
+        3,
+        "{}",
+        stdout(&again)
+    );
+
+    fs::create_dir_all(dir.join("empty")).unwrap();
+    let empty = meridian(&dir, &["validate", "empty"]);
+    assert!(!empty.status.success());
+    assert!(
+        stderr(&empty).contains("empty is a directory holding no Meridian document"),
+        "{}",
+        stderr(&empty)
+    );
+}

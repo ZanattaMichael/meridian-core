@@ -15,6 +15,9 @@ fn is_data(file: &Path) -> bool {
         .is_some_and(|name| name.ends_with(".data.yaml"))
 }
 
+/// Every example: each document file under `examples/<topic>/`, and each
+/// directory under `examples/workflow/`, which is one workflow written one
+/// file per stage and given to a command as the directory (decision 0084).
 fn examples() -> Vec<PathBuf> {
     let mut found = Vec::new();
     for directory in fs::read_dir(repo_root().join("examples")).unwrap() {
@@ -22,15 +25,59 @@ fn examples() -> Vec<PathBuf> {
         if !directory.is_dir() {
             continue;
         }
+        let workflows = directory.ends_with("workflow");
         for file in fs::read_dir(&directory).unwrap() {
             let file = file.unwrap().path();
-            if file.extension().is_some_and(|e| e == "yaml") && !is_data(&file) {
+            let document = file.extension().is_some_and(|e| e == "yaml") && !is_data(&file);
+            let workflow = workflows && file.is_dir() && !file.ends_with("tests");
+            if document || workflow {
                 found.push(file);
             }
         }
     }
     found.sort();
     found
+}
+
+/// The document files an example is: the file itself, or the ones in its
+/// directory, in the order the command reads them.
+fn files_of(example: &Path) -> Vec<PathBuf> {
+    if !example.is_dir() {
+        return vec![example.to_path_buf()];
+    }
+    let mut files: Vec<PathBuf> = fs::read_dir(example)
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        .filter(|file| file.extension().is_some_and(|e| e == "yaml") && !is_data(file))
+        .collect();
+    files.sort();
+    files
+}
+
+/// An example's documents as the text of one file, `---` between them.
+fn text_of(example: &Path) -> String {
+    files_of(example)
+        .iter()
+        .map(|file| fs::read_to_string(file).unwrap().trim_end().to_owned() + "\n")
+        .collect::<Vec<_>>()
+        .join("---\n")
+}
+
+/// A copy of the example under `scratch_name`, with every `targetHost` that
+/// waits for an output given an address, as [`given_hosts`] writes it.
+fn with_given_hosts(example: &Path, scratch_name: &str) -> PathBuf {
+    let dir = scratch(env!("CARGO_TARGET_TMPDIR"), scratch_name);
+    let copy = dir.join(example.file_name().unwrap());
+    if example.is_dir() {
+        fs::create_dir_all(&copy).unwrap();
+        for file in files_of(example) {
+            let text = given_hosts(&fs::read_to_string(&file).unwrap());
+            fs::write(copy.join(file.file_name().unwrap()), text).unwrap();
+        }
+    } else {
+        fs::write(&copy, given_hosts(&fs::read_to_string(example).unwrap())).unwrap();
+    }
+    copy
 }
 
 /// The data an example is compiled with, one list of `--data` files per run.
@@ -64,8 +111,7 @@ fn data_sets(example: &Path) -> Vec<Vec<PathBuf>> {
 
 /// The targets a file's documents select.
 fn targets(file: &Path) -> BTreeSet<String> {
-    fs::read_to_string(file)
-        .unwrap()
+    text_of(file)
         .lines()
         .filter_map(|line| line.strip_prefix("  target: "))
         .map(|target| target.trim().to_owned())
@@ -74,7 +120,7 @@ fn targets(file: &Path) -> BTreeSet<String> {
 
 /// The names of a file's documents.
 fn names(file: &Path) -> Vec<String> {
-    let text = fs::read_to_string(file).unwrap();
+    let text = text_of(file);
     let mut names = Vec::new();
     let mut in_metadata = false;
     for line in text.lines() {
@@ -311,7 +357,7 @@ fn every_workflow_compiles_each_document_or_defers_it() {
         workflows.len()
     );
     for file in workflows {
-        let text = fs::read_to_string(&file).unwrap();
+        let text = text_of(&file);
         let names = names(&file);
         assert!(
             names.len() >= 2,
@@ -337,11 +383,8 @@ fn every_workflow_compiles_each_document_or_defers_it() {
             // A deferred document is not compiled, so on its own that run
             // proves nothing about it. Each one is compiled again here as it
             // will be once its stage has run: with the host filled in.
-            let with_hosts = given_hosts(&text);
-            assert!(!with_hosts.contains("from: infrastructure"));
-            let scratch_dir = scratch(env!("CARGO_TARGET_TMPDIR"), &format!("hosts-{stem}-{i}"));
-            let copy = scratch_dir.join(file.file_name().unwrap());
-            fs::write(&copy, with_hosts).unwrap();
+            let copy = with_given_hosts(&file, &format!("hosts-{stem}-{i}"));
+            assert!(!text_of(&copy).contains("from: infrastructure"));
             let files = compiled(&copy, data, &format!("workflow-hosts-{stem}-{i}"));
             for name in &names {
                 assert_eq!(

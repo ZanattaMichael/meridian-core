@@ -44,7 +44,16 @@ meridian signing  keygen --secret FILE --public FILE | sign --key FILE <plugins>
 
 Every command takes `--output text|json` ([objects](cli-json.md)).
 
-The files given to one command are one workflow (`---` separates documents).
+The files given to one command are one workflow. A file may hold several documents
+(`---` separates them), or each document may have a file of its own. A directory stands
+for the documents directly in it, in file-name order: `*.yaml`, `*.yml` and `*.json` files
+with a `meridian/` `apiVersion`. Data files, stored teardowns, tests, labs, module manifests
+and subdirectories are not taken. A directory with no document is an error.
+
+```
+meridian apply examples/workflow/windows-web/
+```
+
 Infrastructure runs before ResourceSets ([why](../concepts/two-stage-architecture.md)), and a
 document runs after those it [imports](dsl/outputs-and-hand-offs.md#imports) from. A pinned
 [module](modules.md) file is written `@<module>:<path>`:

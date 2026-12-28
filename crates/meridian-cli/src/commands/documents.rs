@@ -3,6 +3,56 @@
 
 use crate::*;
 
+/// The files a command's paths name (decision 0084). A file is taken as
+/// given. A directory gives the Meridian documents directly in it, in file
+/// name order: `*.yaml`, `*.yml` and `*.json` files whose text carries a
+/// `meridian/` apiVersion, other than a module manifest, a test or a lab.
+/// Data files carry no apiVersion, so they are not taken. A teardown stored
+/// beside its source is reached through the source, so it is not taken
+/// either. Directories inside it are not searched: a directory is one
+/// workflow.
+pub(crate) fn document_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>, Failure> {
+    let mut files = Vec::new();
+    for path in paths {
+        if !path.is_dir() {
+            files.push(path.clone());
+            continue;
+        }
+        let shown = path.display();
+        let reading = |e: std::io::Error| Failure::Message(format!("reading {shown}: {e}"));
+        let mut found: Vec<PathBuf> = Vec::new();
+        for entry in std::fs::read_dir(path).map_err(reading)? {
+            let entry = entry.map_err(reading)?;
+            let file = entry.path();
+            let named_as_document = matches!(
+                file.extension().and_then(|e| e.to_str()),
+                Some("yaml" | "yml" | "json")
+            );
+            if !entry.file_type().map_err(reading)?.is_file()
+                || !named_as_document
+                || is_teardown_file(&file)
+            {
+                continue;
+            }
+            // A file that is not text is not a document of ours.
+            if std::fs::read_to_string(&file)
+                .is_ok_and(|text| meridian_tooling::check::is_meridian(&text))
+            {
+                found.push(file);
+            }
+        }
+        if found.is_empty() {
+            return Err(Failure::Message(format!(
+                "{shown} is a directory holding no Meridian document; name the files, or a \
+                 directory with *.yaml, *.yml or *.json documents in it"
+            )));
+        }
+        found.sort();
+        files.extend(found);
+    }
+    Ok(files)
+}
+
 /// Reads and validates the documents. Every problem is reported, each at its
 /// own line, before anything else happens.
 ///
@@ -38,7 +88,7 @@ pub(crate) fn load(
         report_problems(&document_problems(&errors));
         Failure::Reported
     };
-    let files = in_modules(files, state_dir)?;
+    let files = in_modules(&document_files(files)?, state_dir)?;
     let mut bundle = meridian_ir::load(&files).map_err(problems)?;
     if !allow_teardown {
         let before = bundle.documents.len();
@@ -618,6 +668,7 @@ pub(crate) fn versions() -> String {
 /// rewritten whole or left exactly as it was.
 pub(crate) fn migrate(files: &[PathBuf], to: Option<&str>, check: bool) -> Result<(), Failure> {
     use meridian_ir::{MigrateError, Migrated, VersionTable};
+    let files = &document_files(files)?;
     let table = VersionTable::builtin();
     let target = match to {
         Some(text) => table
