@@ -17,7 +17,7 @@ fn is_data(file: &Path) -> bool {
 
 /// Every example: each document file under `examples/<topic>/`, and each
 /// directory under `examples/workflow/`, which is one workflow written one
-/// file per stage and given to a command as the directory (decision 0084).
+/// file per stage and given to a command as the directory (decision 0085).
 fn examples() -> Vec<PathBuf> {
     let mut found = Vec::new();
     for directory in fs::read_dir(repo_root().join("examples")).unwrap() {

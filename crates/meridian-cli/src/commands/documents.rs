@@ -3,7 +3,7 @@
 
 use crate::*;
 
-/// The files a command's paths name (decision 0084). A file is taken as
+/// The files a command's paths name (decision 0085). A file is taken as
 /// given. A directory gives the Meridian documents directly in it, in file
 /// name order: `*.yaml`, `*.yml` and `*.json` files whose text carries a
 /// `meridian/` apiVersion, other than a module manifest, a test or a lab.

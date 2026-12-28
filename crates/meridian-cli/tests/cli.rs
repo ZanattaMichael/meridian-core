@@ -773,7 +773,7 @@ fn migrate_leaves_current_documents_alone_and_refuses_what_it_cannot_do() {
 
 #[test]
 fn a_directory_is_the_workflow_its_documents_make() {
-    // Decision 0084. Each document its own file, and the one that must run
+    // Decision 0085. Each document its own file, and the one that must run
     // first named last: a cross-document dependsOn orders them, not the
     // file names.
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("directory-workflow");
