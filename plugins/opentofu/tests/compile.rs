@@ -349,7 +349,13 @@ fn a_type_that_is_not_opentofus_is_refused() {
          data.<type>, ephemeral.<type>"
     );
 
-    for bad in ["data.ami", "ephemeral.token", "data.", "ephemeral.Aws_x"] {
+    for bad in [
+        "data.Ami",
+        "data.http-get",
+        "ephemeral.token",
+        "data.",
+        "ephemeral.Aws_x",
+    ] {
         let err = refusal(&format!(
             "  resources:\n    - id: x\n      type: {bad}\n      params: {{a: 1}}\n"
         ));

@@ -222,6 +222,7 @@ impl Emitter for CloudFormation {
     fn supported_resource_types(&self) -> Vec<String> {
         [
             "<Vendor>::<Service>::<Type>",
+            "Custom::<Name>",
             "address",
             "disk",
             "dnsRecord",
