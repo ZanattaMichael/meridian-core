@@ -151,6 +151,7 @@ meridian-target-pulumi
 meridian-target-puppet
 meridian-target-salt
 meridian-target-terraform
+meridian-target-vsphere
 ```
 
 Plugins elsewhere are found with `--plugin-dir` (repeatable) or `MERIDIAN_PLUGIN_DIR`
@@ -226,6 +227,7 @@ Compiling needs only Meridian. Planning and applying need the tool installed:
 | `arm` | the `az` command line |
 | `packer` | `packer` 1.7 or later |
 | `pulumi` | `pulumi` |
+| `vsphere` | `tofu`, version 1.8 or later, and a vCenter Server |
 | `docker` | `docker` with the Compose plugin |
 | `podman` | `podman` 4.4 or later on a Linux host with systemd |
 | `kubernetes` | `kubectl` |

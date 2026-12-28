@@ -778,7 +778,8 @@ fn validate_endpoint(doc: &Document, errs: &mut ErrorList) {
             fail(
                 "spec.endpoint.type",
                 "a host is named in spec.targetHost, with its credential as \
-                 targetHost.credential; endpoint is for a cloud or a cluster"
+                 targetHost.credential; endpoint is for a cloud, a cluster or an \
+                 on-premises server"
                     .into(),
             );
             return;
@@ -790,13 +791,70 @@ fn validate_endpoint(doc: &Document, errs: &mut ErrorList) {
                     "spec.endpoint.type",
                     format!(
                         "unknown endpoint type {other:?} (expected {})",
-                        ENDPOINT_TYPES.join(" or ")
+                        match ENDPOINT_TYPES.split_last() {
+                            Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+                            None => String::new(),
+                        }
                     ),
                 );
                 return;
             }
         },
     };
+    if endpoint_takes_server(&endpoint.r#type) {
+        if endpoint.server.is_empty() {
+            fail(
+                "spec.endpoint.server",
+                format!(
+                    "missing required field: the address of the {}, such as \
+                     vcenter.example.com",
+                    endpoint.r#type
+                ),
+            );
+            return;
+        }
+        if meridian_expr::has_interpolation(&endpoint.server) {
+            fail(
+                "spec.endpoint.server",
+                "a server is named as written, so that where the document is applied \
+                 can be read off it; it is not interpolated"
+                    .into(),
+            );
+            return;
+        }
+        if endpoint
+            .server
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control())
+            || endpoint.server.contains("://")
+        {
+            fail(
+                "spec.endpoint.server",
+                format!(
+                    "{:?} is not a server address: give a host name or an IP address, \
+                     optionally with :port, and no scheme",
+                    endpoint.server
+                ),
+            );
+            return;
+        }
+    } else if !endpoint.server.is_empty() {
+        fail(
+            "spec.endpoint.server",
+            format!(
+                "a {} is located by its credential and takes no server; server is for an \
+                 on-premises endpoint ({})",
+                endpoint.r#type,
+                ENDPOINT_TYPES
+                    .iter()
+                    .copied()
+                    .filter(|t| endpoint_takes_server(t))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        );
+        return;
+    }
     if endpoint.credential.is_empty() {
         fail(
             "spec.endpoint.credential",
@@ -922,9 +980,22 @@ pub const CLOUD_CREDENTIAL_TYPES: &[&str] = &["aws", "azure", "gcp"];
 /// The credential types a cluster endpoint is reached with.
 pub const CLUSTER_CREDENTIAL_TYPES: &[&str] = &["kubeconfig"];
 
+/// The credential types a vCenter Server is reached with: the vSphere
+/// provider logs in with a user and a password only (decision 0078).
+pub const VCENTER_CREDENTIAL_TYPES: &[&str] = &["usernamePassword"];
+
+/// The credential types a Hyper-V host is reached with: a Windows login,
+/// or a client certificate over WinRM (decision 0078).
+pub const HYPERV_CREDENTIAL_TYPES: &[&str] = &["certificate", "usernamePassword"];
+
 /// The endpoint types `spec.endpoint.type` takes, in the order they are
 /// listed to a reader.
-pub const ENDPOINT_TYPES: &[&str] = &[ENDPOINT_TYPE_CLOUD, ENDPOINT_TYPE_CLUSTER];
+pub const ENDPOINT_TYPES: &[&str] = &[
+    ENDPOINT_TYPE_CLOUD,
+    ENDPOINT_TYPE_CLUSTER,
+    ENDPOINT_TYPE_HYPERV,
+    ENDPOINT_TYPE_VCENTER,
+];
 
 /// The credential types an endpoint of `endpoint_type` is reached with, or
 /// `None` for a type the language does not have.
@@ -932,8 +1003,17 @@ pub fn endpoint_credential_types(endpoint_type: &str) -> Option<&'static [&'stat
     match endpoint_type {
         ENDPOINT_TYPE_CLOUD => Some(CLOUD_CREDENTIAL_TYPES),
         ENDPOINT_TYPE_CLUSTER => Some(CLUSTER_CREDENTIAL_TYPES),
+        ENDPOINT_TYPE_HYPERV => Some(HYPERV_CREDENTIAL_TYPES),
+        ENDPOINT_TYPE_VCENTER => Some(VCENTER_CREDENTIAL_TYPES),
         _ => None,
     }
+}
+
+/// Whether an endpoint of `endpoint_type` is on the premises, and so is
+/// named by `endpoint.server`. A cloud or a cluster is located by its
+/// credential and takes no server.
+pub fn endpoint_takes_server(endpoint_type: &str) -> bool {
+    matches!(endpoint_type, ENDPOINT_TYPE_HYPERV | ENDPOINT_TYPE_VCENTER)
 }
 
 /// Credential types as a sentence names them: `an ssh or usernamePassword`.

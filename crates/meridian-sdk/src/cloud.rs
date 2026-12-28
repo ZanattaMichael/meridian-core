@@ -214,6 +214,39 @@ impl CloudHandover {
         Ok(handover)
     }
 
+    /// A credential prepared for a tool that reads it from variables this
+    /// plugin names itself, as an on-premises provider does (decision
+    /// 0078): `plain` are variables with a value that is not secret, and
+    /// each `(field, variable)` of `secret` carries the credential's secret
+    /// field in protected memory. A field the credential leaves out, as an
+    /// ambient one does, sets no variable, so the tool finds its own.
+    pub fn with_variables(
+        credential: &HeldCredential,
+        plain: Vec<(String, String)>,
+        secret: &[(&str, &str)],
+    ) -> Result<CloudHandover, RunError> {
+        for (variable, value) in &plain {
+            if value.chars().any(char::is_control) {
+                return Err(RunError::new(format!(
+                    "the credential {:?}: {variable} cannot be given to the tool: it holds \
+                     a line break or a control character, which an environment variable \
+                     cannot carry",
+                    credential.name()
+                )));
+            }
+        }
+        let mut handover = CloudHandover {
+            credential: credential.clone(),
+            plain,
+            secret: Vec::new(),
+            files: Vec::new(),
+        };
+        for (field, variable) in secret {
+            handover.secret_variable(field, variable)?;
+        }
+        Ok(handover)
+    }
+
     /// Keeps a copy of the secret field `field` for `variable`, in
     /// protected memory of its own, which every call of the stage shares.
     fn secret_variable(&mut self, field: &str, variable: &str) -> Result<(), RunError> {

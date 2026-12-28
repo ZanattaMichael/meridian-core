@@ -224,6 +224,7 @@ impl Emitter for Puppet {
             secrets: true,
             credentials: true,
             cloud_credentials: false,
+            onprem_credentials: false,
             narrow_endpoint: false,
             narrow_resource: false,
             adopt: Adoption::Converge,

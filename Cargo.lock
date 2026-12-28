@@ -1097,6 +1097,7 @@ dependencies = [
  "meridian-target-puppet",
  "meridian-target-salt",
  "meridian-target-terraform",
+ "meridian-target-vsphere",
 ]
 
 [[package]]
@@ -1576,6 +1577,17 @@ dependencies = [
  "meridian-plugin-host",
  "meridian-plugin-testkit",
  "meridian-sdk",
+]
+
+[[package]]
+name = "meridian-target-vsphere"
+version = "0.2.0"
+dependencies = [
+ "meridian-ir",
+ "meridian-plugin-host",
+ "meridian-plugin-testkit",
+ "meridian-sdk",
+ "meridian-target-opentofu",
 ]
 
 [[package]]

@@ -46,6 +46,9 @@ compiled, with the reason. Each target's own page says how it does what it can.
   it hands the credential to its tool in the tool's own environment, the
   one way the providers take a login, and the plan line says so. See
   [Reaching a cloud as a credential](dsl/credentials.md#reaching-a-cloud-as-a-credential).
+  *on-premises* says it reaches an on-premises endpoint instead (`vcenter`,
+  `hyperv`), named by `spec.endpoint.server`, the same way. See
+  [Reaching an on-premises endpoint](dsl/credentials.md#reaching-an-on-premises-endpoint).
 - **adopt** is what the target does with a resource's `adopt`: *import*
   compiles it into the tool's own import, so the tool takes the existing
   thing into its state; *converge* means the tool keeps no state and makes
@@ -81,6 +84,7 @@ compiled, with the reason. Each target's own page says how it does what it can.
 | [puppet](../targets/puppet.md) | configuration-management | `‹module›::‹type›`, `‹type›`, `cron`, `exec`, `file`, `group`, `mount`, `package`, `packageRepository`, `service`, `user` | native | no | yes | guarded | yes | yes | no | yes | no | yes | yes | no | converge | no | yes |
 | [salt](../targets/salt.md) | configuration-management | `‹module›.‹function›`, `cron`, `exec`, `file`, `group`, `mount`, `package`, `packageRepository`, `service`, `user` | native | yes | yes | guarded | yes | yes | no | yes | no | yes | yes | no | converge | no | yes |
 | [terraform](../targets/terraform.md) | infrastructure-as-code | `‹provider›_‹type›`, `address`, `backend`, `data.‹type›`, `disk`, `dnsRecord`, `firewall`, `local`, `module`, `network`, `objectStore`, `provider`, `subnet`, `variable`, `vm` | synthetic | no | yes | yes | yes | yes | yes | yes | yes | yes | no | yes | import | Terraform configuration files; Terraform configuration files in the JSON syntax | yes |
+| [vsphere](../targets/vsphere.md) | infrastructure-as-code | `‹type›`, `backend`, `data.‹type›`, `encryption`, `local`, `module`, `provider`, `variable` | synthetic | no | yes | yes | yes | yes | yes | yes | yes | yes | no | on-premises | import | no | no |
 
 ## `--tool-debug`
 
@@ -109,3 +113,4 @@ about.
 | [puppet](../targets/puppet.md) | `--evaltrace; bolt: --log-level info` | `--debug; bolt: --log-level debug` | `--debug --trace; bolt: --log-level trace` |
 | [salt](../targets/salt.md) | `-l info` | `-l debug` | `-l trace` |
 | [terraform](../targets/terraform.md) | `TF_LOG=INFO` | `TF_LOG=DEBUG` | `TF_LOG=TRACE` |
+| [vsphere](../targets/vsphere.md) | `TF_LOG=INFO` | `TF_LOG=DEBUG` | `TF_LOG=TRACE` |

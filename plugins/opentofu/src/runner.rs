@@ -3,8 +3,8 @@
 
 use meridian_sdk::tool::{write_artifact, Tool};
 use meridian_sdk::{
-    cloud_for, decode_value, Applied, Artifact, Change, ChangeAction, CloudHandover, Log,
-    Operations, Output, Plan, RunContext, RunError, Runner, SavedPlan, Value,
+    cloud_for, decode_value, Applied, Artifact, Change, ChangeAction, CloudHandover,
+    HeldCredential, Log, Operations, Output, Plan, RunContext, RunError, Runner, SavedPlan, Value,
 };
 use meridian_sdk::{settings, Setting};
 
@@ -56,6 +56,20 @@ pub struct OpenTofuRunner {
     pub program: String,
     /// Arguments added to `init`, `plan` and `apply`, after OpenTofu's own.
     pub extra_args: Vec<String>,
+    /// How the stage's credential is prepared for `tofu`: a cloud
+    /// credential for this target, the vCenter login for `vsphere`, which
+    /// runs `tofu` through this runner.
+    pub handover: Handover,
+}
+
+/// Prepares a stage's credential for `tofu`, or refuses it.
+pub type Handover = fn(Option<&HeldCredential>) -> Result<Option<CloudHandover>, RunError>;
+
+/// A cloud credential, as the AWS, Azure and Google providers read it.
+pub fn cloud_handover(
+    credential: Option<&HeldCredential>,
+) -> Result<Option<CloudHandover>, RunError> {
+    cloud_for(credential, &crate::CLOUD_TAKES)
 }
 
 impl OpenTofuRunner {
@@ -66,6 +80,7 @@ impl OpenTofuRunner {
         OpenTofuRunner {
             program: settings::text(setting("program")),
             extra_args: settings::args(setting("args")),
+            handover: cloud_handover,
         }
     }
 
@@ -257,7 +272,7 @@ impl Runner for OpenTofuRunner {
     ) -> Result<Plan, RunError> {
         // A cloud credential reaches the providers in the environment of
         // every call of the stage, and the files it needs live to the end.
-        let cloud = cloud_for(context.credential.as_ref(), &crate::CLOUD_TAKES)?;
+        let cloud = (self.handover)(context.credential.as_ref())?;
         let prepared = self.prepare(context, cloud.as_ref(), artifact, log, false);
         // The plan file is the tool's own saved plan, which `meridian plan
         // --out` keeps for the apply. It holds the value of every variable,
@@ -293,7 +308,7 @@ impl Runner for OpenTofuRunner {
         // it and applied as it is; OpenTofu itself refuses a plan whose
         // state or configuration has moved on. Without one, the apply plans
         // first, as it always did.
-        let cloud = cloud_for(context.credential.as_ref(), &crate::CLOUD_TAKES)?;
+        let cloud = (self.handover)(context.credential.as_ref())?;
         let prepared = match &context.saved_plan {
             Some(saved) => self.restore(context, cloud.as_ref(), artifact, &saved.data, log),
             None => self.prepare(context, cloud.as_ref(), artifact, log, false),
@@ -348,7 +363,7 @@ impl Runner for OpenTofuRunner {
         artifact: &Artifact,
         log: &dyn Log,
     ) -> Result<Plan, RunError> {
-        let cloud = cloud_for(context.credential.as_ref(), &crate::CLOUD_TAKES)?;
+        let cloud = (self.handover)(context.credential.as_ref())?;
         let prepared = self.prepare(context, cloud.as_ref(), artifact, log, true);
         self.scrub(context);
         Ok(Plan {
@@ -366,7 +381,7 @@ impl Runner for OpenTofuRunner {
         artifact: &Artifact,
         log: &dyn Log,
     ) -> Result<Vec<Change>, RunError> {
-        let cloud = cloud_for(context.credential.as_ref(), &crate::CLOUD_TAKES)?;
+        let cloud = (self.handover)(context.credential.as_ref())?;
         let changes = match self.prepare(context, cloud.as_ref(), artifact, log, true) {
             Ok(changes) => changes,
             Err(e) => {
@@ -406,7 +421,7 @@ impl Runner for OpenTofuRunner {
         let log = &meridian_sdk::NoLog;
         // A backend in the cloud is read as the document's cloud credential,
         // the way a plan reads it.
-        let cloud = cloud_for(context.credential.as_ref(), &crate::CLOUD_TAKES)?;
+        let cloud = (self.handover)(context.credential.as_ref())?;
         // The state is read through the tool, which needs the directory
         // initialised for its backend and providers.
         self.tool(context, cloud.as_ref())
@@ -435,7 +450,7 @@ impl Runner for OpenTofuRunner {
         resource: &str,
         _endpoint: &str,
     ) -> Result<meridian_sdk::Inspection, RunError> {
-        let cloud = cloud_for(context.credential.as_ref(), &crate::CLOUD_TAKES)?;
+        let cloud = (self.handover)(context.credential.as_ref())?;
         let tool = || self.tool(context, cloud.as_ref());
         meridian_target_terraform::inspect::inspect(
             &meridian_target_terraform::inspect::Program {
