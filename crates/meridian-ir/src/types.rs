@@ -19,6 +19,13 @@ pub const TARGET_HOST_FROM_INLINE: &str = "inline";
 pub const ENDPOINT_TYPE_CLOUD: &str = "cloud";
 /// `endpoint.type` for a Kubernetes API, reached as a `kubeconfig` credential.
 pub const ENDPOINT_TYPE_CLUSTER: &str = "cluster";
+/// `endpoint.type` for a VMware vCenter Server, named by `endpoint.server`
+/// and reached as a `usernamePassword` credential (decision 0078).
+pub const ENDPOINT_TYPE_VCENTER: &str = "vcenter";
+/// `endpoint.type` for a Hyper-V host, named by `endpoint.server` and
+/// reached as a `usernamePassword` or `certificate` credential (decision
+/// 0078).
+pub const ENDPOINT_TYPE_HYPERV: &str = "hyperv";
 
 /// The only event a notify can fire on: the notifying resource really
 /// changed. It is also what a notify with no `on` means.
@@ -328,8 +335,13 @@ pub struct TargetHost {
 /// and the credential it is reached as. A host is `targetHost`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Endpoint {
-    /// [`ENDPOINT_TYPE_CLOUD`] or [`ENDPOINT_TYPE_CLUSTER`].
+    /// [`ENDPOINT_TYPE_CLOUD`], [`ENDPOINT_TYPE_CLUSTER`] or an
+    /// on-premises type such as [`ENDPOINT_TYPE_VCENTER`].
     pub r#type: String,
+    /// The address of an on-premises endpoint: a host name, an IP address,
+    /// optionally with a port. Empty for a cloud or a cluster, which their
+    /// credential locates.
+    pub server: String,
     /// The credential the endpoint is reached with, by the name
     /// `spec.credentials` declares it under.
     pub credential: String,

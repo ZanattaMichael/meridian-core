@@ -1,0 +1,19 @@
+[package]
+name = "meridian-target-vsphere"
+description = "The Meridian plugin for VMware vSphere: compiles an infrastructure document for the hashicorp/vsphere provider and runs it with tofu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+meridian-sdk = { path = "../../crates/meridian-sdk" }
+meridian-target-opentofu = { path = "../opentofu" }
+
+[dev-dependencies]
+meridian-ir = { path = "../../crates/meridian-ir" }
+meridian-plugin-host = { path = "../../crates/meridian-plugin-host" }
+meridian-plugin-testkit = { path = "../../crates/meridian-plugin-testkit" }
+
+[lints]
+workspace = true

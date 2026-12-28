@@ -149,11 +149,27 @@ pub struct ResourceGraph {
     /// secret fields, never a value. The host sends one only to a target
     /// whose [`Capabilities::credentials`] is true.
     pub credential: Option<Credential>,
+    /// `spec.endpoint`'s type and server, when the document names an
+    /// on-premises endpoint (`vcenter`, `hyperv`): where the tool connects,
+    /// which a target writes where its tool reads it. Sent only to a target
+    /// whose [`Capabilities::onprem_credentials`] is true; `None` for a cloud
+    /// or a cluster, which the credential locates.
+    pub endpoint: Option<Endpoint>,
     /// `spec.settings`: the tool's own settings for the whole document, such
     /// as which engine runs it or how its host is reached. The SDK refuses a
     /// key the target does not list in [`Emitter::settings_keys`] before
     /// `emit` is called, so an emitter only checks the values.
     pub settings: BTreeMap<String, Value>,
+}
+
+/// An on-premises endpoint a document is applied to: what kind of place it
+/// is and its address. It holds nothing secret.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Endpoint {
+    /// `vcenter` or `hyperv`.
+    pub r#type: String,
+    /// A host name or an IP address, optionally with `:port`.
+    pub server: String,
 }
 
 /// A value a document promises to later stages, such as the address of a
@@ -353,6 +369,13 @@ pub struct Capabilities {
     /// file only the user can read where a provider reads one. A document
     /// that names a cloud credential for a target without this is refused.
     pub cloud_credentials: bool,
+    /// The target takes the credential a document names for an on-premises
+    /// endpoint (`spec.endpoint` of type `vcenter` or `hyperv`), and the
+    /// endpoint's server in [`ResourceGraph::endpoint`]. Its emitter refuses
+    /// an endpoint type its tool does not reach, and its runner hands the
+    /// credential to the tool as the cloud ones are handed. A document that
+    /// names an on-premises endpoint for a target without this is refused.
+    pub onprem_credentials: bool,
     /// What the target does with a resource's `adopt`. A target that says
     /// [`Adoption::None`], which is every plugin built before the field
     /// existed, is never sent one: the host refuses the document first.

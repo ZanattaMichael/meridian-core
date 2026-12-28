@@ -161,7 +161,10 @@ fn credential_line(
     match endpoint {
         // An ambient one hands nothing secret, but its plain fields (a
         // profile, a region) still go the same way.
-        Some(e) if e.r#type == meridian_ir::ENDPOINT_TYPE_CLOUD => {
+        Some(e)
+            if e.r#type == meridian_ir::ENDPOINT_TYPE_CLOUD
+                || meridian_ir::endpoint_takes_server(&e.r#type) =>
+        {
             format!("{summary}, in the tool's environment")
         }
         _ => summary,
@@ -1167,8 +1170,10 @@ impl Run<'_> {
         // is not handed it would use whatever login it finds on this machine.
         if let Some(endpoint) = document.endpoint() {
             let takes = |capabilities: &meridian_sdk::Capabilities| {
-                endpoint.r#type == meridian_ir::ENDPOINT_TYPE_CLOUD
-                    && capabilities.cloud_credentials
+                (endpoint.r#type == meridian_ir::ENDPOINT_TYPE_CLOUD
+                    && capabilities.cloud_credentials)
+                    || (meridian_ir::endpoint_takes_server(&endpoint.r#type)
+                        && capabilities.onprem_credentials)
             };
             if let Some(takers) = self.refusing_credential(document.target(), takes) {
                 return Read::Failed(format!(

@@ -13,6 +13,7 @@ project's own: one DSL for everything.
 | ARM templates | <img src="logos/meridian-arm.svg" width="48" alt="Meridian ARM plugin logo"> | Infrastructure as code |
 | Packer | <img src="logos/meridian-packer.svg" width="48" alt="Meridian Packer plugin logo"> | Infrastructure as code |
 | Pulumi | <img src="logos/meridian-pulumi.svg" width="48" alt="Meridian Pulumi plugin logo"> | Infrastructure as code |
+| vSphere | <img src="logos/meridian-vsphere.svg" width="48" alt="Meridian vSphere plugin logo"> | Infrastructure as code |
 | DSC | <img src="logos/meridian-dsc.svg" width="48" alt="Meridian DSC plugin logo"> | Configuration management |
 | Ansible | <img src="logos/meridian-ansible.svg" width="48" alt="Meridian Ansible plugin logo"> | Configuration management |
 | Puppet | <img src="logos/meridian-puppet.svg" width="48" alt="Meridian Puppet plugin logo"> | Configuration management |

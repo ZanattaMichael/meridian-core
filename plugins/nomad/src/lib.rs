@@ -153,6 +153,7 @@ impl Emitter for Nomad {
             runtime_condition: false,
             secrets: false,
             credentials: false,
+            onprem_credentials: false,
             cloud_credentials: false,
             narrow_endpoint: false,
             narrow_resource: false,

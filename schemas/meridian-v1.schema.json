@@ -490,11 +490,23 @@
             {
               "const": "cluster",
               "description": "A Kubernetes API, for an orchestration target; reached as a `kubeconfig` credential."
+            },
+            {
+              "const": "hyperv",
+              "description": "A Hyper-V host, named by `server`; reached as a `usernamePassword` or `certificate` credential."
+            },
+            {
+              "const": "vcenter",
+              "description": "A VMware vCenter Server, named by `server`; reached as a `usernamePassword` credential, which needs `allowPassword: true`."
             }
           ]
         },
+        "server": {
+          "description": "The address of an on-premises endpoint (`vcenter`, `hyperv`): a host name or an IP address, optionally with `:port`, and no scheme. Written as is, never interpolated. A cloud or a cluster takes none.",
+          "type": "string"
+        },
         "credential": {
-          "description": "The credential the endpoint is reached with, by the name `spec.credentials` declares it under: `aws`, `azure` or `gcp` for a cloud, `kubeconfig` for a cluster.",
+          "description": "The credential the endpoint is reached with, by the name `spec.credentials` declares it under: `aws`, `azure` or `gcp` for a cloud, `kubeconfig` for a cluster, `usernamePassword` for a vCenter, `usernamePassword` or `certificate` for a Hyper-V host.",
           "type": "string",
           "minLength": 1
         }
@@ -808,6 +820,10 @@
             {
               "const": "terraform",
               "description": "terraform (infrastructure-as-code)"
+            },
+            {
+              "const": "vsphere",
+              "description": "vsphere (infrastructure-as-code)"
             }
           ],
           "minLength": 1
@@ -1287,6 +1303,27 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "target": {
+                "const": "vsphere"
+              }
+            },
+            "required": [
+              "target"
+            ]
+          },
+          "then": {
+            "properties": {
+              "resources": {
+                "items": {
+                  "$ref": "#/definitions/Resource.vsphere"
+                }
+              }
+            }
+          }
         }
       ]
     },
@@ -1471,6 +1508,10 @@
             {
               "const": "terraform",
               "description": "terraform (infrastructure-as-code)"
+            },
+            {
+              "const": "vsphere",
+              "description": "vsphere (infrastructure-as-code)"
             }
           ],
           "minLength": 1
@@ -1947,6 +1988,27 @@
               "resources": {
                 "items": {
                   "$ref": "#/definitions/Resource.terraform"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "target": {
+                "const": "vsphere"
+              }
+            },
+            "required": [
+              "target"
+            ]
+          },
+          "then": {
+            "properties": {
+              "resources": {
+                "items": {
+                  "$ref": "#/definitions/Resource.vsphere"
                 }
               }
             }
@@ -10508,6 +10570,38 @@
                   "present"
                 ]
               }
+            }
+          }
+        }
+      ]
+    },
+    "Resource.vsphere": {
+      "description": "A resource of the vsphere target.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/Resource"
+        },
+        {
+          "properties": {
+            "type": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "backend",
+                    "encryption",
+                    "local",
+                    "module",
+                    "provider",
+                    "variable"
+                  ]
+                },
+                {
+                  "pattern": "^.+$"
+                },
+                {
+                  "pattern": "^data\\..+$"
+                }
+              ]
             }
           }
         }

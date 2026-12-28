@@ -763,6 +763,7 @@ impl Decoder<'_> {
         let f = self.fields(Some(node), path, &schema::ENDPOINT.names());
         Some(Endpoint {
             r#type: self.string(f.get("type"), &join(path, "type")),
+            server: self.string(f.get("server"), &join(path, "server")),
             credential: self.string(f.get("credential"), &join(path, "credential")),
             pos: self.at_or(node, doc_pos),
         })

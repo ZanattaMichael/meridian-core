@@ -207,6 +207,13 @@ pub const ALL: &[Target] = &[
             ))
         }),
     },
+    Target {
+        name: "vsphere",
+        emitter: || Box::new(meridian_target_vsphere::VSphere),
+        runner: || Box::new(meridian_target_vsphere::VSphereRunner::from_env()),
+        importer: None,
+        schemas: None,
+    },
 ];
 
 /// Every target's emitter, sorted by name.

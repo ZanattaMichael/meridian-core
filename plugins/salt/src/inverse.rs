@@ -18,15 +18,16 @@ use meridian_yaml::Yaml;
 
 use crate::emit::sls_path;
 
-/// The name the inverse state file is applied by: `<sls>.destroy`, beside the
-/// forward `<sls>.sls`.
+/// The name the inverse state file is applied by: `<sls>.destroy`.
 pub(crate) fn destroy_name(sls: &str) -> String {
     format!("{sls}.destroy")
 }
 
-/// Where the inverse state file is written in the artifact.
+/// Where the inverse state file is written in the artifact:
+/// `states/<sls>/destroy.sls`. Salt reads each dot in an SLS name as a
+/// directory, so this is the file `<sls>.destroy` resolves to.
 pub(crate) fn destroy_path(sls: &str) -> String {
-    sls_path(&destroy_name(sls))
+    sls_path(&format!("{sls}/destroy"))
 }
 
 /// A state the inverse cannot remove, and why.
