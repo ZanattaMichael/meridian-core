@@ -15,6 +15,7 @@ use meridian_value::Value;
 
 use crate::assert::{check, outcome_word};
 use crate::document::{Case, Run, TestFile};
+use crate::endpoint::{read_all, EndpointCase};
 
 /// Turns paths written `@module:path` into the files they name.
 pub type Resolver<'a> = &'a (dyn Fn(&[PathBuf]) -> Result<Vec<PathBuf>, String> + Sync);
@@ -85,6 +86,9 @@ pub struct CaseResult {
     /// A lifecycle case's phases, in the order they ran; empty for the
     /// other levels.
     pub phases: Vec<PhaseResult>,
+    /// Each case the verify phase's endpoints reported, as a result of its
+    /// own; empty when the case reads no endpoint.
+    pub endpoints: Vec<EndpointCase>,
     pub millis: u128,
 }
 
@@ -141,34 +145,34 @@ pub(crate) fn result_of(
 ) -> CaseResult {
     let case = &file.cases[index];
     let started = Instant::now();
-    let (status, failures, stages, phases, run_id) =
-        match run_case(file, case, index, runner, place) {
-            Ok(ran) => {
-                let failed = !ran.failures.is_empty()
-                    || ran.phases.iter().any(|p| p.status == Status::Failed);
-                let status = if failed {
-                    Status::Failed
-                } else {
-                    Status::Passed
-                };
-                (status, ran.failures, ran.stages, ran.phases, ran.run_id)
-            }
-            Err(why) => (
-                Status::Error,
-                vec![why],
-                Vec::new(),
-                Vec::new(),
-                String::new(),
-            ),
-        };
+    let (status, ran) = match run_case(file, case, index, runner, place) {
+        Ok(ran) => {
+            let failed =
+                !ran.failures.is_empty() || ran.phases.iter().any(|p| p.status == Status::Failed);
+            let status = if failed {
+                Status::Failed
+            } else {
+                Status::Passed
+            };
+            (status, ran)
+        }
+        Err(why) => (
+            Status::Error,
+            Ran {
+                failures: vec![why],
+                ..Ran::default()
+            },
+        ),
+    };
     CaseResult {
         name: case.name.clone(),
         run: case.run,
         status,
-        failures,
-        stages,
-        run_id,
-        phases,
+        failures: ran.failures,
+        stages: ran.stages,
+        run_id: ran.run_id,
+        phases: ran.phases,
+        endpoints: ran.endpoints,
         millis: started.elapsed().as_millis(),
     }
 }
@@ -193,6 +197,7 @@ struct Ran {
     failures: Vec<String>,
     stages: Vec<StageSummary>,
     phases: Vec<PhaseResult>,
+    endpoints: Vec<EndpointCase>,
     run_id: String,
 }
 
@@ -295,9 +300,10 @@ fn run_case(
         return Err(format!("the run was refused: {refusal}"));
     }
     Ok(Ran {
-        failures: check(case, &report.stages, &data),
+        failures: check(case, &report.stages, &data, &BTreeMap::new()),
         stages: summaries(&report),
         phases: Vec::new(),
+        endpoints: Vec::new(),
         run_id: TEST_RUN_ID.to_owned(),
     })
 }
@@ -454,7 +460,16 @@ fn lifecycle(
     // Verify.
     let started = Instant::now();
     if provisioned {
-        let mut failures = check(case, &applied.stages, data);
+        // Endpoints first, so an assertion can read what they reported.
+        let readings = read_all(
+            &case.phases.endpoints,
+            file.path.parent().unwrap_or(Path::new(".")),
+            &endpoint_scope(&applied, data),
+            &timed_out,
+        );
+        let mut failures = readings.failures;
+        ran.endpoints = readings.cases;
+        failures.extend(check(case, &applied.stages, data, &readings.values));
         if case.phases.no_drift {
             let planned = run(Mode::Plan, &options(stop()));
             failures.extend(drift(&planned));
@@ -526,6 +541,30 @@ impl Ran {
             millis: 0,
         });
     }
+}
+
+/// What an endpoint's `url` and `command` read: `stages`, `data`,
+/// `meridian` (as the documents read it), and the environment through
+/// `env(...)`.
+fn endpoint_scope(applied: &RunReport, data: &Data) -> meridian_expr::Scope {
+    let stages: BTreeMap<String, Value> = applied
+        .stages
+        .iter()
+        .map(|s| (s.id.name.clone(), crate::assert::stage_value(s)))
+        .collect();
+    meridian_expr::Scope::new()
+        .with("stages", Value::Map(stages))
+        .with("data", Value::Map(data.clone()))
+        .with(
+            "meridian",
+            data.get(meridian_ir::RESERVED_DATA_KEY)
+                .cloned()
+                .unwrap_or(Value::Null),
+        )
+        .with_unset_hint(
+            "stages",
+            "the case has no document called that, or the stage has no such field",
+        )
 }
 
 /// Each stage that failed or did not run, one line each.

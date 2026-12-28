@@ -10,6 +10,12 @@ and protocol numbers are on that page.
   ([Terraform](../targets/terraform.md#what-a-document-looks-like)).
 - CloudFormation: `meridian lint` and the language server take `Custom::<Name>` types, as
   compile already did.
+- `meridian test`: a lifecycle case's `verify.endpoints` reads the case report each deployed
+  service serves, by `url` or by a `command` such as `kubectl exec` or `ssh`, and checks every
+  case by name; `require` and `wait` per endpoint. Each case is its own line, JSON entry
+  (`endpoints`), JUnit `testcase` and `lab report` row; assertions read `endpoints.<name>`
+  ([testing](testing.md#endpoints),
+  [decision 0076](../decisions/0076-a-lifecycle-case-reads-each-case-a-deployed-service-reports.md)).
 - Bicep and ARM: a plan after a deploy no longer reports Azure's defaults on subnets,
   `blobServices` and blob containers, or read-only properties, as updates; an update names the
   properties that change. A subnet is written with `privateEndpointNetworkPolicies: Disabled` and a
