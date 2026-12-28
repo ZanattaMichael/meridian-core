@@ -1488,6 +1488,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "meridian-target-hyperv"
+version = "0.2.0"
+dependencies = [
+ "meridian-plugin-testkit",
+ "meridian-sdk",
+]
+
+[[package]]
 name = "meridian-target-kubernetes"
 version = "0.2.0"
 dependencies = [
