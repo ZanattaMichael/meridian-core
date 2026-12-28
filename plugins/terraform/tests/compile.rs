@@ -530,3 +530,18 @@ fn a_labs_tags_reach_every_cloud_and_are_left_off_what_carries_none() {
     ));
     assert_eq!(err.rule, "unsupported-param");
 }
+
+#[test]
+fn a_data_source_named_as_its_provider_compiles_and_is_referenced() {
+    let text = config(
+        "  resources:\n    - id: call\n      type: data.http\n      params: {url: \"https://example.com/\"}\n  outputs:\n    - name: body\n      value: ${call.response_body}\n",
+    );
+    assert!(
+        text.contains("\"data\": {\n    \"http\": {\n      \"call\": {"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\"${data.http.call.response_body}\""),
+        "{text}"
+    );
+}

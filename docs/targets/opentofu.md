@@ -77,7 +77,7 @@ Two complete documents are in [`examples/opentofu/`](../../examples/opentofu):
 | `type` | Becomes | Referred to as |
 |---|---|---|
 | `aws_instance`, `terraform_data`, any `<provider>_<type>` | a `resource` block named by the `id` | `${id.attribute}` |
-| `data.<type>` | a `data` block | `${id.attribute}` |
+| `data.<type>` | a `data` block; `data.http`, named as its provider, too | `${id.attribute}` |
 | `ephemeral.<type>` | an `ephemeral` block | `${id.attribute}` |
 | `module` | a `module` block; `source` is required | `${id.output}` |
 | `variable` | a `variable` block | `${id}` |
