@@ -572,12 +572,20 @@ impl Runner for BicepRunner {
         for id in &ids {
             let change = deletion(id, &deployment);
             log.out(&format!("deleting {}", change.resource));
-            let finished = Tool::new(&self.program)
-                .args(["resource", "delete", "--ids", id])
-                .debug(meridian_sdk::debug::pick(DEBUG, context.debug_level))
-                .dir(&context.work_dir)
-                .args(self.extra_args.iter().cloned())
-                .run(log)?;
+            // Azure deletes one at a time and waits for each; a resource
+            // still held by one just deleted is tried again.
+            let finished = crate::whatif::delete_until_free(
+                crate::whatif::DELETE_TRIES,
+                crate::whatif::DELETE_WAIT,
+                || {
+                    Tool::new(&self.program)
+                        .args(["resource", "delete", "--ids", id])
+                        .debug(meridian_sdk::debug::pick(DEBUG, context.debug_level))
+                        .dir(&context.work_dir)
+                        .args(self.extra_args.iter().cloned())
+                        .run(log)
+                },
+            )?;
             if !finished.success() && !not_found(&finished.stderr) {
                 let mut error = finished.into_error(format!("az could not delete {id}"));
                 error.changes = removed;

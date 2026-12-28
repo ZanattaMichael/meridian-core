@@ -2,14 +2,36 @@
 //! property changes in a `what-if` are Azure's own noise, and in what order a
 //! deployment's resources are deleted.
 
-use meridian_sdk::Value;
+use meridian_sdk::tool::Finished;
+use meridian_sdk::{RunError, Value};
+use std::time::Duration;
 
-/// Properties Azure fills in on a child resource when a template leaves them
-/// out, by resource type (lower case). A `what-if` reports each as a
-/// `Delete` of the property, though deploying the template again leaves it
-/// as it is. These are the child types the common types compile to; the list
-/// is kept to what Meridian's own mapping never writes.
+/// Properties Azure fills in on a resource when a template leaves them out,
+/// by resource type (lower case). A `what-if` reports each as a `Delete` of
+/// the property, though deploying the template again leaves it as it is.
+/// These are types the common types compile to; the list is kept to what
+/// Meridian's own mapping never writes. `*` stands for any item of a list.
 const AZURE_DEFAULTS: &[(&str, &[&str])] = &[
+    (
+        "microsoft.network/networkinterfaces",
+        &[
+            "kind",
+            "properties.allowPort25Out",
+            "properties.auxiliaryMode",
+            "properties.auxiliarySku",
+            "properties.disableTcpStateTracking",
+            "properties.dnsSettings",
+            "properties.enableAcceleratedNetworking",
+            "properties.enableIPForwarding",
+            "properties.ipConfigurations.*.id",
+            "properties.ipConfigurations.*.type",
+            "properties.ipConfigurations.*.properties.primary",
+            "properties.ipConfigurations.*.properties.privateIPAddress",
+            "properties.ipConfigurations.*.properties.privateIPAddressPrefixLength",
+            "properties.ipConfigurations.*.properties.privateIPAddressVersion",
+            "properties.nicType",
+        ],
+    ),
     (
         "microsoft.network/virtualnetworks/subnets",
         &[
@@ -53,6 +75,7 @@ const AZURE_DEFAULTS: &[(&str, &[&str])] = &[
 const EMPTY_DEFAULTS: &[&str] = &[
     "properties.cors",
     "properties.delegations",
+    "properties.dnsSettings",
     "properties.serviceEndpoints",
 ];
 
@@ -124,14 +147,7 @@ fn real_paths(delta: &Value, prefix: &str, defaults: &[&str], into: &mut Vec<Str
         (prefix, "") => prefix.to_owned(),
         (prefix, own) => format!("{prefix}.{own}"),
     };
-    let under = |d: &str| {
-        path.eq_ignore_ascii_case(d)
-            || (path.len() > d.len()
-                && path.as_bytes()[d.len()] == b'.'
-                && path
-                    .get(..d.len())
-                    .is_some_and(|p| p.eq_ignore_ascii_case(d)))
-    };
+    let under = |d: &str| is_under(&path, d);
     let filled_in = defaults.iter().any(|d| under(d))
         && (!EMPTY_DEFAULTS.iter().any(|d| under(d)) || is_empty(delta.get("before")));
     let kind = delta
@@ -145,14 +161,34 @@ fn real_paths(delta: &Value, prefix: &str, defaults: &[&str], into: &mut Vec<Str
     match kind {
         "NoEffect" => {}
         "Delete" if filled_in => {}
-        // A nested change counts by what changes inside it.
-        "Modify" if !children.is_empty() => {
+        // A nested change, or a change to the items of a list, counts by
+        // what changes inside it.
+        "Modify" | "Array" if !children.is_empty() => {
             for child in children {
                 real_paths(child, &path, defaults, into);
             }
         }
         _ => into.push(path),
     }
+}
+
+/// Whether `path` is the property `default` names, or one inside it. Paths
+/// compare without regard to case, and a `*` in `default` stands for any
+/// one list index (`0`, or `[0]`).
+fn is_under(path: &str, default: &str) -> bool {
+    let index = |h: &str| {
+        let h = h.trim_start_matches('[').trim_end_matches(']');
+        !h.is_empty() && h.bytes().all(|b| b.is_ascii_digit())
+    };
+    let mut have = path.split('.');
+    for want in default.split('.') {
+        match have.next() {
+            Some(h) if want == "*" && index(h) => {}
+            Some(h) if h.eq_ignore_ascii_case(want) => {}
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// One line for a change: the resource type, and the first few properties
@@ -170,33 +206,158 @@ pub fn summary(azure_type: &str, changed: &[String]) -> String {
 }
 
 /// The resources a deployment's record says it made
-/// (`properties.outputResources`), in the order to delete them: last made
-/// first, and children before their parents. A child whose parent is also
-/// deleted is left out, since it goes with its parent; some children, such
-/// as a storage account's `blobServices/default`, cannot be deleted on
-/// their own at all.
+/// (`properties.outputResources`), in the order to delete them. A child
+/// whose parent is also deleted is left out, since it goes with its parent;
+/// some children, such as a storage account's `blobServices/default`,
+/// cannot be deleted on their own at all.
+///
+/// A resource is deleted only once nothing that depends on it is left: the
+/// record's `properties.dependencies` say what depends on what, a
+/// dependency on a child counting as one on the parent deleted in its
+/// place (a network interface on a subnet holds up its network). Where the
+/// record says nothing, the type decides: a virtual machine first, a
+/// network security group, public address or virtual network late, and
+/// the virtual network last of those, since every interface sits in one.
 pub fn removal_order(record: &Value) -> Vec<String> {
-    let mut ids: Vec<String> = record
+    let properties = record
         .as_map()
         .and_then(|m| m.get("properties"))
-        .and_then(Value::as_map)
+        .and_then(Value::as_map);
+    let mut ids: Vec<String> = properties
         .and_then(|p| p.get("outputResources"))
         .and_then(Value::as_list)
         .unwrap_or(&[])
         .iter()
         .filter_map(|r| Some(r.as_map()?.get("id")?.as_str()?.to_owned()))
         .collect();
-    let all: Vec<String> = ids
-        .iter()
-        .map(|id| id.trim_end_matches('/').to_lowercase())
-        .collect();
+    let all: Vec<String> = ids.iter().map(|id| key(id)).collect();
     ids.retain(|id| {
-        let id = id.trim_end_matches('/').to_lowercase();
+        let id = key(id);
         !all.iter().any(|parent| is_child_of(&id, parent))
     });
     ids.reverse();
-    ids.sort_by_key(|id| std::cmp::Reverse(id.trim_end_matches('/').matches('/').count()));
-    ids
+    ids.sort_by_key(|id| (rank(id), std::cmp::Reverse(key(id).matches('/').count())));
+
+    // What each kept resource is deleted with: itself, or the kept parent a
+    // child goes with.
+    let kept: Vec<String> = ids.iter().map(|id| key(id)).collect();
+    let owner = |id: &str| -> Option<usize> {
+        let id = key(id);
+        kept.iter()
+            .position(|k| *k == id)
+            .or_else(|| kept.iter().position(|k| is_child_of(&id, k)))
+    };
+    // held[i] lists the resources that must go before resource i.
+    let mut held: Vec<Vec<usize>> = vec![Vec::new(); kept.len()];
+    for dependency in properties
+        .and_then(|p| p.get("dependencies"))
+        .and_then(Value::as_list)
+        .unwrap_or(&[])
+    {
+        let Some(dependency) = dependency.as_map() else {
+            continue;
+        };
+        let Some(dependent) = dependency
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(&owner)
+        else {
+            continue;
+        };
+        for on in dependency
+            .get("dependsOn")
+            .and_then(Value::as_list)
+            .unwrap_or(&[])
+        {
+            let Some(on) = on
+                .as_map()
+                .and_then(|m| m.get("id"))
+                .and_then(Value::as_str)
+                .and_then(&owner)
+            else {
+                continue;
+            };
+            if on != dependent && !held[on].contains(&dependent) {
+                held[on].push(dependent);
+            }
+        }
+    }
+
+    // In the order above, each time the first resource nothing left
+    // depends on; a cycle, which Azure does not deploy, falls back to the
+    // order above.
+    let mut done = vec![false; ids.len()];
+    let mut order = Vec::with_capacity(ids.len());
+    while order.len() < ids.len() {
+        let next = (0..ids.len())
+            .find(|&i| !done[i] && held[i].iter().all(|&d| done[d]))
+            .or_else(|| (0..ids.len()).find(|&i| !done[i]))
+            .expect("one is left");
+        done[next] = true;
+        order.push(ids[next].clone());
+    }
+    order
+}
+
+/// An id as compared: lower case, with no trailing `/`.
+fn key(id: &str) -> String {
+    id.trim_end_matches('/').to_lowercase()
+}
+
+/// When a resource of this type goes, where the record does not say what
+/// depends on it: lower goes first.
+fn rank(id: &str) -> u8 {
+    let lower = key(id);
+    if !lower.contains("/providers/") {
+        // A resource group, at subscription scope: last, with what it holds.
+        return 5;
+    }
+    match resource_type(&lower).as_str() {
+        "microsoft.compute/virtualmachines" | "microsoft.compute/virtualmachinescalesets" => 0,
+        "microsoft.network/networksecuritygroups"
+        | "microsoft.network/publicipaddresses"
+        | "microsoft.network/routetables"
+        | "microsoft.network/natgateways" => 3,
+        "microsoft.network/virtualnetworks" => 4,
+        _ => 1,
+    }
+}
+
+/// How often a delete is tried while Azure says the resource is still in
+/// use, and how long it waits between tries.
+pub const DELETE_TRIES: usize = 6;
+pub const DELETE_WAIT: Duration = Duration::from_secs(10);
+
+/// Whether Azure refused a delete only because the resource is still held by
+/// one it is removing, or another operation on it has not finished: a
+/// subnet a just-deleted interface sat in, say. Trying again later works.
+pub fn still_in_use(stderr: &str) -> bool {
+    [
+        "InUse",
+        "AnotherOperationInProgress",
+        "RetryableError",
+        "NicReservedForAnotherVm",
+    ]
+    .iter()
+    .any(|code| stderr.contains(code))
+}
+
+/// Runs a delete until it is done or fails for another reason than
+/// [`still_in_use`], at most `tries` times, waiting `wait` between tries.
+pub fn delete_until_free(
+    tries: usize,
+    wait: Duration,
+    mut delete: impl FnMut() -> Result<Finished, RunError>,
+) -> Result<Finished, RunError> {
+    let mut finished = delete()?;
+    for _ in 1..tries {
+        if finished.success() || !still_in_use(&finished.stderr) {
+            break;
+        }
+        std::thread::sleep(wait);
+        finished = delete()?;
+    }
+    Ok(finished)
 }
 
 /// Whether `id` is a child resource of the provider resource `parent`, and
@@ -350,5 +511,152 @@ mod tests {
             real_changes(&change).unwrap(),
             ["properties.isVersioningEnabled"]
         );
+    }
+
+    #[test]
+    fn a_vm_goes_before_its_interface_and_the_network_last() {
+        // The record lists resources by name, not as made; the order comes
+        // from what depends on what (issue 425).
+        let vm = format!("{GROUP}/Microsoft.Compute/virtualMachines/vm");
+        let disk = format!("{GROUP}/Microsoft.Compute/disks/data");
+        let nic = format!("{GROUP}/Microsoft.Network/networkInterfaces/vm-nic");
+        let nsg = format!("{GROUP}/Microsoft.Network/networkSecurityGroups/fw");
+        let net = format!("{GROUP}/Microsoft.Network/virtualNetworks/net");
+        let subnet = format!("{net}/subnets/a");
+        let record = value(&format!(
+            r#"{{"properties":{{
+              "outputResources":[{{"id":"{vm}"}},{{"id":"{disk}"}},{{"id":"{nic}"}},{{"id":"{nsg}"}},{{"id":"{net}"}},{{"id":"{subnet}"}}],
+              "dependencies":[
+                {{"id":"{subnet}","dependsOn":[{{"id":"{net}"}}]}},
+                {{"id":"{nic}","dependsOn":[{{"id":"{subnet}"}},{{"id":"{nsg}"}}]}},
+                {{"id":"{vm}","dependsOn":[{{"id":"{nic}"}},{{"id":"{disk}"}}]}}]}}}}"#
+        ));
+        assert_eq!(removal_order(&record), [vm, nic, disk, nsg, net]);
+    }
+
+    #[test]
+    fn a_dependency_outranks_the_type() {
+        // A storage account (default rank) that a vm-less network depends on
+        // would go before it by type; the record says otherwise.
+        let net = format!("{GROUP}/Microsoft.Network/virtualNetworks/net");
+        let st = format!("{GROUP}/Microsoft.Storage/storageAccounts/st");
+        let record = value(&format!(
+            r#"{{"properties":{{
+              "outputResources":[{{"id":"{st}"}},{{"id":"{net}"}}],
+              "dependencies":[{{"id":"{net}","dependsOn":[{{"id":"{st}"}}]}}]}}}}"#
+        ));
+        assert_eq!(removal_order(&record), [net, st]);
+    }
+
+    #[test]
+    fn without_dependencies_the_type_decides() {
+        let vm = format!("{GROUP}/Microsoft.Compute/virtualMachines/vm");
+        let nic = format!("{GROUP}/Microsoft.Network/networkInterfaces/vm-nic");
+        let net = format!("{GROUP}/Microsoft.Network/virtualNetworks/net");
+        let record = value(&format!(
+            r#"{{"properties":{{"outputResources":[{{"id":"{vm}"}},{{"id":"{nic}"}},{{"id":"{net}"}}]}}}}"#
+        ));
+        assert_eq!(removal_order(&record), [vm, nic, net]);
+    }
+
+    #[test]
+    fn a_cycle_still_deletes_everything() {
+        let a = format!("{GROUP}/Microsoft.Network/networkInterfaces/a");
+        let b = format!("{GROUP}/Microsoft.Network/networkInterfaces/b");
+        let record = value(&format!(
+            r#"{{"properties":{{
+              "outputResources":[{{"id":"{a}"}},{{"id":"{b}"}}],
+              "dependencies":[{{"id":"{a}","dependsOn":[{{"id":"{b}"}}]}},{{"id":"{b}","dependsOn":[{{"id":"{a}"}}]}}]}}}}"#
+        ));
+        assert_eq!(removal_order(&record).len(), 2);
+    }
+
+    #[test]
+    fn what_azure_fills_in_on_an_interface_is_not_a_change() {
+        let change = value(&format!(
+            r#"{{"changeType":"Modify",
+                "resourceId":"{GROUP}/Microsoft.Network/networkInterfaces/vm-nic",
+                "delta":[
+                  {{"path":"kind","propertyChangeType":"Delete","before":"Regular"}},
+                  {{"path":"properties.allowPort25Out","propertyChangeType":"Delete","before":false}},
+                  {{"path":"properties.enableAcceleratedNetworking","propertyChangeType":"Delete","before":false}},
+                  {{"path":"properties.enableIPForwarding","propertyChangeType":"Delete","before":false}},
+                  {{"path":"properties.disableTcpStateTracking","propertyChangeType":"Delete","before":false}},
+                  {{"path":"properties.nicType","propertyChangeType":"Delete","before":"Standard"}},
+                  {{"path":"properties.auxiliaryMode","propertyChangeType":"Delete","before":"None"}},
+                  {{"path":"properties.auxiliarySku","propertyChangeType":"Delete","before":"None"}},
+                  {{"path":"properties.dnsSettings","propertyChangeType":"Delete","before":{{"dnsServers":[]}}}},
+                  {{"path":"properties.ipConfigurations","propertyChangeType":"Array","children":[
+                    {{"path":"0","propertyChangeType":"Modify","children":[
+                      {{"path":"properties.primary","propertyChangeType":"Delete","before":true}},
+                      {{"path":"properties.privateIPAddress","propertyChangeType":"Delete","before":"10.0.1.4"}},
+                      {{"path":"properties.privateIPAddressVersion","propertyChangeType":"Delete","before":"IPv4"}},
+                      {{"path":"type","propertyChangeType":"Delete","before":"Microsoft.Network/networkInterfaces/ipConfigurations"}}]}}]}}]}}"#
+        ));
+        assert_eq!(real_changes(&change), Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_real_change_on_an_interface_is_kept() {
+        let change = value(&format!(
+            r#"{{"changeType":"Modify",
+                "resourceId":"{GROUP}/Microsoft.Network/networkInterfaces/vm-nic",
+                "delta":[
+                  {{"path":"properties.dnsSettings","propertyChangeType":"Delete","before":{{"dnsServers":["10.0.0.9"]}}}},
+                  {{"path":"properties.ipConfigurations","propertyChangeType":"Array","children":[
+                    {{"path":"[0]","propertyChangeType":"Modify","children":[
+                      {{"path":"properties.privateIPAddress","propertyChangeType":"Delete","before":"10.0.1.4"}},
+                      {{"path":"properties.privateIPAllocationMethod","propertyChangeType":"Modify","before":"Static","after":"Dynamic"}}]}},
+                    {{"path":"1","propertyChangeType":"Delete","before":{{"name":"extra"}}}}]}}]}}"#
+        ));
+        assert_eq!(
+            real_changes(&change).unwrap(),
+            [
+                "properties.dnsSettings",
+                "properties.ipConfigurations.[0].properties.privateIPAllocationMethod",
+                "properties.ipConfigurations.1",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_delete_is_tried_again_while_azure_says_in_use() {
+        let ended = |code: i32, stderr: &str| {
+            let mut finished = Finished::default();
+            finished.code = Some(code);
+            finished.stderr = stderr.to_owned();
+            finished
+        };
+        let busy = ended(1, "(InUseSubnetCannotBeDeleted) Subnet a is in use");
+        let done = ended(0, "");
+        let mut tries = 0;
+        let finished = delete_until_free(6, Duration::ZERO, || {
+            tries += 1;
+            Ok(if tries < 3 {
+                busy.clone()
+            } else {
+                done.clone()
+            })
+        })
+        .unwrap();
+        assert!(finished.success());
+        assert_eq!(tries, 3);
+
+        let mut tries = 0;
+        let finished = delete_until_free(6, Duration::ZERO, || {
+            tries += 1;
+            Ok(ended(1, "AuthorizationFailed"))
+        })
+        .unwrap();
+        assert!(!finished.success());
+        assert_eq!(tries, 1, "another failure is not tried again");
+
+        let mut tries = 0;
+        delete_until_free(4, Duration::ZERO, || {
+            tries += 1;
+            Ok(busy.clone())
+        })
+        .unwrap();
+        assert_eq!(tries, 4);
     }
 }

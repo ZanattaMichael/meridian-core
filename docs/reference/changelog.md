@@ -30,6 +30,14 @@ and protocol numbers are on that page.
   (`endpoints`), JUnit `testcase` and `lab report` row; assertions read `endpoints.<name>`
   ([testing](testing.md#endpoints),
   [decision 0076](../decisions/0076-a-lifecycle-case-reads-each-case-a-deployed-service-reports.md)).
+- Bicep and ARM: a common `vm` no longer plans an update on its network interface after a deploy
+  (Azure's interface defaults such as `kind` and `allowPort25Out`, and each `ipConfigurations` item's filled-in address, version and
+  `primary` are no change; a list change is read item by item). Destroy deletes a resource only
+  after everything the deployment record says depends on it, so a vm goes before its interface
+  and the interface before its network and firewall, and tries a delete again while Azure says the
+  resource is still in use. A vm's OS disk and interface are written with `deleteOption: Delete`
+  and go with the vm. A lifecycle drift failure now names the properties that change
+  ([Bicep](../targets/bicep.md#running), [ARM](../targets/arm.md)).
 - Bicep and ARM: a plan after a deploy no longer reports Azure's defaults on subnets,
   `blobServices` and blob containers, or read-only properties, as updates; an update names the
   properties that change. A subnet is written with `privateEndpointNetworkPolicies: Disabled` and a

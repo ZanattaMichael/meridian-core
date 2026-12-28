@@ -683,7 +683,13 @@ fn vm(azure: Azure, r: &Resource, graph: &ResourceGraph) -> Result<Expansion, Co
         ("imageReference", Value::Map(image_reference)),
         (
             "osDisk",
-            Value::Map(map(vec![("createOption", Value::from("FromImage"))])),
+            // The disk made from the image goes with the machine: the
+            // deployment's record does not list it, so nothing else would
+            // delete it.
+            Value::Map(map(vec![
+                ("createOption", Value::from("FromImage")),
+                ("deleteOption", Value::from("Delete")),
+            ])),
         ),
     ]);
     // An Azure machine lists its data disks itself: each disk whose vm is
@@ -745,7 +751,13 @@ fn vm(azure: Azure, r: &Resource, graph: &ResourceGraph) -> Result<Expansion, Co
             "networkProfile",
             Value::Map(map(vec![(
                 "networkInterfaces",
-                Value::List(vec![Value::Map(map(vec![("id", azure.id_value(&nic_id))]))]),
+                Value::List(vec![Value::Map(map(vec![
+                    ("id", azure.id_value(&nic_id)),
+                    (
+                        "properties",
+                        Value::Map(map(vec![("deleteOption", Value::from("Delete"))])),
+                    ),
+                ]))]),
             )])),
         ),
     ]);

@@ -29,7 +29,7 @@ Infrastructure output still finds that output, because the Infrastructure is not
 | `helm` | `helm uninstall --wait`; the namespace is kept |
 | `docker` | `docker compose down --volumes --remove-orphans`; images are kept |
 | `podman` | stops and removes the units it installed; volumes, images and secrets are kept |
-| `bicep`, `arm` | each resource in the deployment record's `outputResources` deleted, last made first, then the record; a child goes with its parent |
+| `bicep`, `arm` | each resource in the deployment record's `outputResources` deleted, each after what depends on it (a vm before its interface, the interface before its network), then the record; a child goes with its parent |
 | `ansible` | the document's inverse, compiled into a play at destroy time and applied; `--check --diff` for the preview |
 | `chef` | the document's inverse, compiled into a cookbook of its own at destroy time and converged; `chef-client --why-run` for the preview |
 | `puppet`, `openvox` | the document's inverse, compiled into a manifest at destroy time and applied; `--noop` for the preview |

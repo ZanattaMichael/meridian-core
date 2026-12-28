@@ -159,7 +159,7 @@ resource gives one.
 | `subnet` | `Microsoft.Network/virtualNetworks/subnets@2023-09-01`, with the network as its `parent` |
 | `firewall` | `Microsoft.Network/networkSecurityGroups@2023-09-01`, the rules inside it |
 | `address` | `Microsoft.Network/publicIPAddresses@2023-09-01`, Standard and static |
-| `vm` | `Microsoft.Compute/virtualMachines@2024-03-01` and a `Microsoft.Network/networkInterfaces@2023-09-01` named `<id>_nic` |
+| `vm` | `Microsoft.Compute/virtualMachines@2024-03-01` and a `Microsoft.Network/networkInterfaces@2023-09-01` named `<id>_nic`; the OS disk and the interface have `deleteOption: Delete`, so they go with the vm |
 | `disk` | `Microsoft.Compute/disks@2024-03-01`, listed in its vm's `dataDisks` |
 | `objectStore` | `Microsoft.Storage/storageAccounts@2023-05-01`, its `blobServices` and a container |
 | `dnsRecord` | `Microsoft.Network/dnsZones/<type>@2018-05-01` in the existing zone |
@@ -256,10 +256,10 @@ as `cost-center` are quoted.
 
 | | |
 |---|---|
-| Plan | `az deployment group what-if --resource-group <rg> --name <name> --template-file main.bicep --no-pretty-print --output json`. A `Modify` that only removes a default Azure fills in on a subnet, `blobServices` or blob container (such as `privateLinkServiceNetworkPolicies`, `publicAccess`; a list such as `delegations`, `serviceEndpoints` or `cors` only while empty), or touches a read-only (`NoEffect`) property, is no change. An update lists the properties that change |
+| Plan | `az deployment group what-if --resource-group <rg> --name <name> --template-file main.bicep --no-pretty-print --output json`. A `Modify` that only removes a default Azure fills in on a network interface, subnet, `blobServices` or blob container (such as `nicType`, `allowPort25Out`, an `ipConfigurations` item's `privateIPAddress`, `privateLinkServiceNetworkPolicies`, `publicAccess`; a list such as `delegations`, `serviceEndpoints` or `cors` only while empty), or touches a read-only (`NoEffect`) property, is no change. An update lists the properties that change |
 | Apply | the same preview, so the changes can be reported, then `az deployment group create --resource-group <rg> --name <name> --template-file main.bicep --output json` |
 | Outputs later | `az deployment group show --resource-group <rg> --name <name> --output json` |
-| Destroy | `az deployment group show` (the record's `outputResources`), then `az resource delete --ids` for each, last made first; a child whose parent is also deleted (a subnet, a storage account's `blobServices/default`) goes with its parent and is not deleted on its own, then `az deployment group delete`; `plan --destroy` stops after `show`. A resource already gone is skipped. A resource the deployment did not make, or one made by a nested deployment that the record does not list, is kept |
+| Destroy | `az deployment group show` (the record's `outputResources`), then `az resource delete --ids` for each, each only after everything the record's `dependencies` say depends on it (where it says nothing: a vm first, a firewall, public address or network late), tried again for up to a minute while Azure says the resource is in use; a child whose parent is also deleted (a subnet, a storage account's `blobServices/default`) goes with its parent and is not deleted on its own, then `az deployment group delete`; `plan --destroy` stops after `show`. A resource already gone is skipped. A resource the deployment did not make, or one made by a nested deployment that the record does not list, is kept |
 
 `--subscription` is added when named. A file the compiler rejects fails the plan with its
 diagnostics.
