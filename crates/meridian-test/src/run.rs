@@ -661,11 +661,7 @@ fn drift(report: &RunReport) -> Vec<String> {
             Outcome::Planned(plan) => failures.push(format!(
                 "document {:?}: drift: none, and a plan after provision would change: {}",
                 stage.id.name,
-                plan.changes
-                    .iter()
-                    .map(|c| format!("{} {}", c.action.as_str(), c.resource))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                changed(&plan.changes)
             )),
             Outcome::LeftOut { .. } => {}
             _ => failures.push(format!(
@@ -676,6 +672,20 @@ fn drift(report: &RunReport) -> Vec<String> {
         }
     }
     failures
+}
+
+/// What a drift plan would change, one change after another: its action and
+/// resource, and the tool's own line on it (for Bicep and ARM, the properties
+/// that change) in brackets.
+fn changed(changes: &[meridian_sdk::Change]) -> String {
+    changes
+        .iter()
+        .map(|c| match c.summary.trim() {
+            "" => format!("{} {}", c.action.as_str(), c.resource),
+            summary => format!("{} {} ({summary})", c.action.as_str(), c.resource),
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn shown(limit: Option<Duration>) -> String {
@@ -762,6 +772,26 @@ pub(crate) fn slug(name: &str) -> String {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn a_drift_line_names_what_each_change_changes() {
+        use meridian_sdk::{Change, ChangeAction};
+        let change = |resource: &str, summary: &str| Change {
+            resource: resource.to_owned(),
+            action: ChangeAction::Update,
+            summary: summary.to_owned(),
+        };
+        assert_eq!(
+            changed(&[
+                change(
+                    "insights",
+                    "Microsoft.Insights/components, changes properties.Request_Source"
+                ),
+                change("db_secret", ""),
+            ]),
+            "update insights (Microsoft.Insights/components, changes properties.Request_Source); update db_secret"
+        );
+    }
 
     #[test]
     fn set_merges_mappings_and_replaces_the_rest() {

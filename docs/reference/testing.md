@@ -160,7 +160,7 @@ cases:
 | Phase | Does | Fails when |
 |---|---|---|
 | `provision` | `meridian apply` in the case's scratch directory | A document fails or does not run, or `timeout` passes |
-| `verify` | Reads each [endpoint](#endpoints), then checks `expect` and `assert` against the apply. With `drift: none`, plans again | An endpoint case fails, a check fails; with `drift: none`, the plan would change anything or cannot say |
+| `verify` | Reads each [endpoint](#endpoints), then checks `expect` and `assert` against the apply. With `drift: none`, plans again | An endpoint case fails, a check fails; with `drift: none`, the plan would change anything (the failure names each change and the tool's line on it) or cannot say |
 | `destroy` | `meridian destroy` of the same directory, always, after any failure or timeout | A document's destroy fails. The scratch directory is then kept and named |
 
 - `phases` may be left out; `provision` and `destroy` take no fields. `verify.drift` is `none`

@@ -5,6 +5,9 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- `meridian test` and `meridian lab`: a `drift: none` failure names what each change changes, in
+  the tool's own words, such as `update insights (Microsoft.Insights/components, changes
+  properties.Request_Source)`; changes are separated by `; `.
 - Terraform and OpenTofu: a data source named as its provider, such as `data.http` or
   `data.external`, is accepted; it was refused as not a Terraform type
   ([Terraform](../targets/terraform.md#what-a-document-looks-like)).
