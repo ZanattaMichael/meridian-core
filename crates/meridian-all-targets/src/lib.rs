@@ -144,6 +144,7 @@ pub const ALL: &[Target] = &[
         // kubernetes, through this target's kubectl settings.
         schemas: Some(|| Box::new(meridian_target_helm::HelmSchemas::from_env())),
     },
+    target!("hyperv", meridian_target_hyperv, Hyperv, HypervRunner),
     Target {
         name: "kubernetes",
         emitter: || Box::new(meridian_target_kubernetes::Kubernetes),

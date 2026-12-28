@@ -76,6 +76,7 @@ The attribute after the first name is checked by the tool when it plans.
 | `arm` | `resourceId(...)` | the resource's `id`, `name`, `type`, `apiVersion`, or a path into its state, read with `reference(...)` | `format(...)` | ARM's own expressions are written in square brackets, not in `${}` |
 | `pulumi` | the resource | a property of the resource | Pulumi YAML interpolation, unchanged | refused: use Pulumi's `fn::` functions |
 | `packer` | | a `variable`, a `local` or a `data.<type>`; in an output, what the manifest records for a source | Packer's template syntax | refused |
+| `hyperv` | in `switch`, `vhd` and `parentPath` only: the object's name or path | a param the document declares; in an output, `id`, `privateAddress` or `path` | the value placed in the text | refused |
 | `docker` | the element's name | in an output only: a published port, or a path into the container's inspection | the name placed in the text | refused |
 | `kubernetes` | the object's name | in a param, only `metadata.name` and `metadata.namespace`; in an output, any path into the live object | the value placed in the text | refused |
 | `helm` | another object's name | `metadata.name` and `metadata.namespace` of an object; `${values.path}`, `${release.name}`, `${chart.version}` from its settings resources; in an output, any path into the live object | a Helm template action placed in the text | refused |

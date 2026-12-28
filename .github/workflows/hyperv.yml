@@ -1,0 +1,76 @@
+name: hyperv
+
+# The Hyper-V plugin's script under a real PowerShell 7, with Hyper-V's
+# cmdlets mocked (plugins/hyperv/tests/script). GitHub's hosted runners have
+# no nested virtualisation, so no job here touches a real Hyper-V host.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - 'crates/meridian-ast/**'
+      - 'crates/meridian-expr/**'
+      - 'crates/meridian-graph/**'
+      - 'crates/meridian-import/**'
+      - 'crates/meridian-ir/**'
+      - 'crates/meridian-plugin-host/**'
+      - 'crates/meridian-plugin-testkit/**'
+      - 'crates/meridian-sdk/**'
+      - 'crates/meridian-secret/**'
+      - 'crates/meridian-signing/**'
+      - 'crates/meridian-value/**'
+      - 'crates/meridian-yaml/**'
+      - 'plugins/hyperv/**'
+      - 'examples/hyperv/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/hyperv.yml'
+      - 'rust-toolchain.toml'
+      - '.github/actions/setup-rust/**'
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: *paths
+
+permissions:
+  contents: read
+
+# A newer run for the same branch or pull request cancels this one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: the script under pwsh on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-rust
+
+      - name: Test the script with Hyper-V mocked
+        env:
+          MERIDIAN_TEST_PWSH: pwsh
+        run: |
+          pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+          cargo test -p meridian-target-hyperv --locked --test script
+
+  # Where the script really runs. It waits until the pull request is ready,
+  # as the real-tool jobs do.
+  windows:
+    if: github.event.pull_request.draft != true
+    name: the script under pwsh on Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-rust
+
+      - name: Test the script with Hyper-V mocked
+        shell: bash
+        env:
+          MERIDIAN_TEST_PWSH: pwsh
+        run: |
+          pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+          cargo test -p meridian-target-hyperv --locked --test script

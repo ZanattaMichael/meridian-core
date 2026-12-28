@@ -1,0 +1,16 @@
+[package]
+name = "meridian-target-hyperv"
+description = "The Meridian plugin for Hyper-V: compiles a document to a desired state and a PowerShell script, and plans and applies it with Hyper-V's own cmdlets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+meridian-sdk = { path = "../../crates/meridian-sdk" }
+
+[dev-dependencies]
+meridian-plugin-testkit = { path = "../../crates/meridian-plugin-testkit" }
+
+[lints]
+workspace = true
