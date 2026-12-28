@@ -661,11 +661,13 @@ fn drift(report: &RunReport) -> Vec<String> {
             Outcome::Planned(plan) => failures.push(format!(
                 "document {:?}: drift: none, and a plan after provision would change: {}",
                 stage.id.name,
+                // With each change's summary, so a report says what the tool
+                // would change, not only where.
                 plan.changes
                     .iter()
-                    .map(|c| format!("{} {}", c.action.as_str(), c.resource))
+                    .map(|c| c.to_string())
                     .collect::<Vec<_>>()
-                    .join(", ")
+                    .join("; ")
             )),
             Outcome::LeftOut { .. } => {}
             _ => failures.push(format!(
