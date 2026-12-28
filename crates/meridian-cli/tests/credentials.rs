@@ -273,7 +273,7 @@ fn a_password_credential_is_handed_over_the_same_way() {
         .replace("user: deploy", "user: admin")
         .replace(
             "privateKey: \"${{ secret.deploy_key }}\"",
-            "password: \"${{ secret.deploy_password }}\"",
+            "allowPassword: true\n      password: \"${{ secret.deploy_password }}\"",
         );
     fs::write(dir.join("site.yaml"), document).unwrap();
     let sink = sink(&dir);
@@ -287,12 +287,52 @@ fn a_password_credential_is_handed_over_the_same_way() {
         fs::read_to_string(&sink).unwrap(),
         format!("{{\"password\":\"{PASSWORD}\"}}\n")
     );
+    // The plan line names the credential that opted in, and warns.
     assert!(
-        said(&out).contains("as deploy (usernamePassword, user admin)"),
+        said(&out).contains(
+            "as deploy (usernamePassword, user admin), by password (allowPassword), not best \
+             practice)"
+        ),
+        "{}",
+        said(&out)
+    );
+    assert!(
+        said(&out).contains(
+            "warning: fake: the credential \"deploy\" uses a password (allowPassword): not \
+             best practice; a key, a token or a federated login is better"
+        ),
         "{}",
         said(&out)
     );
     nothing_leaked(&out, &dir, &["sink.json"]);
+}
+
+#[test]
+fn a_password_without_allow_password_is_refused_before_any_tool_runs() {
+    let dir = scratch("password-refused");
+    let document = BY_KEY.replace(
+        "privateKey: \"${{ secret.deploy_key }}\"",
+        "password: \"${{ secret.deploy_password }}\"",
+    );
+    fs::write(dir.join("site.yaml"), document).unwrap();
+    let sink = sink(&dir);
+    let out = meridian_with(
+        &dir,
+        &["apply", "site.yaml"],
+        &[("FAKE_CREDENTIAL_SINK", sink.to_str().unwrap())],
+    );
+    assert!(!out.status.success(), "{}", said(&out));
+    assert!(
+        said(&out).contains(
+            "spec.credentials[0].password: the ssh credential \"deploy\" has a password, and a \
+             password is used only when the credential says allowPassword: true \
+             (password-not-allowed)"
+        ),
+        "{}",
+        said(&out)
+    );
+    assert!(!sink.exists(), "nothing reached the tool");
+    nothing_leaked(&out, &dir, &[]);
 }
 
 #[test]

@@ -158,6 +158,7 @@ spec:
       type: registry
       server: localhost:5001
       user: reader
+      allowPassword: true
       password:
         from: env
         key: MERIDIAN_TEST_REGISTRY_LOGIN

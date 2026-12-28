@@ -650,6 +650,8 @@ impl Reader<'_> {
             }
             let source = match value {
                 Value::Map(_) => FieldSource::Secret(self.secret_source(value, &at(key))?),
+                // A flag, such as `allowPassword: true`.
+                Value::Bool(yes) => FieldSource::Text(yes.to_string()),
                 _ => match self.string(Some(value), &at(key))? {
                     Some(text) => FieldSource::Text(text),
                     None => continue,
@@ -1337,12 +1339,14 @@ spec:
       type: registry
       server: registry.example.com
       user: ci
+      allowPassword: true
       password:
         from: env
         key: REGISTRY_PASSWORD
     - name: build
       type: usernamePassword
       user: builder
+      allowPassword: true
       password:
         from: file
         path: /run/secrets/build
@@ -1350,6 +1354,7 @@ spec:
     - name: helper
       type: registry
       user: ci
+      allowPassword: true
       password:
         from: exec
         command: [pass, show, registry]
@@ -1437,6 +1442,24 @@ spec:
             assert!(err.contains(want), "wanted {want:?} in {err:?}");
             assert!(err.starts_with("meridian.yaml: "), "{err}");
         }
+    }
+
+    #[test]
+    fn a_password_is_refused_unless_the_credential_allows_one() {
+        let err = refused(&WITH_LOGIN.replacen("      allowPassword: true\n", "", 1));
+        assert!(
+            err.contains(
+                "spec.credentials[0].password: the registry credential \"internal\" has a \
+                 password, and a password is used only when the credential says \
+                 allowPassword: true (password-not-allowed)"
+            ),
+            "{err}"
+        );
+        let err = refused(&WITH_LOGIN.replacen("allowPassword: true", "allowPassword: yes", 1));
+        assert!(
+            err.contains("spec.credentials[0].allowPassword: allowPassword is true or false"),
+            "{err}"
+        );
     }
 
     #[test]

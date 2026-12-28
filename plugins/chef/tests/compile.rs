@@ -267,7 +267,7 @@ fn with_credential(entry: &str) -> Result<Emitted, CompileError> {
 fn a_credential_with_a_key_is_taken_and_leaves_nothing_in_the_cookbook() {
     for entry in [
         "{name: deploy, type: ssh, user: deploy, privateKey: \"${{ secret.deploy_key }}\"}",
-        "{name: deploy, type: ssh, user: deploy, privateKey: \"${{ secret.deploy_key }}\", passphrase: \"${{ secret.deploy_password }}\"}",
+        "{name: deploy, type: ssh, user: deploy, privateKey: \"${{ secret.deploy_key }}\", allowPassword: true, passphrase: \"${{ secret.deploy_password }}\"}",
         "{name: deploy, type: ssh, agent: true}",
         "{name: deploy, type: ssh, from: ambient, user: ops}",
     ] {
@@ -282,11 +282,11 @@ fn a_credential_with_a_key_is_taken_and_leaves_nothing_in_the_cookbook() {
 fn what_chef_run_cannot_take_of_a_credential_is_refused_with_the_reason() {
     for (entry, reason) in [
         (
-            "{name: deploy, type: usernamePassword, user: admin, password: \"${{ secret.deploy_password }}\"}",
+            "{name: deploy, type: usernamePassword, user: admin, allowPassword: true, password: \"${{ secret.deploy_password }}\"}",
             "chef-run takes no password for a host: chef-run takes a password on its command line only",
         ),
         (
-            "{name: deploy, type: ssh, user: deploy, password: \"${{ secret.deploy_password }}\"}",
+            "{name: deploy, type: ssh, user: deploy, allowPassword: true, password: \"${{ secret.deploy_password }}\"}",
             "chef-run takes no password for a host",
         ),
         (

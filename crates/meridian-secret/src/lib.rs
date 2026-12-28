@@ -65,8 +65,9 @@ use std::io::Read;
 
 pub use ambient::{environment as ambient_environment, probe_ambient, Env as AmbientEnv};
 pub use credential::{
-    credential_type, credential_types, resolve_credential, Credential, CredentialDeclaration,
-    CredentialError, CredentialField, CredentialType, FieldSource, CREDENTIAL_TYPES,
+    credential_type, credential_types, password_refusal, resolve_credential, Credential,
+    CredentialDeclaration, CredentialError, CredentialField, CredentialType, FieldSource,
+    ALLOW_PASSWORD, CREDENTIAL_TYPES, PASSWORD_FIELDS, PASSWORD_NOT_ALLOWED,
 };
 pub use deliver::{sweep_stale, Part, SecretFile};
 pub use mask::Masker;

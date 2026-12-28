@@ -55,6 +55,7 @@ it. A plugin uses one of these wherever it fits.
 | `unsupported-output` | an output this target cannot report, or a value it cannot read into one | remove the output, or read a value the message says the tool reports |
 | `unsupported-secret-place` | a secret in a param this target would write into a file or a command line as given | put the secret where the target's page says it stays secret |
 | `unsupported-credential` | the credential `targetHost.credential` names is of a kind this target cannot reach its host with | use a credential kind the target's page lists |
+| `password-not-allowed` | the credential has a password or a passphrase and does not say `allowPassword: true` | use a key, a token or a federated login; or set `allowPassword: true` on the credential to mean the password |
 | `unsupported-setting` | a `spec.settings` key this target does not read | remove the key, or use one the message lists |
 | `invalid-setting` | a `spec.settings` value that is not what the key takes | write the value as the target's page describes |
 | `conflicting-settings` | one setting is given in two places with different values, such as `spec.settings` and `spec.targetVersion` | say it once |
