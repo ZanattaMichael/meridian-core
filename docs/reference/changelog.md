@@ -35,6 +35,12 @@ and protocol numbers are on that page.
   [decision 0072](../decisions/0072-a-sweep-by-tag-deletes-by-cloud-id-and-never-runs-a-plugin.md)).
 - `lab run` destroys what its cells left at its end and exits `1` on any such leak; its JSON
   gains `swept`, `summary.leaks` and `summary.leftUp` ([lab](../operations/lab.md)).
+- Fixed: `destroy` on `salt` now finds its inverse state file; it is written to
+  `states/<document>/destroy.sls`, the file Salt reads for `<document>.destroy`
+  ([Salt](../targets/salt.md)).
+- Fixed: `destroy` of a DSC v2 `Registry` resource whose `Key` names the hive in full
+  (`HKEY_LOCAL_MACHINE\...`) no longer fails with "Cannot find path"; the inverse writes the hive
+  as a drive (`HKLM:\...`) ([DSC](../targets/dsc.md#destroy)).
 
 ## 0.2.0 (2026-12-26)
 

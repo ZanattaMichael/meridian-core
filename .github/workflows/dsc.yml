@@ -168,7 +168,9 @@ jobs:
           Install-Module -Name datum -RequiredVersion $env:DATUM_VERSION -Scope CurrentUser -Force
           Install-Module -Name Datum.InvokeCommand -RequiredVersion $env:DATUM_INVOKECOMMAND_VERSION -Scope CurrentUser -Force
           Install-Module -Name Dsc.PipelineRunner -RequiredVersion $env:DSC_PIPELINERUNNER_VERSION -Scope CurrentUser -Force
-          Get-Module -ListAvailable Dsc.PipelineRunner, Datum, Datum.InvokeCommand, powershell-yaml, PSDesiredStateConfiguration |
+          # PSDscResources: a real resource for the DSC v2 destroy test.
+          Install-Module -Name PSDscResources -RequiredVersion $env:PSDSCRESOURCES_VERSION -Scope CurrentUser -Force
+          Get-Module -ListAvailable Dsc.PipelineRunner, Datum, Datum.InvokeCommand, powershell-yaml, PSDesiredStateConfiguration, PSDscResources |
             Format-Table Name, Version
           # The test resource ships with the tests.
           $modules = Join-Path $env:GITHUB_WORKSPACE 'plugins/dsc/tests/modules'

@@ -819,7 +819,7 @@ fn a_destroy_applies_the_inverse_state_file_beside_the_forward_one() {
         args(&dir)
     );
     let work = work(&dir);
-    let inverse = fs::read_to_string(format!("{work}/states/web.destroy.sls")).unwrap();
+    let inverse = fs::read_to_string(format!("{work}/states/web/destroy.sls")).unwrap();
     assert!(inverse.starts_with("#!yaml\n"), "{inverse}");
     assert!(inverse.contains("pkg.removed"), "{inverse}");
     assert!(inverse.contains("service.dead"), "{inverse}");
