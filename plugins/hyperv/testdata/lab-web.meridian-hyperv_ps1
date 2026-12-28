@@ -52,6 +52,7 @@ $core = {
     }
 
     function One($found, [string] $what, [string] $name) {
+        $found = @($found)
         if ($found.Count -gt 1) {
             throw "there are $($found.Count) of $what '$name' on the host; Meridian finds one by its name"
         }
