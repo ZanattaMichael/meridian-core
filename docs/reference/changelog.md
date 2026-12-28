@@ -5,6 +5,12 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- New target `nomad` (container orchestration): a `job` resource compiles to Nomad's JSON job
+  specification, every field name checked; plan with `nomad job plan`, apply with
+  `nomad job run -check-index`, jobs registered one at a time in `dependsOn` order and waited for
+  (`wait-timeout`), `restart` notifies run as `nomad job restart`, outputs read from
+  `nomad job status -json` ([nomad](../targets/nomad.md),
+  [decision 0077](../decisions/0077-nomad-registers-jobs-in-order-and-meridian-restarts-them.md)).
 - **Breaking:** a credential's `password` or `passphrase` is refused unless the credential says
   `allowPassword: true` (rule `password-not-allowed`,
   [decision 0047](../decisions/0047-credentials-come-from-providers-and-passwords-only-on-request.md)).

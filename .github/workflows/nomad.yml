@@ -1,0 +1,95 @@
+name: nomad
+
+# The Nomad plugin against a real Nomad agent (`nomad agent -dev`). The rust workflow
+# already runs the plugin's own tests against stand-ins.
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - 'crates/meridian-ast/**'
+      - 'crates/meridian-expr/**'
+      - 'crates/meridian-graph/**'
+      - 'crates/meridian-import/**'
+      - 'crates/meridian-ir/**'
+      - 'crates/meridian-plugin-host/**'
+      - 'crates/meridian-plugin-testkit/**'
+      - 'crates/meridian-sdk/**'
+      - 'crates/meridian-secret/**'
+      - 'crates/meridian-signing/**'
+      - 'crates/meridian-target-fake/**'
+      - 'crates/meridian-value/**'
+      - 'crates/meridian-yaml/**'
+      - 'plugins/nomad/**'
+      - 'examples/nomad/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/actions/setup-rust/**'
+      - '.github/workflows/nomad.yml'
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: *paths
+
+permissions:
+  contents: read
+
+# A newer run for the same branch or pull request cancels this one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  real:
+    if: github.event.pull_request.draft != true
+    name: real nomad agent
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NOMAD_VERSION: 2.1.1
+      NOMAD_ADDR: http://127.0.0.1:4646
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-rust
+
+      # The release archive, checked against HashiCorp's published sums.
+      - name: Install Nomad
+        run: |
+          cd "$RUNNER_TEMP"
+          base="https://releases.hashicorp.com/nomad/${NOMAD_VERSION}"
+          curl -fsSLO "$base/nomad_${NOMAD_VERSION}_linux_amd64.zip"
+          curl -fsSLO "$base/nomad_${NOMAD_VERSION}_SHA256SUMS"
+          grep "nomad_${NOMAD_VERSION}_linux_amd64.zip" "nomad_${NOMAD_VERSION}_SHA256SUMS" | sha256sum -c -
+          unzip -q "nomad_${NOMAD_VERSION}_linux_amd64.zip"
+          sudo install nomad /usr/local/bin/nomad
+          nomad version
+
+      # A dev agent is a server and a client in one, with nothing kept. The
+      # test's jobs use raw_exec, so they need no container runtime.
+      - name: Start a dev agent
+        run: |
+          cat > "$RUNNER_TEMP/dev.hcl" <<'HCL'
+          plugin "raw_exec" {
+            config { enabled = true }
+          }
+          HCL
+          nohup nomad agent -dev -bind 127.0.0.1 -config "$RUNNER_TEMP/dev.hcl" > "$RUNNER_TEMP/agent.log" 2>&1 &
+          for _ in $(seq 60); do
+            if nomad node status 2>/dev/null | grep -q ready; then
+              nomad node status
+              exit 0
+            fi
+            sleep 1
+          done
+          tail -n 50 "$RUNNER_TEMP/agent.log"
+          exit 1
+
+      - name: Register, plan, restart and purge real jobs
+        run: cargo test -p meridian-target-nomad --test real --locked -- --ignored --nocapture --test-threads=1
+        env:
+          MERIDIAN_TEST_REAL_NOMAD: '1'
+
+      - name: Agent log
+        if: failure()
+        run: tail -n 100 "$RUNNER_TEMP/agent.log"

@@ -120,6 +120,14 @@ for each target by name.
 | `output-wait` | `MERIDIAN_KUBECTL_OUTPUT_WAIT` | `120` | How many seconds an apply waits for an output the cluster has not filled in yet, such as a load balancer's address. |
 | `wait-timeout` | `MERIDIAN_KUBECTL_WAIT_TIMEOUT` | `300` | How many seconds an apply waits for each object of a `dependsOn` wave to be ready (a rollout, a Job, a CustomResourceDefinition) before it fails with `timed-out`. |
 
+## [nomad](../targets/nomad.md)
+
+| Setting | Variable | Default | What it does |
+|---|---|---|---|
+| `program` | `MERIDIAN_NOMAD` | `nomad` | The `nomad` program to run, when it is not on `PATH`. |
+| `args` | `MERIDIAN_NOMAD_ARGS` | none | Extra arguments for every `nomad` call, after the subcommand, split like a shell command line: `-address=https://nomad.example:4646`. |
+| `wait-timeout` | `MERIDIAN_NOMAD_WAIT_TIMEOUT` | `300` | How many seconds an apply waits for each job's `nomad job run` (its scheduling, and for a service job its deployment), and a restart for `nomad job restart`, before it fails with `timed-out`. |
+
 ## [opentofu](../targets/opentofu.md)
 
 | Setting | Variable | Default | What it does |

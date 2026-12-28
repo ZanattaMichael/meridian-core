@@ -164,7 +164,7 @@ CATEGORIES = [
     ("Configuration management", CM, ["ansible", "puppet", "openvox", "chef", "salt", "dsc", "cloud-init"],
      ["ansible-playbook", "puppet apply", "chef-client", "salt-call", "Invoke-DscRunner"]),
     ("Containers", CON, ["docker", "podman"], ["docker compose", "podman", "systemctl"]),
-    ("Orchestration", ORC, ["kubernetes", "helm"], ["kubectl apply", "helm upgrade --install"]),
+    ("Orchestration", ORC, ["kubernetes", "helm", "nomad"], ["kubectl apply", "helm upgrade --install", "nomad job run"]),
     ("Pipelines", PIPE, ["github-actions", "azure-pipelines", "gitlab-ci", "buildkite", "argo-workflows", "octopus"],
      ["a workflow file", "the engine runs meridian"]),
 ]
@@ -514,7 +514,7 @@ def plugin_categories() -> str:
     cats = [
         ("Infrastructure as code", IAC, "terraform, opentofu, cloudformation, bicep, arm, pulumi, packer", 52),
         ("Containers", CON, "docker takes either kind; podman", 122),
-        ("Orchestration", ORC, "kubernetes, helm", 192),
+        ("Orchestration", ORC, "kubernetes, helm, nomad", 192),
         ("Configuration management", CM, "ansible, puppet, openvox, chef, salt, dsc, cloud-init", 262),
         ("Pipelines", PIPE, "github-actions, azure-pipelines, gitlab-ci, buildkite, argo, octopus", 332),
     ]

@@ -59,6 +59,7 @@ rw.yaml:8:7: puppet: resource "a" [unsupported-runtime-condition]: resource carr
 | `terraform`, `opentofu`, `pulumi`, `cloudformation`, `bicep`, `arm` | there is no node; the tool talks to an API |
 | `packer` | refused; a step's own `only` or `except` param does this job |
 | `docker`, `kubernetes`, `helm` | nothing to check a condition against while a project or a set of objects is submitted |
+| `nomad` | refused; a job's `Constraints` do this job |
 | `podman` | refused; systemd's own `Condition*=` settings under `unit` do this job |
 
 The [capability matrix](../capability-matrix.md) has the `runtimeWhen` column.

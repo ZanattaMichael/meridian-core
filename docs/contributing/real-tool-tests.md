@@ -38,6 +38,7 @@ MERIDIAN_TEST_REAL_ANSIBLE=1 cargo test -p meridian-target-ansible --test real -
 | `dsc` | `dsc.yml` | PowerShell, DscPipelineRunner and DSC v3 on Linux; the plugin's runner with DSC v2 and DSC v3, and real Windows resources, [on Windows](#dsc) | `MERIDIAN_TEST_REAL_DSC=1` |
 | `helm` | `helm.yml` | `helm`, `kustomize` and a kind cluster | none: `-- --ignored` alone runs them |
 | `kubernetes` | `kubernetes.yml` | `kubectl` and a kind cluster | `MERIDIAN_TEST_REAL_KUBECTL=1` |
+| `nomad` | `nomad.yml` | `nomad agent -dev` (Nomad 2.1.1, `raw_exec` jobs) | `MERIDIAN_TEST_REAL_NOMAD=1` |
 | `opentofu` | `opentofu.yml` | `tofu` | `MERIDIAN_TEST_REAL_TOFU=tofu` |
 | `openvox` | `openvox.yml` | `puppet` from the OpenVox gem | `MERIDIAN_TEST_REAL_OPENVOX=1` |
 | `packer` | `packer.yml` | `packer` | none: `-- --ignored` alone runs them |

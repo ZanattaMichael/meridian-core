@@ -24,6 +24,7 @@ project's own: one DSL for everything.
 | Podman | <img src="logos/meridian-podman.svg" width="48" alt="Meridian Podman plugin logo"> | Containers |
 | Kubernetes | <img src="logos/meridian-kubernetes.svg" width="48" alt="Meridian Kubernetes plugin logo"> | Orchestration |
 | Helm with Kustomize | <img src="logos/meridian-helm.svg" width="48" alt="Meridian Helm plugin logo"> | Orchestration |
+| Nomad | <img src="logos/meridian-nomad.svg" width="48" alt="Meridian Nomad plugin logo"> | Orchestration |
 
 ## The system
 

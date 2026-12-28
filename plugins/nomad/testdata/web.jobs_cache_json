@@ -1,0 +1,28 @@
+{
+  "Job": {
+    "Datacenters": [
+      "dc1"
+    ],
+    "ID": "cache",
+    "TaskGroups": [
+      {
+        "Count": 1,
+        "Name": "cache",
+        "Tasks": [
+          {
+            "Config": {
+              "image": "redis:7.4"
+            },
+            "Driver": "docker",
+            "Name": "redis",
+            "Resources": {
+              "CPU": 200,
+              "MemoryMB": 256
+            }
+          }
+        ]
+      }
+    ],
+    "Type": "service"
+  }
+}
