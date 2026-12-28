@@ -7,6 +7,11 @@
 | Made in | the quick-start work |
 | Where it shows | [Quick start](../quickstart/quickstart.md), [`init`](../reference/cli.md#init), [`doctor`](../reference/cli.md#doctor), [`bug-report`](../reference/cli.md#bug-report) |
 
+## Context
+
+Trying Meridian took several pages: install, find the tool, write a document, sign in. A
+failed first run showed up one step at a time, and nothing said where its logs were.
+
 ## The choice
 
 - **One script, `quickstart.sh`**, a release file: `install.sh`, then `terraform` or `tofu`
