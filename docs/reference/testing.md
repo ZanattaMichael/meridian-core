@@ -216,7 +216,8 @@ phases:
 | `require` | no | Case ids, as text or a list, that must be reported and pass. A required case that is skipped or missing fails |
 | `wait` | no | Keep reading, every 5 s, until the report passes or this long has passed (`30s`, `3m`). Read once when not given. Never past the case's `timeout` |
 
-`url` and each `command` item may interpolate `${{ }}` over `stages`, `data` and `env(...)`,
+`url` and each `command` item may interpolate `${{ }}` over `stages`, `data`, `meridian`
+(`meridian.run.id`, so a name the documents made from it can be found) and `env(...)`,
 decided after provision; a secret is refused. One read stops after 120 s.
 
 A **case report** is a JSON object whose `cases` lists objects with `id` and `status` (`pass`,

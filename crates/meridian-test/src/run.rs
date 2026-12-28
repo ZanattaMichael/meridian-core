@@ -543,8 +543,9 @@ impl Ran {
     }
 }
 
-/// What an endpoint's `url` and `command` read: `stages`, `data`, and the
-/// environment through `env(...)`.
+/// What an endpoint's `url` and `command` read: `stages`, `data`,
+/// `meridian` (as the documents read it), and the environment through
+/// `env(...)`.
 fn endpoint_scope(applied: &RunReport, data: &Data) -> meridian_expr::Scope {
     let stages: BTreeMap<String, Value> = applied
         .stages
@@ -554,6 +555,12 @@ fn endpoint_scope(applied: &RunReport, data: &Data) -> meridian_expr::Scope {
     meridian_expr::Scope::new()
         .with("stages", Value::Map(stages))
         .with("data", Value::Map(data.clone()))
+        .with(
+            "meridian",
+            data.get(meridian_ir::RESERVED_DATA_KEY)
+                .cloned()
+                .unwrap_or(Value::Null),
+        )
         .with_unset_hint(
             "stages",
             "the case has no document called that, or the stage has no such field",

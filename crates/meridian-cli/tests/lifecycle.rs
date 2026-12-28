@@ -396,18 +396,27 @@ fn verify_reads_each_endpoint_and_reports_every_case() {
               require: [database]
             - name: web
               command: [sh, -c, "printf '{{\"id\":\"address\",\"status\":\"pass\",\"message\":\"%s\"}}' \"$0\"", "${{{{ stages.network.outputs.address }}}}"]
+            - name: run
+              command: [sh, -c, "printf '{{\"id\":\"id\",\"status\":\"pass\",\"message\":\"%s\"}}' \"$0\"", "${{{{ meridian.run.id }}}}"]
       assert:
         - endpoints.api.cases.database.details.serverVersion == '17.12'
         - endpoints.web.cases.address.message == '10.0.0.5'
         - endpoints.api.service.name == 'probe-api'
+        - startsWith(endpoints.run.cases.id.message, 't')
 "#
     );
     let dir = scratch("endpoints", &cases);
     let junit = dir.join("junit.xml");
     let out = meridian(&dir, &["test", "--junit", junit.to_str().unwrap()]);
     assert!(out.status.success(), "{}", text(&out));
+    // The run id differs on every run: its line is checked by the assertion.
+    let stdout: String = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|l| !l.contains("run/id"))
+        .map(|l| format!("{l}\n"))
+        .collect();
     assert_eq!(
-        String::from_utf8_lossy(&out.stdout),
+        stdout,
         "tests/site.test.yaml (site)\n\
          \x20 ok    web tier (lifecycle, 2 documents)\n\
          \x20       provision: ok\n\
@@ -420,7 +429,7 @@ fn verify_reads_each_endpoint_and_reports_every_case() {
          1 case: 1 passed\n"
     );
     let xml = fs::read_to_string(&junit).unwrap();
-    for row in ["api/process", "api/database", "web/address"] {
+    for row in ["api/process", "api/database", "web/address", "run/id"] {
         assert!(
             xml.contains(&format!("name=\"web tier: verify: {row}\"")),
             "{xml}"
@@ -431,7 +440,7 @@ fn verify_reads_each_endpoint_and_reports_every_case() {
         "{xml}"
     );
     assert!(
-        xml.contains("tests=\"7\" failures=\"0\" errors=\"0\" skipped=\"1\""),
+        xml.contains("tests=\"8\" failures=\"0\" errors=\"0\" skipped=\"1\""),
         "{xml}"
     );
 

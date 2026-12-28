@@ -109,8 +109,9 @@ pub struct Endpoint {
     pub wait: Option<Duration>,
 }
 
-/// How a report is fetched. Each piece may interpolate `stages`, `data`
-/// and `env(...)`, decided after provision.
+/// How a report is fetched. Each piece may interpolate `stages`, `data`,
+/// `meridian` (the run id, and a lab cell's values) and `env(...)`, decided
+/// after provision.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Source {
     /// `url`: Meridian sends `GET` and reads the body, whatever the status.
@@ -182,7 +183,8 @@ pub(crate) fn endpoint_names() -> Names {
     Names::new()
         .allow("stages")
         .allow("data")
-        .hint("an endpoint can read stages.<document> and data")
+        .allow("meridian")
+        .hint("an endpoint can read stages.<document>, meridian.run.id and data")
 }
 
 /// Every `*.test.yaml` under `tests/` in `dir`, sorted; empty when there is
