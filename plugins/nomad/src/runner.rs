@@ -5,6 +5,7 @@
 //! (`NOMAD_ADDR`, `NOMAD_TOKEN`, `NOMAD_CACERT` and the rest), which the
 //! runner passes on untouched; Meridian stores none of them.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
@@ -193,6 +194,7 @@ impl NomadRunner {
         log: &dyn Log,
     ) -> Result<Planned, RunError> {
         self.nomad(context, &["job", "validate", "-json"], job)
+            .arg("--")
             .arg(&job.file)
             .run_ok(&format!("nomad job validate refused {}", job.id), log)
             .map_err(|e| {
@@ -200,6 +202,7 @@ impl NomadRunner {
             })?;
         let finished = self
             .nomad(context, &["job", "plan", "-json", "-json-output"], job)
+            .arg("--")
             .arg(&job.file)
             .capture_stdout()
             .run(log)?;
@@ -243,6 +246,7 @@ impl NomadRunner {
         let tool = self
             .nomad(context, &["job", "run", "-json"], job)
             .arg(format!("-check-index={modify_index}"))
+            .arg("--")
             .arg(&job.file)
             .timeout(self.wait_timeout);
         let finished = match tool.run(log) {
@@ -293,6 +297,7 @@ impl NomadRunner {
         log: &dyn Log,
     ) -> Result<Vec<Output>, RunError> {
         let mut outputs = Vec::new();
+        let mut statuses: BTreeMap<&str, Value> = BTreeMap::new();
         for (name, parts) in &index.outputs {
             let mut value = String::new();
             for part in parts {
@@ -300,8 +305,13 @@ impl NomadRunner {
                     Part::Text(text) => value.push_str(text),
                     Part::Read { job, path } => {
                         let entry = index.job(job)?;
-                        let status = self.status(context, entry, log)?;
-                        value.push_str(&read_path(&status, path).ok_or_else(|| {
+                        let status = match statuses.entry(job.as_str()) {
+                            std::collections::btree_map::Entry::Occupied(found) => found.into_mut(),
+                            std::collections::btree_map::Entry::Vacant(slot) => {
+                                slot.insert(self.status(context, entry, log)?)
+                            }
+                        };
+                        value.push_str(&read_path(status, path).ok_or_else(|| {
                             RunError::new(format!(
                                 "output {name:?}: the status of job {} has no value at {path}",
                                 entry.job
@@ -324,6 +334,7 @@ impl NomadRunner {
         let finished = self
             .nomad(context, &["job", "status", "-json"], job)
             .args(namespace(job))
+            .arg("--")
             .arg(&job.job)
             .capture_stdout()
             .run_ok(
@@ -514,14 +525,19 @@ impl Runner for NomadRunner {
             self.run_job(context, job, planned.modify_index, log)
                 .map_err(|mut e| {
                     e.changes = changes.clone();
+                    // Nomad keeps a job that timed out registered.
+                    if e.failures.iter().any(|f| f.cause == Cause::TimedOut) {
+                        e.changes.push(change.clone());
+                    }
                     e
                 })?;
             changes.push(change);
         }
-        Ok(Applied {
-            changes,
-            outputs: self.read_outputs(context, &index, log)?,
-        })
+        let outputs = self.read_outputs(context, &index, log).map_err(|mut e| {
+            e.changes = changes.clone();
+            e
+        })?;
+        Ok(Applied { changes, outputs })
     }
 
     fn outputs(&self, context: &RunContext) -> Result<Vec<Output>, RunError> {
@@ -555,6 +571,7 @@ impl Runner for NomadRunner {
         let tool = self
             .nomad(context, &["job", "restart", "-yes", "-on-error=fail"], job)
             .args(namespace(job))
+            .arg("--")
             .arg(&job.job)
             .timeout(self.wait_timeout);
         let command = tool.command_line();

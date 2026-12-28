@@ -56,7 +56,7 @@ spells them: `Datacenters`, `Type`, `TaskGroups`, and inside a group `Name`, `Co
 | Fields the server sets (`Stop`, `Status`, `Version`, `JobModifyIndex`, `ParentID` and the rest) are refused | they are not part of a job file |
 | A driver's `Config`, and `Meta`, `Env` and other free-form maps, pass through unchecked | their keys are the driver's or the author's |
 | Two jobs with one `ID` in one namespace are refused | `duplicate-resource` |
-| An `ID` that is empty or has a space is refused | `invalid-name` |
+| An `ID` that is empty, has a space or starts with `-` (a CLI could read it as a flag) is refused | `invalid-name` |
 
 The field list is generated from the `api` package of Nomad 2.1.1 by
 [`plugins/nomad/tools/fields.py`](../../plugins/nomad/tools/fields.py). A field a later Nomad
@@ -76,7 +76,7 @@ refused; read it in an output.
 
 ## Outputs
 
-An output is read after the apply from `nomad job status -json <ID>`: the job's
+An output is read after the apply from `nomad job status -json -- <ID>`: the job's
 `Summary`, `Allocations`, `Evaluations` and `LatestDeployment`. A path is fields and indexes.
 
 ```yaml
@@ -103,7 +103,7 @@ and, for a job with a deployment, until the deployment succeeds or fails.
 - Each `nomad job run` has `wait-timeout` (`MERIDIAN_NOMAD_WAIT_TIMEOUT`, 300 s). A job that
   runs over fails with `timed-out`; Nomad keeps it registered and goes on deploying it.
 - The first job that fails stops the apply; later jobs are not run. The error lists the jobs
-  already registered.
+  already registered, a timed-out one included, and so does an error reading the outputs after the apply.
 - Exit status 2 (placement failed) and 1 (a failed deployment, a refused job) are
   `resource-failed` on the job.
 
@@ -117,7 +117,7 @@ action `restart` on a job is Meridian-run
 when the notifier changed in the apply, Meridian runs
 
 ```
-nomad job restart -yes -on-error=fail [-namespace=<ns>] <ID>
+nomad job restart -yes -on-error=fail [-namespace=<ns>] -- <ID>
 ```
 
 after the stage applies. It restarts the job's allocations in place and fails on the first that
@@ -138,9 +138,9 @@ refused (`unsupported-action`). See
 
 | | |
 |---|---|
-| Validate | `nomad job validate -json jobs/<id>.json`, before every plan |
-| Plan | `nomad job plan -json -json-output jobs/<id>.json` for each job. The diff's type is the change: `Added` create, `Edited` update, `None` in sync. The summary is what happens to each group's allocations (`web: place 2`, `web: destructive update 1`, `web: cannot be placed`) |
-| Apply | each job planned again, then, if it changes, `nomad job run -json -check-index=<JobModifyIndex> jobs/<id>.json`. A job changed on the cluster between that plan and the run is refused by Nomad. Then each output with `nomad job status -json` |
+| Validate | `nomad job validate -json -- jobs/<id>.json`, before every plan |
+| Plan | `nomad job plan -json -json-output -- jobs/<id>.json` for each job. The diff's type is the change: `Added` create, `Edited` update, `None` in sync. The summary is what happens to each group's allocations (`web: place 2`, `web: destructive update 1`, `web: cannot be placed`) |
+| Apply | each job planned again, then, if it changes, `nomad job run -json -check-index=<JobModifyIndex> -- jobs/<id>.json`. A job changed on the cluster between that plan and the run is refused by Nomad. Then each output with `nomad job status -json`, one call per job. A job that times out is in the run record, since Nomad keeps it registered |
 | Restart | `nomad job restart -yes -on-error=fail`, under `wait-timeout` |
 | `MERIDIAN_NOMAD` | the program to run, when it is not `nomad` on `PATH` |
 | `MERIDIAN_NOMAD_ARGS` | arguments added after the subcommand of every call, split like a shell command line: `-address=https://nomad.example:4646` |

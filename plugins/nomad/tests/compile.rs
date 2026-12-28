@@ -241,6 +241,16 @@ fn an_id_with_a_space_is_refused() {
 }
 
 #[test]
+fn an_id_that_starts_with_a_dash_is_refused() {
+    // A CLI could read it as a flag, such as -address.
+    let err = refusal(&job(
+        "web",
+        "        ID: \"-address=https://elsewhere.example\"\n",
+    ));
+    assert_eq!(err.rule, "invalid-name");
+}
+
+#[test]
 fn a_runtime_condition_is_refused() {
     let err = refusal(&job(
         "web",

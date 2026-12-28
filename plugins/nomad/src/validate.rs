@@ -11,8 +11,10 @@ use crate::{refuse_at, Jobs};
 pub(crate) fn validate(jobs: &Jobs) -> Result<(), CompileError> {
     let mut seen: BTreeMap<(&str, &str), &str> = BTreeMap::new();
     for job in &jobs.jobs {
-        // Nomad refuses an empty ID and one with a space or a null.
+        // Nomad refuses an empty ID and one with a space or a null. Meridian
+        // also refuses a leading `-`, which a CLI could read as a flag.
         if job.job_id.is_empty()
+            || job.job_id.starts_with('-')
             || job
                 .job_id
                 .chars()
@@ -23,7 +25,7 @@ pub(crate) fn validate(jobs: &Jobs) -> Result<(), CompileError> {
                 &job.pos,
                 &rules::INVALID_NAME,
                 format!(
-                    "has the job ID {:?}; Nomad needs one that is not empty and has no space",
+                    "has the job ID {:?}; a job ID must not be empty, hold a space or start with -",
                     job.job_id
                 ),
             ));

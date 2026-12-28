@@ -57,7 +57,7 @@ case "$1 $2" in
   "job plan") if [ -f "{d}/plan-$key" ]; then cat "{d}/plan-$key"; else cat "{d}/plan-none"; fi
               grep -q Added "{d}/plan-$key" 2>/dev/null && exit 1; exit 0 ;;
   "job run") if [ -f "{d}/run-$key" ]; then . "{d}/run-$key"; fi; echo "Deployment completed successfully" ;;
-  "job status") echo '[{{"LatestDeployment":{{"Status":"successful"}},"Allocations":[]}}]' ;;
+  "job status") [ -f "{d}/status-fail" ] && {{ echo "no such job" >&2; exit 1; }}; echo '[{{"LatestDeployment":{{"Status":"successful"}},"Allocations":[]}}]' ;;
   "job restart") echo "Job restarted successfully!" ;;
   *) echo "unexpected $*" >&2; exit 9 ;;
 esac
@@ -95,10 +95,10 @@ fn a_plan_validates_and_plans_each_job_in_order_and_reads_the_diff() {
     assert_eq!(
         calls(&dir),
         [
-            format!("job validate -json {ADDR} jobs/db.json"),
-            format!("job plan -json -json-output {ADDR} jobs/db.json"),
-            format!("job validate -json {ADDR} jobs/web.json"),
-            format!("job plan -json -json-output {ADDR} jobs/web.json"),
+            format!("job validate -json {ADDR} -- jobs/db.json"),
+            format!("job plan -json -json-output {ADDR} -- jobs/db.json"),
+            format!("job validate -json {ADDR} -- jobs/web.json"),
+            format!("job plan -json -json-output {ADDR} -- jobs/web.json"),
         ]
     );
     assert_eq!(plan.changes.len(), 1);
@@ -137,10 +137,10 @@ fn an_apply_runs_only_what_changed_with_the_plans_check_index_and_reads_the_outp
 
     let calls = calls(&dir);
     assert!(calls.contains(&format!(
-        "job run -json {ADDR} -check-index=41 jobs/db.json"
+        "job run -json {ADDR} -check-index=41 -- jobs/db.json"
     )));
     assert!(calls.contains(&format!(
-        "job run -json {ADDR} -check-index=0 jobs/web.json"
+        "job run -json {ADDR} -check-index=0 -- jobs/web.json"
     )));
     // db is registered before web is planned again.
     let run_db = calls
@@ -152,7 +152,7 @@ fn an_apply_runs_only_what_changed_with_the_plans_check_index_and_reads_the_outp
     assert!(run_db < plan_web, "{calls:?}");
     assert_eq!(
         calls.last().unwrap(),
-        &format!("job status -json {ADDR} web")
+        &format!("job status -json {ADDR} -- web")
     );
     assert_eq!(
         applied
@@ -228,6 +228,23 @@ fn a_job_that_runs_over_the_wait_timeout_fails_timed_out() {
     assert_eq!(err.failures[0].cause, Cause::TimedOut);
     assert_eq!(err.failures[0].resource, "db");
     assert!(err.msg.contains("wait-timeout"));
+    // Nomad keeps the job registered, so the record has it.
+    assert_eq!(err.changes.len(), 1);
+    assert_eq!(err.changes[0].resource, "db");
+}
+
+#[test]
+fn outputs_that_cannot_be_read_after_an_apply_keep_what_was_done() {
+    let dir = scratch(TMP, "outputs-fail");
+    let runner = runner(&dir);
+    fs::write(dir.join("plan-db.json"), plan_json("Added", 0)).unwrap();
+    fs::write(dir.join("status-fail"), "").unwrap();
+
+    let err = runner
+        .apply(&context(&dir), &compiled(), &KeptLog::default())
+        .unwrap_err();
+    assert_eq!(err.changes.len(), 1);
+    assert_eq!(err.changes[0].resource, "db");
 }
 
 #[test]
@@ -281,11 +298,11 @@ fn a_restart_is_nomad_job_restart_in_the_jobs_namespace() {
     assert_eq!(
         calls(&dir),
         [format!(
-            "job restart -yes -on-error=fail {ADDR} -namespace=shop db"
+            "job restart -yes -on-error=fail {ADDR} -namespace=shop -- db"
         )]
     );
     assert!(acted.command.ends_with(&format!(
-        "job restart -yes -on-error=fail {ADDR} -namespace=shop db"
+        "job restart -yes -on-error=fail {ADDR} -namespace=shop -- db"
     )));
     assert_eq!(
         runner.acts(),
