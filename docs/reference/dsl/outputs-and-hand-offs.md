@@ -42,7 +42,7 @@ reads it back (`docker inspect`, `kubectl get`). It can read more than a param c
 
 | Target | An output can read |
 |---|---|
-| `terraform`, `opentofu` | any attribute of a resource or data source |
+| `terraform`, `opentofu`, `vsphere` | any attribute of a resource or data source; on `vsphere` a machine's address is `${web.default_ip_address}` |
 | `cloudformation` | `Ref` and `GetAtt` attributes |
 | `bicep` | any property; always reported as text |
 | `arm` | a resource's id, name and properties; always reported as text |
@@ -203,7 +203,7 @@ written into the compiled files.
 | Target | The import `user_data` arrives as | The document declares |
 |---|---|---|
 | `terraform` | the environment variable `TF_VAR_user_data` | a resource of type `variable` with the id `user_data`, read as `${user_data}` |
-| `opentofu` | `TF_VAR_user_data` | a `variable`, read as `${user_data}` |
+| `opentofu`, `vsphere` | `TF_VAR_user_data` | a `variable`, read as `${user_data}` |
 | `packer` | `PKR_VAR_user_data` | a `variable` |
 | `pulumi` | the stack configuration value `user_data` (`--config`), always passed as a secret argument | a `config` value |
 | `arm` | the template parameter `user_data` (`--parameters`) | a `parameter`; one Meridian is given no value for is left to `az` |
@@ -220,7 +220,7 @@ the document imports "user_data", and target "salt" has no way to hand a value f
 
 On `ansible` the value is also readable from a param, as `${user_data}`, because that target
 compiles an import name into its own variable reference. A target that declares the value as a
-variable resource — `terraform`, `opentofu`, `packer`, `pulumi`, `arm` — reads `${user_data}`
+variable resource — `terraform`, `opentofu`, `vsphere`, `packer`, `pulumi`, `arm` — reads `${user_data}`
 through that declaration, which the document writes itself. Which of the two shapes a target
 has is the `inputs` column of the [capability matrix](../capability-matrix.md).
 

@@ -37,9 +37,11 @@ A schema source that reads a published file does so through one helper,
   file is kept in the source's work directory with the `ETag` the server
   sent; the next sync asks whether it changed (`If-None-Match`) and
   downloads nothing when it has not. When the server does not answer at
-  all, the copy from the last sync is used and the export carries a note
-  saying so. The first sync on a machine with no copy fails for that
-  target, as a tool that cannot be run does.
+  all, or answers a 5xx or a 429 (issue 416), the copy from the last sync
+  is used and the export carries a note saying so. Any other status, such
+  as a 404, fails even with a copy: the address may have moved. The first
+  sync on a machine with no copy fails for that target, as a tool that
+  cannot be run does.
 
 There is no `--offline` flag. A sync is run by a person who asked for one,
 the tool-run sources already use the network (`terraform init`, `pulumi
