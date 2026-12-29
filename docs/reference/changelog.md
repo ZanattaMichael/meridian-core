@@ -5,6 +5,9 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- Terraform and OpenTofu: an update's plan summary names the top-level attributes it changes,
+  such as `update web: azurerm_container_app, changes ingress, template`; a `drift: none`
+  failure shows them.
 - `meridian test` and `meridian lab`: a false comparison in `assert` shows both sides, as in
   `assert stages.app.outputs.status == '200': false (left "404", right "200")`
   ([assertions](testing.md#assertions)).

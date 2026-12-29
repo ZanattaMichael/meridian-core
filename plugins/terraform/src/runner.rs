@@ -506,14 +506,55 @@ fn read_plan(json: &str) -> Result<Vec<Change>, RunError> {
             action,
             // An adoption that also changes the thing is reported as the
             // change, and says it adopts.
-            summary: if importing && action != ChangeAction::Adopt {
-                format!("{}, adopted", text("type"))
-            } else {
-                text("type").to_owned()
+            summary: {
+                let mut summary = text("type").to_owned();
+                if importing && action != ChangeAction::Adopt {
+                    summary.push_str(", adopted");
+                }
+                if action == ChangeAction::Update {
+                    let changed = changed_attributes(entry.get("change"));
+                    if !changed.is_empty() {
+                        summary.push_str(", changes ");
+                        summary.push_str(&changed[..changed.len().min(5)].join(", "));
+                        if changed.len() > 5 {
+                            summary.push_str(&format!(" and {} more", changed.len() - 5));
+                        }
+                    }
+                }
+                summary
             },
         });
     }
     Ok(changes)
+}
+
+/// The top-level attributes an update changes: those whose value differs
+/// between `before` and `after`, or that only become known on apply. Names
+/// only: a value can be sensitive.
+fn changed_attributes(change: Option<&Value>) -> Vec<String> {
+    let Some(change) = change.and_then(Value::as_map) else {
+        return Vec::new();
+    };
+    let map = |key: &str| change.get(key).and_then(Value::as_map);
+    let (before, after, unknown) = (map("before"), map("after"), map("after_unknown"));
+    let mut names: std::collections::BTreeSet<&String> = std::collections::BTreeSet::new();
+    names.extend(before.into_iter().flat_map(|m| m.keys()));
+    names.extend(after.into_iter().flat_map(|m| m.keys()));
+    names
+        .into_iter()
+        .filter(|name| {
+            let side = |m: Option<&std::collections::BTreeMap<String, Value>>| {
+                m.and_then(|m| m.get(name.as_str()))
+                    .cloned()
+                    .unwrap_or(Value::Null)
+            };
+            side(before) != side(after)
+                || unknown
+                    .and_then(|m| m.get(name.as_str()))
+                    .is_some_and(|v| *v == Value::Bool(true))
+        })
+        .cloned()
+        .collect()
 }
 
 /// Reads `terraform output -json`.
@@ -604,6 +645,29 @@ mod tests {
         );
         assert!(read_plan("{}").unwrap().is_empty());
         assert!(read_plan("not json").is_err());
+    }
+
+    #[test]
+    fn an_update_names_the_attributes_it_changes() {
+        let json = r#"{"format_version":"1.2","resource_changes":[
+          {"address":"azurerm_container_app.web","mode":"managed","type":"azurerm_container_app","name":"web","change":{"actions":["update"],
+            "before":{"name":"web","ingress":[{"target_port":80}],"tags":{"a":"1"},"secret":[{"value":"s"}]},
+            "after":{"name":"web","ingress":[{"target_port":8080}],"tags":{"a":"1"},"secret":[{"value":"s"}],"workload_profile_name":null},
+            "after_unknown":{"secret":true}}},
+          {"address":"azurerm_storage_account.store","mode":"managed","type":"azurerm_storage_account","name":"store","change":{"actions":["update"],"before":{"a":1},"after":{"a":1}}}
+        ]}"#;
+        let shown: Vec<String> = read_plan(json)
+            .unwrap()
+            .iter()
+            .map(Change::to_string)
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "update web: azurerm_container_app, changes ingress, secret",
+                "update store: azurerm_storage_account",
+            ]
+        );
     }
 
     #[test]
