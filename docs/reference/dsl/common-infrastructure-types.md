@@ -33,7 +33,9 @@ targets do.
 | `bicep` | Azure | always Azure |
 | `arm` | Azure | always Azure: the same resources as Bicep, written as an ARM template |
 
-Other targets refuse them as `unsupported-resource-type`. GCP is next (issue 151).
+Other targets refuse them as `unsupported-resource-type`. GCP is next (issue 151). The
+on-premises targets `vsphere` and `hyperv` refuse them for now: a `vm` there is written in the
+tool's own types (`virtual_machine`, `virtualMachine`) until issues 151 and 394 map it.
 
 Pulumi makes the Terraform column's resources with Pulumi's tokens and property names
 (`aws:ec2:Vpc` with `cidrBlock`); see the

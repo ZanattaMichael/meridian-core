@@ -56,7 +56,7 @@ rw.yaml:8:7: puppet: resource "a" [unsupported-runtime-condition]: resource carr
 |---|---|
 | `puppet`, `openvox` | a catalog is compiled before it reaches the node |
 | `cloud-init` | it evaluates nothing per resource; the machine applies its user-data once |
-| `terraform`, `opentofu`, `pulumi`, `cloudformation`, `bicep`, `arm`, `hyperv` | there is no node; the tool talks to an API |
+| `terraform`, `opentofu`, `vsphere`, `pulumi`, `cloudformation`, `bicep`, `arm`, `hyperv` | there is no node; the tool talks to an API |
 | `packer` | refused; a step's own `only` or `except` param does this job |
 | `docker`, `kubernetes`, `helm` | nothing to check a condition against while a project or a set of objects is submitted |
 | `podman` | refused; systemd's own `Condition*=` settings under `unit` do this job |

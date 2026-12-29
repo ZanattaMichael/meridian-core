@@ -120,19 +120,19 @@ What the plugin writes:
 flowchart TD
     D["dependsOn in the document"] --> S["Meridian sorts the resources"]
     S --> F["Tool runs a file top to bottom<br/>ansible, chef"]
-    S --> R["Tool orders by declared relationships<br/>puppet, openvox, salt, dsc, terraform, opentofu, pulumi,<br/>cloudformation, bicep, arm, podman"]
+    S --> R["Tool orders by declared relationships<br/>puppet, openvox, salt, dsc, terraform, opentofu, vsphere,<br/>pulumi, cloudformation, bicep, arm, podman"]
     S --> O["Tool has its own rules<br/>docker"]
-    S --> N["Tool does not order<br/>kubernetes"]
+    S --> N["Tool does not order<br/>kubernetes, hyperv"]
     F --> F2["nothing is written:<br/>the resources are emitted in order"]
     R --> R2["the tool's keyword:<br/>require, dependsOn, depends_on, DependsOn, Requires= and After="]
     O --> O2["depends_on between services;<br/>the rest Compose creates first anyway"]
-    N --> N2["Meridian applies the manifests in waves<br/>and waits for each wave"]
+    N --> N2["Meridian orders it: manifests in waves,<br/>Hyper-V steps one by one"]
 ```
 
 | Tool orders by | Targets | What `dependsOn` becomes |
 |---|---|---|
 | position in the file | `ansible`, `chef` | nothing written; the resources are emitted in order |
-| declared relationships | `puppet`, `openvox`, `salt`, `dsc`, `terraform`, `opentofu`, `pulumi`, `cloudformation`, `bicep`, `arm`, `podman` | the tool's own keyword |
+| declared relationships | `puppet`, `openvox`, `salt`, `dsc`, `terraform`, `opentofu`, `vsphere`, `pulumi`, `cloudformation`, `bicep`, `arm`, `podman` | the tool's own keyword |
 | its own rules | `docker` | `depends_on` between services |
 | nothing: Meridian runs the steps | `hyperv` | the order Meridian makes objects in, and removes them last first |
 | the fixed shape of a build | `packer` | the order of the provisioners and the chain of post-processors; a dependency that contradicts the shape is refused |
