@@ -5,6 +5,12 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- Terraform and OpenTofu: an update's plan summary names the top-level attributes it changes,
+  such as `update web: azurerm_container_app, changes ingress, template`; a `drift: none`
+  failure shows them.
+- `meridian test` and `meridian lab`: a false comparison in `assert` shows both sides, as in
+  `assert stages.app.outputs.status == '200': false (left "404", right "200")`
+  ([assertions](testing.md#assertions)).
 - Quick start: `quickstart.sh` (a release file) installs Meridian, uses `terraform` or `tofu` or
   installs OpenTofu, and runs two new commands. [`meridian init`](cli.md#init) writes a starter
   project with one resource that costs nothing on AWS, Azure, Google Cloud or this machine,

@@ -166,6 +166,34 @@ impl Expr {
             .map_err(eval::Failure::into_error)
     }
 
+    /// When the expression is a comparison (`==`, `!=`, `<`, `<=`, `>`,
+    /// `>=`), each side's value as compact JSON, so a false comparison can
+    /// say what it compared. `None` for anything else, or when a side cannot
+    /// be decided.
+    pub fn compared(&self, scope: &Scope) -> Option<(String, String)> {
+        use parse::{Binary, Node};
+        let Node::Binary(
+            Binary::Equal
+            | Binary::NotEqual
+            | Binary::Less
+            | Binary::LessEqual
+            | Binary::Greater
+            | Binary::GreaterEqual,
+            left,
+            right,
+        ) = &self.node
+        else {
+            return None;
+        };
+        let side = |node: &Node| {
+            eval::Evaluator::new(scope)
+                .value(node)
+                .ok()
+                .map(|v| funcs::serde_free_json(&v))
+        };
+        Some((side(left)?, side(right)?))
+    }
+
     /// Decides the expression as a yes or a no. Only a boolean is one: text,
     /// a number or null deciding whether something exists would be a guess.
     pub fn truth(&self, scope: &Scope) -> Result<bool, Error> {

@@ -247,7 +247,8 @@ fn a_failed_verify_still_destroys() {
     );
     assert_eq!(
         failures(&case),
-        "verify: assert stages.network.outputs.address == '10.0.0.6': false"
+        "verify: assert stages.network.outputs.address == '10.0.0.6': false \
+         (left \"10.0.0.5\", right \"10.0.0.6\")"
     );
     assert!(!case_dir(&dir).exists());
 }

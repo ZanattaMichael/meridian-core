@@ -246,7 +246,7 @@ Round-trip test: [`web-vm/`](../../plugins/terraform/testdata/import/web-vm),
 
 | | |
 |---|---|
-| Plan | `terraform init`, then `terraform plan -json -out=meridian.tfplan`, then `terraform show -json` to read it |
+| Plan | `terraform init`, then `terraform plan -json -out=meridian.tfplan`, then `terraform show -json` to read it. An update's summary names the top-level attributes it changes (`azurerm_container_app, changes ingress, template`), never their values |
 | Apply | the same plan, then `terraform apply -json meridian.tfplan`, then `terraform output -json` |
 | Destroy | `terraform init`, `terraform plan -json -destroy -out=meridian.tfplan`, `terraform show -json`, then `terraform apply -json meridian.tfplan`; `plan --destroy` stops after `show` |
 | `MERIDIAN_TERRAFORM` | the program to run, when it is not `terraform` on `PATH`; set it to `tofu` for OpenTofu |

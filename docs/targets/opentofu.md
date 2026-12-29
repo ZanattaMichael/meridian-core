@@ -372,7 +372,7 @@ As on [Terraform](terraform.md#editor-schemas), with `tofu init -backend=false` 
 | Step | Command |
 |---|---|
 | Prepare | writes `main.tofu.json` into the work directory, then `tofu init -input=false` |
-| Plan | `tofu plan -input=false -json -out=meridian.tfplan`, then `tofu show -json meridian.tfplan` to read the changes |
+| Plan | `tofu plan -input=false -json -out=meridian.tfplan`, then `tofu show -json meridian.tfplan` to read the changes. An update's summary names the top-level attributes it changes, never their values |
 | Apply | the plan steps, then `tofu apply -input=false -json meridian.tfplan`, then `tofu output -json` |
 | Outputs | `tofu output -json` |
 

@@ -699,3 +699,24 @@ fn the_same_expression_over_the_same_scope_is_always_the_same_value() {
         }
     }
 }
+
+#[test]
+fn a_comparison_gives_each_side_and_nothing_else_does() {
+    let compared = |text: &str| Expr::parse(text).unwrap().compared(&scope());
+    assert_eq!(
+        compared("data.count == 4"),
+        Some(("3".to_owned(), "4".to_owned()))
+    );
+    assert_eq!(
+        compared("data.region.name != 'eu-west-1'"),
+        Some(("\"eu-west-1\"".to_owned(), "\"eu-west-1\"".to_owned()))
+    );
+    assert_eq!(
+        compared("length(data.ports) < 2"),
+        Some(("3".to_owned(), "2".to_owned()))
+    );
+    assert_eq!(compared("data.install && data.legacy"), None);
+    assert_eq!(compared("contains(data.region.tags, 'c')"), None);
+    // A side that cannot be decided gives nothing.
+    assert_eq!(compared("data.missing == 1"), None);
+}

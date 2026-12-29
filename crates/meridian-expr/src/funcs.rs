@@ -1231,7 +1231,7 @@ fn whole(n: f64) -> Value {
 
 /// Compact JSON that escapes only what JSON requires, so `<` and `&` stay
 /// readable in a file a person will open.
-fn serde_free_json(value: &Value) -> String {
+pub(crate) fn serde_free_json(value: &Value) -> String {
     match value {
         Value::Null => "null".to_owned(),
         Value::Secret(_) => format!("\"{}\"", meridian_value::SENSITIVE),

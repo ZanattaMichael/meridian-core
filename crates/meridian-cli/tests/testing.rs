@@ -240,7 +240,7 @@ fn a_failing_case_says_what_went_wrong_and_the_rest_still_run() {
         "        - document \"network\": file \"files/vm\" does not contain \"nothing\"\n",
         "        - document \"network\": file \"files/vm\" is not the text expected; it holds:\n          10.0.0.9\n",
         "        - document \"nowhere\": no such document in this case (the case has: network, web)\n",
-        "        - web should be refused (assert stages.web.outcome == 'refused')\n",
+        "        - web should be refused (assert stages.web.outcome == 'refused') (left \"compiled\", right \"refused\")\n",
         "        - assert stages.nowhere.outcome == 'x': stages.nowhere is not set (the case has no document called that, or the stage has no such field)\n",
         "        - assert stages.web.outcome: ",
         "  FAIL  a plan with the wrong count (plan, 2 documents)\n",
