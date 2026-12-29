@@ -26,7 +26,7 @@ flowchart TD
     CORE --> ORC["Container orchestration<br/>kind: Infrastructure"]
     CM --> CM1["shared dialect: nine types, and the tool's own beside them<br/>ansible, puppet, openvox, chef, salt, cloud-init"]
     CM --> CM2["native dialect<br/>dsc"]
-    IAC --> IAC1["the tool's own types<br/>terraform, opentofu, pulumi, cloudformation, bicep, arm, packer, hyperv"]
+    IAC --> IAC1["the tool's own types<br/>terraform, opentofu, pulumi, cloudformation, bicep, arm, packer, vsphere, hyperv"]
     CON --> CON1["elements of a project<br/>docker, podman"]
     ORC --> ORC1["API objects<br/>kubernetes, helm"]
 ```

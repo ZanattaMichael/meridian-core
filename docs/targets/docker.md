@@ -698,7 +698,9 @@ no value is an error.
 | Pinned | the schema, to its SHA-256, and the installed Compose's version |
 
 `project` is not in the schema. The real-tool test keeps the compile's attribute names in
-step with it.
+step with it. When GitHub cannot be reached or answers a 5xx or a 429, and no copy is kept,
+that test skips with a `::warning::` annotation; a 404, a parse failure or a removed
+attribute fails it.
 
 ## Running
 

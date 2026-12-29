@@ -327,6 +327,7 @@ pub fn run_selected(
         mode,
         options,
         outputs: BTreeMap::new(),
+        unreadable: BTreeSet::new(),
         secrets: Vec::new(),
         state,
         backend: backend.clone(),
