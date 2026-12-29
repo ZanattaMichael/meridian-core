@@ -18,6 +18,9 @@ pub enum Strategy {
     /// Concatenates arrays from every layer and removes duplicates, keeping
     /// the first occurrence in priority order.
     UniqueArrayMerge,
+    /// Concatenates arrays from every layer in priority order, lowest
+    /// first, keeping repeats.
+    Append,
 }
 
 impl Strategy {
@@ -26,6 +29,7 @@ impl Strategy {
             Strategy::FirstFound => "first-found",
             Strategy::DeepMerge => "deep-merge",
             Strategy::UniqueArrayMerge => "unique-array-merge",
+            Strategy::Append => "append",
         }
     }
 
@@ -34,8 +38,9 @@ impl Strategy {
             "first-found" => Ok(Strategy::FirstFound),
             "deep-merge" => Ok(Strategy::DeepMerge),
             "unique-array-merge" => Ok(Strategy::UniqueArrayMerge),
+            "append" => Ok(Strategy::Append),
             other => Err(format!(
-                "unknown merge strategy {other:?} (expected \"first-found\", \"deep-merge\" or \"unique-array-merge\")"
+                "unknown merge strategy {other:?} (expected \"first-found\", \"deep-merge\", \"unique-array-merge\" or \"append\")"
             )),
         }
     }
@@ -217,7 +222,7 @@ impl Hierarchy {
     }
 }
 
-fn fields<'v>(
+pub(crate) fn fields<'v>(
     value: &'v Value,
     what: &str,
     known: &[&str],
@@ -239,7 +244,7 @@ fn fields<'v>(
     }
 }
 
-fn string(value: &Value, path: &str) -> Result<String, String> {
+pub(crate) fn string(value: &Value, path: &str) -> Result<String, String> {
     match value {
         Value::String(s) => Ok(s.clone()),
         other => Err(format!(

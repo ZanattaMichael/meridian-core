@@ -6,10 +6,12 @@
 //! the same inputs it produces byte-identical output, which is what makes
 //! compilation deterministic downstream.
 
+mod data_doc;
 mod hierarchy;
 mod merge;
 mod resolve;
 
+pub use data_doc::{is_data_document, DataDocument, DataLayer, DataLoader, Source, DATA_KIND};
 pub use hierarchy::{Hierarchy, KeyRule, Scope, Strategy, Strictness};
 pub use resolve::{
     resolve, Data, Error, FsLoader, Kind, Layer, LoadError, Loader, MapLoader, Resolved,

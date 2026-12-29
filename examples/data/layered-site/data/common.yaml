@@ -1,0 +1,6 @@
+project: shop
+host: web.example.com
+packages: [curl, nginx]
+nginx:
+  port: 80
+  workers: 2

@@ -1,0 +1,29 @@
+# The web site, written once. Every value comes from the layers data.yaml
+# lists, merged for the environment and the machine given with --set.
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: site
+spec:
+  target: ansible
+  targetHost:
+    from: inline
+    host: ${{ data.host }}
+  resources:
+    - id: web_pkg
+      type: package
+      params:
+        name: nginx
+    # Every layer's packages, joined and without repeats.
+    - id: package_list
+      type: file
+      params:
+        path: /etc/${{ data.project }}/packages.txt
+        content: ${{ join(data.packages, ' ') }}
+    - id: site_conf
+      type: file
+      params:
+        path: /etc/nginx/conf.d/${{ data.project }}.conf
+        content: |
+          listen ${{ data.nginx.port }};
+          worker_processes ${{ data.nginx.workers }};

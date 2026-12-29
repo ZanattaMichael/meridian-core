@@ -35,6 +35,10 @@ flowchart LR
 
 ## The hierarchy file
 
+A [`Data` document](dsl/data.md) is a hierarchy too: its layers, in order, with its merge
+rules. `compile`, `plan`, `apply` and the other run commands check the rules beside it before
+anything is compiled (decision 0096); `--hierarchy` takes it as it takes `hierarchy.yaml`.
+
 ```yaml
 hierarchy:
   - common.yaml
@@ -55,7 +59,7 @@ strictness: lenient
 | Field | Value |
 |---|---|
 | `hierarchy` | the layer files, **least specific first**, relative to the hierarchy file. A later layer is more specific and wins a merge. `%{name}` is replaced by the variable `name`, given with `--set name=value` on `meridian rules check` |
-| `default.strategy` | how a top-level key merges when `keys` does not say: `first-found` (the default), `deep-merge` or `unique-array-merge` |
+| `default.strategy` | how a top-level key merges when `keys` does not say: `first-found` (the default), `deep-merge`, `unique-array-merge` or `append` |
 | `keys.<key>.strategy` | the strategy for one top-level key |
 | `keys.<key>.dedupKey` | for `unique-array-merge`: the field that identifies an item that is a mapping |
 | `strictness` | `lenient` (the default): a layer file that does not exist is skipped. `strict`: it is an error |
@@ -65,6 +69,7 @@ strictness: lenient
 | `first-found` | replaces the less specific layer's value for that top-level key, whole |
 | `deep-merge` | mappings merge key by key at every depth; anything else is replaced |
 | `unique-array-merge` | lists are joined and repeated items removed |
+| `append` | lists are joined, repeats kept |
 
 ## The rules file
 

@@ -1,0 +1,41 @@
+# Tests for ../layered-site. Run them with `meridian test` from examples/data.
+#
+# The Data document among the documents lays out the layers; each case picks
+# the environment and the machine with `set`, which the layer paths read as
+# %{env} and %{node}.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: layered-site
+  description: Each layer adds to the one before it, key by key where the Data document says deep
+spec:
+  documents: [../layered-site/data.yaml, ../layered-site/site.yaml]
+  cases:
+    - name: production on web07 takes the port from the environment and the workers from the machine
+      set: {env: prod, node: web07}
+      expect:
+        site:
+          outcome: compiled
+          files:
+            playbook.yml:
+              contains:
+                - "listen 443;"
+                - "worker_processes 8;"
+                - "content: curl nginx certbot"
+                - "hosts: web07.example.com"
+    - name: a machine with no file of its own keeps the common values
+      set: {env: dev, node: web01}
+      expect:
+        site:
+          files:
+            playbook.yml:
+              contains:
+                - "listen 8080;"
+                - "worker_processes 2;"
+                - "content: curl nginx"
+                - "hosts: web.example.com"
+    - name: a set value still wins over every layer
+      set: {env: prod, node: web07, nginx: {port: 8443}}
+      assert:
+        - contains(stages.site.files['playbook.yml'], 'listen 8443;')
+        - contains(stages.site.files['playbook.yml'], 'worker_processes 8;')

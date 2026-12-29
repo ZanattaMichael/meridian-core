@@ -62,3 +62,18 @@ fn identity(item: &Value, dedup_key: &str) -> Result<String, String> {
         )),
     }
 }
+
+/// Concatenates `values` in priority order, keeping repeats.
+pub(crate) fn append(values: Vec<Value>) -> Result<Vec<Value>, String> {
+    let mut out = Vec::new();
+    for value in values {
+        let Value::List(items) = value else {
+            return Err(format!(
+                "append requires every layer to provide an array, got {}",
+                value.describe()
+            ));
+        };
+        out.extend(items);
+    }
+    Ok(out)
+}
