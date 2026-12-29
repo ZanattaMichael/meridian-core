@@ -5,6 +5,8 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- `vsphere` and `hyperv` are marked experimental: neither has run against a real vCenter or
+  Hyper-V host yet. Every compile warns so, and the README, target pages and graphics say it.
 - Terraform and OpenTofu: an update's plan summary names the top-level attributes it changes,
   such as `update web: azurerm_container_app, changes ingress, template`; a `drift: none`
   failure shows them.

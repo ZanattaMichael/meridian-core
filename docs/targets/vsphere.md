@@ -6,6 +6,9 @@ Compiles an Infrastructure document for VMware vSphere and runs it with `tofu`, 
 [hashicorp/vsphere provider](https://registry.terraform.io/providers/hashicorp/vsphere/latest/docs).
 It is the [`opentofu`](opentofu.md) target with vSphere's types, its endpoint and its login.
 
+> **Experimental.** Not yet tested against a real vCenter: its tests run against vcsim, VMware's
+> vCenter simulator, only. Every compile warns so. Review the plan before you apply it.
+
 ## What it does and does not support
 
 | | |
