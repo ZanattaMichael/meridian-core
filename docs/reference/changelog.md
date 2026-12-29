@@ -5,6 +5,9 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- `meridian test` and `meridian lab`: a false comparison in `assert` shows both sides, as in
+  `assert stages.app.outputs.status == '200': false (left "404", right "200")`
+  ([assertions](testing.md#assertions)).
 - `meridian lab run`: its first line gives the cell count and `spec.concurrency`
   (`run l1, 3 cells, 1 at a time`); it gave the cell count as the concurrency.
 - New target [`vsphere`](../targets/vsphere.md): an Infrastructure document for VMware vSphere,

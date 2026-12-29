@@ -87,7 +87,7 @@ A failing case:
 tests/site.test.yaml (site)
   FAIL  dev compiles nginx and the message (compile, 1 document)
         - document "web": file "playbook.yml" does not contain "welcome to dev"
-        - assert length(keys(stages.web.files)) == 1: false
+        - assert length(keys(stages.web.files)) == 1: false (left 2, right 1)
 1 case: 1 failed
 ```
 
@@ -187,7 +187,7 @@ tests/site.test.yaml (site)
         provision: ok
         verify: FAIL
         destroy: ok
-        - verify: assert stages.network.outputs.address != '': false
+        - verify: assert stages.network.outputs.address != '': false (left "", right "")
 1 case: 1 failed
 ```
 
@@ -318,7 +318,8 @@ assert:
 Same language as `when`, checked on read. Names: `stages` ([below](#what-stages-holds)),
 `endpoints` (in a lifecycle case, [what each endpoint reported](#endpoints)) and `data` (the
 case's data). A non-boolean result or an unset path is an error (use
-`defined()`).
+`defined()`). A false comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`) shows each side as JSON,
+`(left "404", right "200")`, cut at 200 characters; a sensitive output shows masked.
 
 ## What `stages` holds
 

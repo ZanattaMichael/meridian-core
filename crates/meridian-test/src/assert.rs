@@ -233,15 +233,33 @@ pub(crate) fn check(
         for assertion in &case.assert {
             match assertion.expr.truth(&scope) {
                 Ok(true) => {}
-                Ok(false) => failures.push(match &assertion.message {
-                    Some(message) => format!("{message} (assert {})", assertion.text),
-                    None => format!("assert {}: false", assertion.text),
-                }),
+                Ok(false) => {
+                    // A false comparison says what it compared, cut short.
+                    let compared = assertion
+                        .expr
+                        .compared(&scope)
+                        .map(|(left, right)| {
+                            format!(" (left {}, right {})", short(&left), short(&right))
+                        })
+                        .unwrap_or_default();
+                    failures.push(match &assertion.message {
+                        Some(message) => format!("{message} (assert {}){compared}", assertion.text),
+                        None => format!("assert {}: false{compared}", assertion.text),
+                    })
+                }
                 Err(e) => failures.push(format!("assert {}: {e}", assertion.text)),
             }
         }
     }
     failures
+}
+
+/// A value as a failure line shows it: at most 200 characters.
+fn short(text: &str) -> String {
+    match text.char_indices().nth(200) {
+        Some((at, _)) => format!("{}...", &text[..at]),
+        None => text.to_owned(),
+    }
 }
 
 fn expectations(name: &str, expect: &Expect, report: &StageReport, failures: &mut Vec<String>) {
