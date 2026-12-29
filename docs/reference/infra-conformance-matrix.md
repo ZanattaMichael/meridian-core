@@ -127,14 +127,14 @@ The configuration management types have [their own matrix](conformance-matrix.md
 
 ## `kubernetesCluster`
 
-| Document | same | terraform (aws) | terraform (azure) | terraform (gcp) | opentofu (aws) | opentofu (azure) | opentofu (gcp) | pulumi (aws) | pulumi (azure) | cloudformation | bicep | arm |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| one pool and no subnet | no | `missing-param` | ok | ok | `missing-param` | ok | ok | `missing-param` | ok | `missing-param` | ok | ok |
-| one subnet, private, a version and tags | no | `missing-param` | ok | ok | `missing-param` | ok | ok | `missing-param` | ok | `missing-param` | ok | ok |
-| two subnets and two pools, one that scales | no | ok | `unsupported-param` | `unsupported-param` | ok | `unsupported-param` | `unsupported-param` | ok | `unsupported-param` | ok | `unsupported-param` | `unsupported-param` |
-| the API's endpoint and certificate authority as outputs | no | `missing-param` | ok | ok | `missing-param` | ok | ok | `missing-param` | `invalid-reference` | `missing-param` | `invalid-reference` | `invalid-reference` |
-| no pools | yes | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` |
-| a pool name with an underscore | yes | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` |
-| min without max | yes | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` |
-| a version that is not a minor version | yes | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` |
+| Document | same | terraform (aws) | terraform (azure) | terraform (gcp) | opentofu (aws) | opentofu (azure) | opentofu (gcp) | pulumi (aws) | pulumi (azure) | pulumi (gcp) | cloudformation | bicep | arm |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| one pool and no subnet | no | `missing-param` | ok | ok | `missing-param` | ok | ok | `missing-param` | ok | `unsupported-resource-type` | `missing-param` | ok | ok |
+| one subnet, private, a version and tags | no | `missing-param` | ok | ok | `missing-param` | ok | ok | `missing-param` | ok | `unsupported-resource-type` | `missing-param` | ok | ok |
+| two subnets and two pools, one that scales | no | ok | `unsupported-param` | `unsupported-param` | ok | `unsupported-param` | `unsupported-param` | ok | `unsupported-param` | `unsupported-resource-type` | ok | `unsupported-param` | `unsupported-param` |
+| the API's endpoint and certificate authority as outputs | no | `missing-param` | ok | ok | `missing-param` | ok | ok | `missing-param` | `invalid-reference` | `unsupported-resource-type` | `missing-param` | `invalid-reference` | `invalid-reference` |
+| no pools | yes | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` |
+| a pool name with an underscore | yes | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` |
+| min without max | yes | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` |
+| a version that is not a minor version | yes | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` |
 
