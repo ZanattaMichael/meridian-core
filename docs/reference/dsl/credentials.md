@@ -261,7 +261,7 @@ spec:
 | `type` | `server` | Credential types | Target |
 |---|---|---|---|
 | `vcenter` | a vCenter Server | `usernamePassword` (needs `allowPassword: true`) | [`vsphere`](../../targets/vsphere.md) |
-| `hyperv` | a Hyper-V host | `usernamePassword`, `certificate` | none yet (issue 394) |
+| `hyperv` | a Hyper-V host | `usernamePassword`, `certificate` | none yet: the [`hyperv`](../../targets/hyperv.md#reaching-the-host) target refuses an endpoint and reaches a host by its `host` setting, as the identity Meridian runs as (issue 394) |
 
 - `server` is a host name or an IP address, optionally `:port`, with no
   scheme. It is written as is, never interpolated, and required for these
