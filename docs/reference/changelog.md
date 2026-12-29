@@ -13,6 +13,13 @@ and protocol numbers are on that page.
   part 1). Both say that logs stay on the machine. `meridian bug-report --show` prints what the
   archive would hold and writes nothing; the archive writes the home directory `~`
   ([quick start](../quickstart/quickstart.md)).
+- New target [`hyperv`](../targets/hyperv.md): an Infrastructure document for a Hyper-V host,
+  with the types `vmSwitch`, `vhd` and `virtualMachine`. Meridian plans it from what Hyper-V's
+  cmdlets report and applies it through `pwsh`; apply waits for each running machine's address,
+  and destroy removes objects last first, keeping a `vhd` the document only uses
+  ([decision 0077](../decisions/0077-hyper-v-is-planned-by-meridian-from-its-own-cmdlets.md)).
+- The infrastructure as code reference compares the two on-premises targets, `vsphere` and
+  `hyperv` ([virtual machines on your own hosts](dsl/infrastructure-as-code.md#virtual-machines-on-your-own-hosts)).
 - `meridian lab run`: its first line gives the cell count and `spec.concurrency`
   (`run l1, 3 cells, 1 at a time`); it gave the cell count as the concurrency.
 - New target [`vsphere`](../targets/vsphere.md): an Infrastructure document for VMware vSphere,

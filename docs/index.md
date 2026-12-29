@@ -5,9 +5,9 @@
   <img src="branding/banner/meridian-banner-light-animated.svg" alt="Meridian: one DSL for everything" width="100%">
 </picture>
 
-Meridian is one declarative language that compiles to Ansible, Puppet, Chef, DSC,
-cloud-init, Terraform, CloudFormation, Bicep, ARM templates, Pulumi, Docker Compose,
-Kubernetes and Helm, then runs the chosen tool to plan and apply it. A target that cannot do
+Meridian is one declarative language that compiles to Ansible, Puppet, OpenVox, Chef, Salt,
+DSC, cloud-init, Terraform, OpenTofu, CloudFormation, Bicep, ARM templates, Pulumi, Packer,
+VMware vSphere, Hyper-V, Docker Compose, Podman, Kubernetes and Helm, then runs the chosen tool to plan and apply it. A target that cannot do
 what a document asks refuses it at compile time.
 
 <p align="center"><img src="graphics/meridian-architecture.svg" alt="Meridian architecture: documents go into the core, the core speaks to one plugin per target over the plugin protocol, and each plugin drives its own tool" width="100%"></p>
@@ -26,6 +26,7 @@ Latest release: **0.2.0**. [What changed, and how to upgrade from 0.1.0](referen
 | [Worked workflows](quickstart/workflows.md) | eight workflows across every target |
 | [Deploying a platform across tools](operations/deploying-a-platform.md) | Bicep, AKS, Kubernetes, DSC and Ansible in one workflow, run from Meridian's container image |
 | [Importing existing configuration](operations/importing.md) | `meridian import` |
+| [Virtual machines on your own hosts](reference/dsl/infrastructure-as-code.md#virtual-machines-on-your-own-hosts) | vSphere and Hyper-V compared |
 | [Adopting what exists](reference/dsl/resources.md#adopting-what-exists) | `adopt` an existing thing instead of creating another |
 | [Moving a document to another tool](operations/retargeting.md) | `meridian retarget` |
 | [Destroying what was applied](operations/destroying.md) | `meridian destroy` |
