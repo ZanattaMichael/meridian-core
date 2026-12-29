@@ -496,6 +496,32 @@ What was signed (`name`, `version`, `keyId`, `integrity`, `wrote`), packed
 `schemas/output/module-pack.schema.json`,
 `schemas/output/module-push.schema.json`.
 
+### `explain`
+
+`key` (as `data.<path>`), `value` (the merged value), `merge` (the strategy of
+its top-level key: `replace`, `deep`, `append` or `append, unique`), `document`
+(the `Data` document's `name` and `file`, `null` without one) and `layers`: each
+layer that sets the key, least specific first, with `layer` (its name, or
+`--data FILE` and `--set`), `path` (its file, empty for the command line) and
+`value`. Schema: `schemas/output/explain.schema.json`.
+
+```json
+{
+  "command": "explain",
+  "ok": true,
+  "key": "data.nginx.port",
+  "value": 443,
+  "merge": "deep",
+  "document": { "name": "site", "file": "site/data.yaml" },
+  "layers": [
+    { "layer": "common", "path": "data/common.yaml", "value": 80 },
+    { "layer": "environment", "path": "data/environment/prod.yaml", "value": 443 }
+  ]
+}
+```
+
+A key no layer sets is an [error](#when-the-command-fails-before-it-has-a-result).
+
 ### `rules check`
 
 `rulesFile` (`null` when there is none), `rules` (how many), `layers` (each

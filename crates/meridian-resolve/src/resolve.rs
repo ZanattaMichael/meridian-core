@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use meridian_ir::Value;
 
 use crate::hierarchy::{Hierarchy, Scope, Strategy, Strictness};
-use crate::merge::{deep_merge, unique_array_merge};
+use crate::merge::{append, deep_merge, unique_array_merge};
 
 /// One layer's contents, or a fully resolved result. Ordered by key.
 pub type Data = BTreeMap<String, Value>;
@@ -222,6 +222,11 @@ pub fn resolve(h: &Hierarchy, scope: &Scope, loader: &dyn Loader) -> Result<Reso
                 unique_array_merge(values, dedup_key)
                     .map_err(|e| Error::new(Kind::Merge, format!("resolve: key {key:?}: {e}")))?,
             )),
+            Strategy::Append => {
+                Some(Value::List(append(values).map_err(|e| {
+                    Error::new(Kind::Merge, format!("resolve: key {key:?}: {e}"))
+                })?))
+            }
         };
         if let Some(value) = merged {
             out.insert(key, value);

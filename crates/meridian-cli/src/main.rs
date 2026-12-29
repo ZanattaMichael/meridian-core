@@ -369,6 +369,19 @@ fn run() -> ExitCode {
             rules,
             plugins,
         } => list_plugins(&plugins, settings, rules),
+        Command::Explain {
+            key,
+            files,
+            data,
+            set,
+            state_dir,
+        } => explain(&ExplainQuery {
+            key: &key,
+            files: &files,
+            data: &data,
+            set: &set,
+            state_dir: &state_dir,
+        }),
         Command::Rules {
             command:
                 RulesCommand::Check {

@@ -15,9 +15,11 @@ fn is_data(file: &Path) -> bool {
         .is_some_and(|name| name.ends_with(".data.yaml"))
 }
 
-/// Every example: each document file under `examples/<topic>/`, and each
+/// Every example: each document file under `examples/<topic>/`, each
 /// directory under `examples/workflow/`, which is one workflow written one
-/// file per stage and given to a command as the directory (decision 0085).
+/// file per stage and given to a command as the directory (decision 0085),
+/// and each directory under `examples/data/`, a repository whose Data
+/// document lays out its data files (decision 0096).
 fn examples() -> Vec<PathBuf> {
     let mut found = Vec::new();
     for directory in fs::read_dir(repo_root().join("examples")).unwrap() {
@@ -25,7 +27,7 @@ fn examples() -> Vec<PathBuf> {
         if !directory.is_dir() {
             continue;
         }
-        let workflows = directory.ends_with("workflow");
+        let workflows = directory.ends_with("workflow") || directory.ends_with("data");
         for file in fs::read_dir(&directory).unwrap() {
             let file = file.unwrap().path();
             let document = file.extension().is_some_and(|e| e == "yaml") && !is_data(&file);

@@ -9,6 +9,10 @@ use crate::types::*;
 use meridian_value::Value;
 use meridian_yaml::scalar::Scalar;
 
+/// The `kind` of a document that layers the data (decision 0096). The
+/// document parsers skip it: `meridian_resolve::DataDocument` reads it.
+pub const DATA_KIND: &str = "Data";
+
 /// Reads `path` and parses every document it contains. The file extension is
 /// not trusted: the content decides between JSON and YAML.
 pub fn parse_file(path: impl AsRef<Path>) -> Result<Vec<Document>, ErrorList> {
@@ -362,6 +366,11 @@ impl Decoder<'_> {
         let api_version = self.string(root.child("apiVersion"), "apiVersion");
         let kind = self.string(root.child("kind"), "kind");
         let unsupported = VersionTable::builtin().check(&api_version).err();
+        // A `Data` document says how the data is layered, not what to make;
+        // the command reads it on its own (decision 0096).
+        if kind == DATA_KIND && unsupported.is_none() {
+            return None;
+        }
         let kind = match (api_version.as_str(), kind.as_str()) {
             ("", _) => Err(("apiVersion", "missing required field".to_owned())),
             (_, _) if unsupported.is_some() => Err((

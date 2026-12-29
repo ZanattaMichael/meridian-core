@@ -173,14 +173,14 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
             )));
         }
     }
-    let mut data = read_data(&data_files, &workflow.state.state_dir)?;
-    if data.contains_key(reserved) {
-        return Err(Failure::Message(format!(
-            "a --data file sets {reserved}, which is Meridian's own key; give the run id with \
-             --run-id"
-        )));
-    }
-    apply_sets(&mut data, &sets)?;
+    let data_document = find_data_document(&files, &workflow.state.state_dir)?;
+    let data = run_data(
+        data_document.as_ref(),
+        &data_files,
+        &sets,
+        &workflow.state.state_dir,
+        Some("give the run id with --run-id"),
+    )?;
     if selected(&bundle, &selector, &data) == 0 {
         // Doing nothing and reporting success would read as "all applied".
         return Err(Failure::Message(format!(

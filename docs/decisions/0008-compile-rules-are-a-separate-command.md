@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Area | Compile rules |
-| Status | **proposed**: made during the work and merged, not yet accepted or changed by the owner |
+| Status | **superseded** by [0096](0096-a-data-document-lays-out-the-layers-and-how-each-key-merges.md): a run that reads a Data document checks its compile rules |
 | Made in | PR 64 |
 | Where it shows | [Compile rules reference](../reference/compile-rules.md) |
 

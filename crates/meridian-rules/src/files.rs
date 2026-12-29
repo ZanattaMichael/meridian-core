@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use meridian_resolve::{FsLoader, Hierarchy, Scope};
+use meridian_resolve::{is_data_document, DataDocument, FsLoader, Hierarchy, Loader, Scope};
 
 use crate::{enforce, load, Error, Kind, Layer, Loaded, Refusal, Rules};
 
@@ -30,10 +30,15 @@ pub struct Checked {
     pub rules: Option<(PathBuf, Rules)>,
     /// Each layer's path and group, in order, for a report.
     pub groups: Vec<(String, String)>,
+    /// With a `Data` document, each layer's expanded path and its name, least
+    /// specific first. Empty for a `hierarchy.yaml`.
+    pub names: Vec<(String, String)>,
 }
 
 /// Reads the hierarchy file and its rules file from disk, loads the layers
-/// and enforces the rules.
+/// and enforces the rules. The hierarchy file is a `hierarchy.yaml` or a
+/// `kind: Data` document (decision 0096); a stream that holds one `Data`
+/// document among other documents is read for that one.
 pub fn check_files(
     files: &Files,
     scope: &Scope,
@@ -46,15 +51,98 @@ pub fn check_files(
             format!("reading the hierarchy file {name}: {e}"),
         )
     })?;
-    let hierarchy = Hierarchy::parse(&name, &raw).map_err(Error::from)?;
     let root = match files.hierarchy.parent() {
         Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
         _ => PathBuf::from("."),
     };
-    let loader = FsLoader::new(&root);
+    let data_documents = data_documents(&name, &raw)?;
+    match data_documents.as_slice() {
+        [] => {
+            let hierarchy = Hierarchy::parse(&name, &raw).map_err(Error::from)?;
+            let loader = FsLoader::new(&root);
+            check_with(
+                files,
+                &hierarchy,
+                &loader,
+                &root,
+                None,
+                Vec::new(),
+                scope,
+                command_line,
+            )
+        }
+        [document] => check_data(files, document, &root, scope, command_line),
+        more => Err(Error::new(
+            Kind::Hierarchy,
+            format!("{name} holds {} Data documents; give one", more.len()),
+        )
+        .into()),
+    }
+}
 
-    let rules_path = match &files.rules {
-        Some(path) => Some(path.clone()),
+/// Every `kind: Data` document in a stream. A stream that is not YAML or
+/// JSON is left to the hierarchy parser to report.
+pub fn data_documents(name: &str, raw: &[u8]) -> Result<Vec<DataDocument>, Error> {
+    // Every command reads every document file through here, so a file that
+    // cannot hold one is not parsed a second time.
+    if !raw.windows(4).any(|w| w == b"Data") {
+        return Ok(Vec::new());
+    }
+    let Ok(values) = meridian_ir::parse_stream(name, raw) else {
+        return Ok(Vec::new());
+    };
+    values
+        .iter()
+        .filter(|value| is_data_document(value))
+        .map(|value| {
+            DataDocument::from_value(value)
+                .map_err(|e| Error::new(Kind::Hierarchy, format!("{name}: {e}")))
+        })
+        .collect()
+}
+
+/// Loads a `Data` document's layers, with the command line's over them, and
+/// enforces the rules: `spec.rules` when it names a file, otherwise
+/// `rules.yaml` beside the document. `files.hierarchy` is the document's file.
+pub fn check_data(
+    files: &Files,
+    document: &DataDocument,
+    root: &Path,
+    scope: &Scope,
+    command_line: &[Layer],
+) -> Result<Checked, Refusal> {
+    let loader = document.loader(root, scope).map_err(Error::from)?;
+    let names = document.names(scope).map_err(Error::from)?;
+    let rules = files
+        .rules
+        .clone()
+        .or_else(|| document.rules.as_ref().map(|path| root.join(path)));
+    check_with(
+        files,
+        &document.hierarchy,
+        &loader,
+        root,
+        rules,
+        names,
+        scope,
+        command_line,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_with(
+    files: &Files,
+    hierarchy: &Hierarchy,
+    loader: &dyn Loader,
+    root: &Path,
+    rules: Option<PathBuf>,
+    names: Vec<(String, String)>,
+    scope: &Scope,
+    command_line: &[Layer],
+) -> Result<Checked, Refusal> {
+    let name = files.hierarchy.to_string_lossy();
+    let rules_path = match rules.or_else(|| files.rules.clone()) {
+        Some(path) => Some(path),
         None => Some(root.join(RULES_FILE)).filter(|p| p.is_file()),
     };
     let Some(rules_path) = rules_path else {
@@ -68,11 +156,12 @@ pub fn check_files(
             )
             .into());
         }
-        let loaded = load(&hierarchy, scope, &loader, command_line)?;
+        let loaded = load(hierarchy, scope, loader, command_line)?;
         return Ok(Checked {
             groups: Vec::new(),
             loaded,
             rules: None,
+            names,
         });
     };
 
@@ -102,7 +191,7 @@ pub fn check_files(
         }
     }
 
-    let loaded = enforce(&rules, &hierarchy, scope, &loader, command_line)?;
+    let loaded = enforce(&rules, hierarchy, scope, loader, command_line)?;
     let groups = loaded
         .layers
         .iter()
@@ -118,6 +207,7 @@ pub fn check_files(
         loaded,
         rules: Some((rules_path, rules)),
         groups,
+        names,
     })
 }
 

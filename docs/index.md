@@ -68,7 +68,7 @@ Latest release: **0.2.0**. [What changed, and how to upgrade from 0.1.0](referen
 | [The `meridian` command](reference/cli.md) | commands, options, exit status |
 | [Machine-readable output](reference/cli-json.md) | `--output json` |
 | [The Meridian language](reference/dsl/index.md) | every document field |
-| Language items | [resources](reference/dsl/resources.md), [`dependsOn`](reference/dsl/dependson.md), [`notifies`](reference/dsl/notifies.md), [conditions](reference/dsl/conditions.md), [references](reference/dsl/references.md), [outputs and hand-offs](reference/dsl/outputs-and-hand-offs.md) |
+| Language items | [resources](reference/dsl/resources.md), [`dependsOn`](reference/dsl/dependson.md), [`notifies`](reference/dsl/notifies.md), [conditions](reference/dsl/conditions.md), [references](reference/dsl/references.md), [outputs and hand-offs](reference/dsl/outputs-and-hand-offs.md), [layered data](reference/dsl/data.md) |
 | Language by segment | [configuration management](reference/dsl/configuration-management.md), [infrastructure as code](reference/dsl/infrastructure-as-code.md), [containerization](reference/dsl/containerization.md), [container orchestration](reference/dsl/container-orchestration.md) |
 | [Common infrastructure types](reference/dsl/common-infrastructure-types.md) | `network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore`, `dnsRecord` |
 | [Resource types](reference/resource-types.md) | the nine shared configuration management types |
