@@ -22,7 +22,7 @@ Infrastructure output still finds that output, because the Infrastructure is not
 
 | Target | Destroy |
 |---|---|
-| `terraform`, `opentofu` | `plan -destroy -out=…`, then `apply` of that plan |
+| `terraform`, `opentofu`, `vsphere` | `plan -destroy -out=…`, then `apply` of that plan |
 | `pulumi` | `stack export` for the preview, then `pulumi destroy`; the stack is kept |
 | `cloudformation` | `list-stack-resources` for the preview, then `delete-stack` |
 | `kubernetes` | `kubectl delete --wait` of the manifests' objects |

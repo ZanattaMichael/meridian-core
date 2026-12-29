@@ -540,9 +540,18 @@ fn the_compose_schema_is_exported_and_agrees_with_the_checked_attributes() {
         vec![graph_from_text("site.yaml", text, "docker")],
     );
     let log = KeptLog::default();
-    let export = ComposeSchemas::from_env()
-        .export(&request, &log)
-        .unwrap_or_else(|e| panic!("{e}\n{}", log.text().join("\n")));
+    let export = match ComposeSchemas::from_env().export(&request, &log) {
+        Ok(export) => export,
+        // The publisher is down or unreachable and a fresh job keeps no
+        // copy: the test cannot hold the attributes to anything, so it
+        // skips with an annotation. A 404, a parse failure or a drift
+        // still fails.
+        Err(e) if meridian_sdk::fetch::unavailable(&e) => {
+            eprintln!("\n::warning::skipped the Compose schema check: {}", e.msg);
+            return;
+        }
+        Err(e) => panic!("{e}\n{}", log.text().join("\n")),
+    };
     assert_eq!(export.tool, "compose");
     assert!(
         export.pins.contains_key("compose-spec"),

@@ -512,7 +512,7 @@ def plugin_categories() -> str:
     p.append(card(40, 312, 320, 100, "kind: Workflow", ["in what order, on what, with what gates?", "steps over the other documents;", "an engine's job runs each step"], PIPE, 18, 13.5))
     p.append(heading(560, 40, "Five categories a plugin can declare"))
     cats = [
-        ("Infrastructure as code", IAC, "terraform, opentofu, cloudformation, bicep, arm, pulumi, packer, vsphere, hyperv", 52),
+        ("Infrastructure as code", IAC, "terraform, opentofu, cloudformation, bicep, arm, pulumi, packer", 52),
         ("Containers", CON, "docker takes either kind; podman", 122),
         ("Orchestration", ORC, "kubernetes, helm, nomad", 192),
         ("Configuration management", CM, "ansible, puppet, openvox, chef, salt, dsc, cloud-init", 262),
@@ -523,6 +523,8 @@ def plugin_categories() -> str:
         p.append(f'<rect x="560" y="{y}" width="5" height="56" rx="2.5" fill="{colour}"/>')
         p.append(text(590, y + 24, label, 16, 700, colour, "start"))
         p.append(text(590, y + 45, members, 13, 400, TEXT_SOFT, "start", mono=True))
+    # The on-premises virtualization targets, on the infrastructure row's title line.
+    p.append(text(1140, 76, "on premises: vsphere, hyperv", 13, 600, IAC, "end", mono=True))
     # Infrastructure reaches three categories; ResourceSet one, plus docker; Workflow the pipelines.
     p.append(flow("M360 102C460 102 460 80 560 80", IAC, delay=0, seconds=2.4))
     p.append(flow("M360 102C460 102 460 150 560 150", IAC, delay=0.6, seconds=2.4))
@@ -840,8 +842,8 @@ def adopt_flow() -> str:
     p.append(lines(80, 112, ["- id: logs", "  type: aws_s3_bucket", "  adopt: example-logs", "  params:", "    bucket: example-logs"], 12.5, TEXT_SOFT, "start", mono=True))
     p.append(heading(400, 48, "What the target says it does with adopt"))
     kinds = [
-        ("import", ["compiled into the tool's own import:", "an import block, Pulumi's import", "option. The first plan says adopt,", "the apply puts it in the state"], IAC, "Terraform · OpenTofu · Pulumi"),
-        ("converge", ["accepted with a warning, and", "changes nothing: the tool keeps", "no state and makes the thing what", "the document says either way"], CM, "Ansible · Puppet · Chef · Salt · DSC · Kubernetes · Bicep · ARM"),
+        ("import", ["compiled into the tool's own import:", "an import block, Pulumi's import", "option. The first plan says adopt,", "the apply puts it in the state"], IAC, "Terraform · OpenTofu · vSphere · Pulumi"),
+        ("converge", ["accepted with a warning, and", "changes nothing: the tool keeps", "no state and makes the thing what", "the document says either way"], CM, "Ansible · Puppet · Chef · Salt · DSC · Kubernetes · Bicep · ARM · Hyper-V"),
         ("replace", ["the tool cannot take the thing", "as it is, so Meridian removes it", "and makes it again from the", "document; the plan reports adopt"], CON, "Docker, and Podman next; the author writes adopt: replace"),
         ("none", ["refused by the core before the", "plugin is asked, so no tool", "creates a second thing beside", "the one that exists"], RED, "every other target, and any plugin built before adopt"),
     ]
@@ -860,6 +862,37 @@ def adopt_flow() -> str:
     p.append(text(1200, 346, "an import that also changes the thing is reported as the change", 11.5, 400, TEXT_SOFT))
     p.append(caption(W, H, "One field moves between tools: a stateful tool imports the thing, a converging tool already takes it as it finds it, a replacing tool remakes it."))
     return doc(W, H, "adopt: a resource names the tool's identifier of a thing that exists; a stateful target compiles it into the tool's import and the plan reports adopt, a converging target accepts it and changes nothing, a replacing target removes the existing thing and makes it again from the document, and any other target is refused before its plugin is asked", "".join(p))
+
+
+def virtualization_flow() -> str:
+    """Virtual machines on premises: vSphere through OpenTofu, Hyper-V planned by Meridian."""
+    W, H = 1440, 560
+    p: list[str] = []
+    p.append(heading(40, 44, "One Infrastructure document"))
+    p.append(card(40, 60, 260, 120, "target: vsphere", ["endpoint: vcenter + server", "type: virtual_machine"], IAC, 17, 12.5))
+    p.append(card(40, 290, 260, 120, "target: hyperv", ["host setting, or this machine", "type: virtualMachine"], IAC, 17, 12.5))
+    p.append(heading(360, 44, "Compiled to"))
+    p.append(card(360, 60, 260, 120, "main.tofu.json", ["hashicorp/vsphere types,", "vsphere_ added; the server", "in the provider block"], IAC, 16, 12.5))
+    p.append(card(360, 290, 260, 120, "hyperv.json", ["the desired state, beside", "meridian-hyperv.ps1, the same", "script for every document"], IAC, 16, 12.5))
+    p.append(heading(680, 44, "Planned and applied by"))
+    p.append(card(680, 60, 260, 120, "tofu", ["OpenTofu plans; the login", "in VSPHERE_USER and", "VSPHERE_PASSWORD, never a file"], IAC, 16, 12.5))
+    p.append(card(680, 290, 260, 120, "Meridian + pwsh", ["the script reads the host,", "Meridian diffs and plans,", "the cmdlets apply the steps"], IAC, 16, 12.5))
+    p.append(heading(1000, 44, "On"))
+    p.append(card(1000, 60, 200, 120, "vCenter Server", ["machines cloned", "from a template"], WHITE, 16, 12.5))
+    p.append(card(1000, 290, 200, 120, "Hyper-V host", ["switches, disks,", "machines"], WHITE, 16, 12.5))
+    for y, d in ((120, 0), (350, 0.6)):
+        p.append(flow(f"M300 {y}L360 {y}", IAC, delay=d, seconds=2.2))
+        p.append(flow(f"M620 {y}L680 {y}", IAC, delay=d + 0.4, seconds=2.2))
+        p.append(flow(f"M940 {y}L1000 {y}", IAC, delay=d + 0.8, seconds=2.2))
+    p.append(card(1240, 175, 170, 120, "targetHost", ["the address,", "to a ResourceSet:", "dsc, ansible, ..."], CM, 16, 12.5))
+    p.append(flow("M1200 120C1225 120 1225 205 1240 205", CM, delay=1.2, seconds=2.4))
+    p.append(flow("M1200 350C1225 350 1225 265 1240 265", CM, delay=1.6, seconds=2.4))
+    p.append(chip(1000, 205, 200, "${web.default_ip_address}", IAC, 26, 11, True))
+    p.append(chip(1000, 245, 200, "${web.privateAddress}", IAC, 26, 11, True))
+    p.append(chip(40, 440, 260, "packer: builds the template", IAC, 30, 12.5))
+    p.append(text(320, 460, "the image a vSphere clone or a Hyper-V differencing disk starts from", 13, 400, TEXT_SOFT, "start"))
+    p.append(caption(W, H, "Common types (vm, network, disk) are not mapped to either yet; each document uses its tool's own types."))
+    return doc(W, H, "Virtual machines on premises: a vsphere document compiles to main.tofu.json and is planned and applied by tofu against a vCenter Server; a hyperv document compiles to hyperv.json and a fixed script that Meridian plans from what the host reports and applies with Hyper-V's cmdlets; each machine's address goes to a ResourceSet's targetHost, and Packer builds the template both start from", "".join(p))
 
 
 def retarget_flow() -> str:
@@ -956,6 +989,7 @@ GRAPHIC_FILES = {
     "meridian-analyzers-flow.svg": analyzers_flow,
     "meridian-schema-bundles.svg": schema_bundles,
     "meridian-adopt.svg": adopt_flow,
+    "meridian-virtualization.svg": virtualization_flow,
     "meridian-retarget.svg": retarget_flow,
     "meridian-troubleshooting.svg": troubleshooting_flow,
 }

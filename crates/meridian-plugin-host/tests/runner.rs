@@ -670,7 +670,7 @@ fn a_fact_gather_that_does_not_answer_is_stopped_by_its_deadline() {
             .unwrap_err(),
     );
     assert!(
-        err.to_string().contains("no answer within"),
+        err.to_string().contains("no answer to facts after"),
         "the deadline is reported: {err}"
     );
     assert!(

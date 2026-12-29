@@ -71,6 +71,7 @@ The attribute after the first name is checked by the tool when it plans.
 | Target | `${id}` | `${id.path}` | Inside longer text | Not a path |
 |---|---|---|---|---|
 | `terraform`, `opentofu` | the resource's address | an attribute: `aws_instance.web.public_ip`, or `data.aws_ami.ubuntu.id` for a data source | Terraform interpolation | Terraform's expression language |
+| `vsphere` | as `opentofu`, with the prefix added: `${dc.id}` is `data.vsphere_datacenter.dc.id` | as `opentofu` | as `opentofu` | as `opentofu` |
 | `cloudformation` | `Ref` | `Fn::GetAtt` | `Fn::Sub` | pseudo parameters: `${AWS::Region}` |
 | `bicep` | the symbolic name | a property read | Bicep interpolation | Bicep's expression language: `${resourceGroup().location}` |
 | `arm` | `resourceId(...)` | the resource's `id`, `name`, `type`, `apiVersion`, or a path into its state, read with `reference(...)` | `format(...)` | ARM's own expressions are written in square brackets, not in `${}` |

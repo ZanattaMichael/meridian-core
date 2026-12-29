@@ -5,6 +5,21 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- A plugin that hangs no longer hangs `meridian`: `emit` and `import` have a 120 s deadline,
+  `export_schemas` 900 s, `outputs` 60 s, `identifiers` and `inspect` 600 s. Past it the call
+  fails with one line naming the call, the target and the seconds waited; a failed `outputs`
+  read in `plan` or `apply` is a warning
+  ([deadlines](../contributing/writing-a-plugin.md#deadlines),
+  [decision 0082](../decisions/0082-every-unary-plugin-call-has-a-deadline.md)).
+- New target [`hyperv`](../targets/hyperv.md): an Infrastructure document for a Hyper-V host,
+  with the types `vmSwitch`, `vhd` and `virtualMachine`. Meridian plans it from what Hyper-V's
+  cmdlets report and applies it through `pwsh`; apply waits for each running machine's address,
+  and destroy removes objects last first, keeping a `vhd` the document only uses
+  ([decision 0077](../decisions/0077-hyper-v-is-planned-by-meridian-from-its-own-cmdlets.md)).
+- The infrastructure as code reference compares the two on-premises targets, `vsphere` and
+  `hyperv` ([virtual machines on your own hosts](dsl/infrastructure-as-code.md#virtual-machines-on-your-own-hosts)).
+- `meridian lab run`: its first line gives the cell count and `spec.concurrency`
+  (`run l1, 3 cells, 1 at a time`); it gave the cell count as the concurrency.
 - New target [`vsphere`](../targets/vsphere.md): an Infrastructure document for VMware vSphere,
   compiled for the hashicorp/vsphere provider and run with `tofu`; types are the provider's
   without `vsphere_`. `spec.endpoint` takes the on-premises types `vcenter` and `hyperv`, with a

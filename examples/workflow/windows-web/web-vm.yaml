@@ -1,0 +1,69 @@
+# Stage 2 of windows-web: the network and the address, deployed by Bicep
+# into the resource group landing-zone.yaml creates. The dependsOn entries
+# naming that document make it run first, whatever the file order.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: web-vm
+  labels:
+    scope: resource-group
+spec:
+  target: bicep
+  resources:
+    - id: target
+      type: deployment
+      params:
+        resourceGroup: web-prod
+
+    - id: web_ip
+      type: Microsoft.Network/publicIPAddresses@2023-09-01
+      params:
+        name: web-ip
+        location: ${resourceGroup().location}
+        sku:
+          name: Standard
+        properties:
+          publicIPAllocationMethod: Static
+          dnsSettings:
+            domainNameLabel: web-${uniqueString(resourceGroup().id)}
+      dependsOn:
+        - resource: workload_rg
+          document: landing-zone
+
+    - id: vnet
+      type: Microsoft.Network/virtualNetworks@2023-09-01
+      params:
+        name: web-vnet
+        location: ${resourceGroup().location}
+        properties:
+          addressSpace:
+            addressPrefixes: ["10.0.0.0/16"]
+          subnets:
+            - name: web
+              properties:
+                addressPrefix: 10.0.1.0/24
+      dependsOn:
+        - resource: workload_rg
+          document: landing-zone
+
+    - id: nic
+      type: Microsoft.Network/networkInterfaces@2023-09-01
+      params:
+        name: web-nic
+        location: ${resourceGroup().location}
+        properties:
+          ipConfigurations:
+            - name: primary
+              properties:
+                privateIPAllocationMethod: Dynamic
+                publicIPAddress:
+                  id: ${web_ip.id}
+                subnet:
+                  id: ${vnet.properties.subnets[0].id}
+      dependsOn:
+        - resource: web_ip
+        - resource: vnet
+
+  outputs:
+    - name: address
+      value: ${web_ip.properties.dnsSettings.fqdn}

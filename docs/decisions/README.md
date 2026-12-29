@@ -108,4 +108,6 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [A lifecycle case reads each case a deployed service reports](0076-a-lifecycle-case-reads-each-case-a-deployed-service-reports.md) | Testing | proposed |
 | [Hyper-V is planned by Meridian from its own cmdlets](0077-hyper-v-is-planned-by-meridian-from-its-own-cmdlets.md) | Targets | proposed |
 | [An on-premises endpoint is a kind per vendor, with a server](0078-an-on-premises-endpoint-is-a-kind-per-vendor-with-a-server.md) | Language | proposed |
+| [Every unary plugin call has a deadline, and a tool-running call is given longer](0082-every-unary-plugin-call-has-a-deadline.md) | Plugins | proposed |
 | [Nomad registers jobs in order and Meridian restarts them](0083-nomad-registers-jobs-in-order-and-meridian-restarts-them.md) | Targets | accepted |
+| [A directory given to a command is the workflow its documents make](0085-a-directory-given-to-a-command-is-the-workflow-its-documents-make.md) | Language | proposed |

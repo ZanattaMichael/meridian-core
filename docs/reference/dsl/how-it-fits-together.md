@@ -76,6 +76,8 @@ Each document is one stage:
 1. every Infrastructure document, in the order given
 2. every ResourceSet, in the order given
 
+The order given is the command line's; a directory gives its files in name order.
+
 An [import](outputs-and-hand-offs.md#imports) can move a document after the one it needs.
 A document waiting on an output that does not exist yet is **deferred**.
 

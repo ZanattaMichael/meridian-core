@@ -38,7 +38,7 @@ tool needs another spelling, the target derives it and reports your id:
 | `cloudformation` | a logical id of letters and digits: `web_vm` is written `WebVm` |
 | `kubernetes` | the object's name when `metadata.name` is not given, with underscores as hyphens: `web_config` is `web-config` |
 | `nomad` | the job's `ID` when the job gives none |
-| `terraform`, `opentofu`, `pulumi`, `bicep`, `arm`, `docker`, `hyperv` | used as written |
+| `terraform`, `opentofu`, `vsphere`, `pulumi`, `bicep`, `arm`, `docker`, `hyperv` | used as written |
 
 An id is local to its document.
 
@@ -98,7 +98,7 @@ Every other flavour refuses `state`:
 | Target | Why there is no `state` |
 |---|---|
 | `dsc` | a DSC resource carries its desired state in its own properties (`Ensure`, `_exist`); set it in `params` |
-| `terraform`, `opentofu`, `pulumi`, `cloudformation`, `docker`, `podman`, `helm` | the tool removes what the document no longer declares; remove the resource |
+| `terraform`, `opentofu`, `vsphere`, `pulumi`, `cloudformation`, `docker`, `podman`, `helm` | the tool removes what the document no longer declares; remove the resource |
 | `bicep`, `arm`, `kubernetes`, `nomad` | the tool never deletes; remove the resource from the document and delete it with the tool |
 | `packer` | a build only creates images; remove the resource |
 

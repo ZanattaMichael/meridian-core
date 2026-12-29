@@ -127,7 +127,12 @@ def target_categories() -> dict[str, str]:
     matrix = DOCS / "reference" / "capability-matrix.md"
     if not matrix.exists():
         return {}
-    return dict(MATRIX_ROW.findall(matrix.read_text(encoding="utf-8")))
+    # The matrix's first table names the category; later tables (debug levels)
+    # have a row per target too, so the first row of each target wins.
+    found: dict[str, str] = {}
+    for name, category in MATRIX_ROW.findall(matrix.read_text(encoding="utf-8")):
+        found.setdefault(name, category)
+    return found
 
 
 def category_label(category: str) -> tuple[str, str]:

@@ -103,9 +103,12 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
         meridian_ir::check_run_id(id).map_err(|e| Failure::Message(format!("--run-id: {e}")))?;
         given_sets.push(format!("{reserved}.run.id={id:?}"));
     }
+    // A directory stands for the documents in it, so a plan records the
+    // files themselves and an apply of the same directory matches it.
+    let given_files = document_files(&workflow.files)?;
     let (files, data_files, sets, selectors) = match planned {
         None => (
-            workflow.files.clone(),
+            given_files,
             workflow.data.clone(),
             given_sets,
             workflow.selector.clone(),
@@ -113,7 +116,7 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
         Some(asked) => (
             from_the_plan(
                 "the documents",
-                &workflow.files,
+                &given_files,
                 &asked.files.iter().map(PathBuf::from).collect::<Vec<_>>(),
                 path_text,
             )?,
