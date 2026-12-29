@@ -5,6 +5,14 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- Layered data: a [`Data` document](dsl/data.md) lists the layers, least specific first, and
+  how each key merges (`replace`, `deep`, `append`, `append` with `unique`), as Datum's
+  `Datum.yml` does. `compile`, `plan`, `apply`, `inspect` and `meridian test` merge its layers
+  under `--data` and `--set` and check the compile rules beside it.
+  [`meridian explain KEY`](cli.md#explain) shows each layer's value. `--hierarchy` on
+  `rules check` takes a Data document. Without one, data merges as before (issue 448 part 1,
+  decision 0096).
+
 - Bicep and ARM: what-if's defaults on a Service Bus queue (`autoDeleteOnIdle`,
   `duplicateDetectionHistoryTimeWindow`, `maxMessageSizeInKilobytes` and the rest) and on a
   storage account's `queueServices` are no change, nor is a removed map that holds only defaults.

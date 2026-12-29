@@ -366,6 +366,31 @@ pub(crate) enum Command {
         #[command(flatten)]
         plugins: PluginDirs,
     },
+    /// Show the value the layered data gives a key, and what each layer
+    /// that sets it holds, least specific first
+    Explain {
+        /// The key, as data.nginx.port or nginx.port
+        key: String,
+        /// The documents, or directories holding them, whose Data document
+        /// lays out the layers. With none, only --data and --set are read
+        files: Vec<PathBuf>,
+        /// A YAML or JSON file of values, as for plan; may be given more
+        /// than once
+        #[arg(long, value_name = "FILE")]
+        data: Vec<PathBuf>,
+        /// One value, as for plan; layer paths read it as %{KEY}; may be
+        /// given more than once
+        #[arg(long = "set", value_name = "KEY=VALUE")]
+        set: Vec<String>,
+        /// Where fetched modules are kept, for a file named @<module>:<path>
+        #[arg(
+            long,
+            value_name = "DIR",
+            env = "MERIDIAN_STATE_DIR",
+            default_value = ".meridian"
+        )]
+        state_dir: PathBuf,
+    },
     /// Work with compile rules: the policies layered data must keep
     Rules {
         #[command(subcommand)]
@@ -550,6 +575,7 @@ impl Command {
             Command::Unlock { .. } => "unlock".to_owned(),
             Command::Import { .. } => "import".to_owned(),
             Command::Plugins { .. } => "plugins".to_owned(),
+            Command::Explain { .. } => "explain".to_owned(),
             Command::Rules {
                 command: RulesCommand::Check { .. },
             } => "rules check".to_owned(),

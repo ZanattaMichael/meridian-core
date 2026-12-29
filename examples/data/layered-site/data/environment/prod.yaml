@@ -1,0 +1,3 @@
+nginx:
+  port: 443
+packages: [certbot]

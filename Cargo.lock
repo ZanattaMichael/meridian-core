@@ -1618,6 +1618,8 @@ dependencies = [
  "meridian-ir",
  "meridian-orchestrator",
  "meridian-plugin-host",
+ "meridian-resolve",
+ "meridian-rules",
  "meridian-sdk",
  "meridian-value",
  "serde_json",

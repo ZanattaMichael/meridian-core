@@ -1,0 +1,3 @@
+host: web07.example.com
+nginx:
+  workers: 8

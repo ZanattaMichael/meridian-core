@@ -44,6 +44,7 @@ flowchart TD
 | [Conditions](conditions.md) | `runtimeWhen` and `when` |
 | [Expressions and functions](expressions.md) | the language a `when` and an interpolation are written in: values, operators, every function, every error |
 | [Interpolation, variables and named conditions](interpolation.md) | an expression inside a value, `spec.variables`, `spec.conditions`, and what is decided in which order |
+| [Layered data](data.md) | the `Data` document: layers least specific first and how each key merges (like Datum's `Datum.yml`), one file or a repository, `meridian explain` |
 | [Secrets](secrets.md) | `spec.secrets`: declaring a secret by where it comes from, reading it as `secret.<name>`, what an expression may do with one, and when it is fetched |
 | [Credentials](credentials.md) | `spec.credentials`: an identity declared by name and type, its secret fields, and reaching a host as one with `targetHost.credential` |
 | [References](references.md) | `${...}`: syntax, how each target rewrites it, what can be read where |
@@ -92,6 +93,8 @@ form.
   [`targetHost`](outputs-and-hand-offs.md#targethost),
   [`imports`](outputs-and-hand-offs.md#imports) and
   [cross-document `dependsOn`](dependson.md#across-documents), not from file names.
+- A `kind: Data` document among the documents lays out the layers of `data.*` and how each
+  key merges ([layered data](data.md)). It may share a file with the documents it feeds.
 
 A plain YAML value reaches the tool with its YAML type:
 

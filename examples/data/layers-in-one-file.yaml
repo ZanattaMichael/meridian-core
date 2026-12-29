@@ -1,0 +1,45 @@
+# Layered data in a single file: the Data document writes each layer's
+# values in place, and the document it feeds follows it (decision 0096).
+# A file needs no Data document at all; this one shows how layers merge
+# without a directory of data files.
+#
+#   meridian compile examples/data/layers-in-one-file.yaml
+#   meridian explain data.nginx examples/data/layers-in-one-file.yaml
+apiVersion: meridian/v1
+kind: Data
+metadata:
+  name: one-file
+spec:
+  layers:
+    - name: defaults
+      values:
+        project: shop
+        nginx:
+          port: 80
+          workers: 2
+    - name: production
+      values:
+        nginx:
+          port: 443
+  merge:
+    keys:
+      nginx:
+        strategy: deep
+---
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: one-file-site
+spec:
+  target: ansible
+  targetHost:
+    from: inline
+    host: web.example.com
+  resources:
+    - id: site_conf
+      type: file
+      params:
+        path: /etc/nginx/conf.d/${{ data.project }}.conf
+        content: |
+          listen ${{ data.nginx.port }};
+          worker_processes ${{ data.nginx.workers }};

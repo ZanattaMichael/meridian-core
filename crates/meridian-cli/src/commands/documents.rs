@@ -124,6 +124,9 @@ pub(crate) fn load(
         report_problems(&document_problems(&errors));
         Failure::Reported
     };
+    // A `Data` document is read on its own (decision 0096); one that does
+    // not read stops every command, as a document that does not read does.
+    find_data_document(files, state_dir)?;
     let files = in_modules(&document_files(files)?, state_dir)?;
     let mut bundle = meridian_ir::load(&files).map_err(problems)?;
     if !allow_teardown {
