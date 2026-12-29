@@ -272,17 +272,6 @@ fn value_at<'v>(data: &'v Data, path: &[&str]) -> Option<&'v meridian_ir::Value>
     Some(value)
 }
 
-/// A strategy as a `Data` document writes it.
-fn strategy_text(strategy: meridian_resolve::Strategy) -> &'static str {
-    use meridian_resolve::Strategy;
-    match strategy {
-        Strategy::FirstFound => "replace",
-        Strategy::DeepMerge => "deep",
-        Strategy::UniqueArrayMerge => "append, unique",
-        Strategy::Append => "append",
-    }
-}
-
 /// `meridian explain KEY`: the value the data gives a key, and what each
 /// layer that sets it holds, least specific first (decision 0096).
 pub(crate) fn explain(query: &ExplainQuery<'_>) -> Result<(), Failure> {
@@ -310,12 +299,8 @@ pub(crate) fn explain(query: &ExplainQuery<'_>) -> Result<(), Failure> {
                 .map(|(path, name)| (path.as_str(), name.as_str()))
                 .collect();
             let hierarchy = &found.1.hierarchy;
-            let strategy = hierarchy
-                .keys
-                .get(path[0])
-                .and_then(|rule| rule.strategy)
-                .or(hierarchy.default.strategy)
-                .unwrap_or_default();
+            let owned: Vec<String> = path.iter().map(|p| (*p).to_owned()).collect();
+            let strategy = meridian_resolve::describe(&hierarchy.effective(&owned));
             let rows: Vec<(String, String, meridian_ir::Value)> = checked
                 .loaded
                 .layers
@@ -340,7 +325,7 @@ pub(crate) fn explain(query: &ExplainQuery<'_>) -> Result<(), Failure> {
                     Some((name, source, value))
                 })
                 .collect();
-            (rows, checked.loaded.resolved.data, strategy_text(strategy))
+            (rows, checked.loaded.resolved.data, strategy)
         }
         None => {
             let (layers, _) = command_line_layers(query.data, query.set, query.state_dir)?;
@@ -352,7 +337,7 @@ pub(crate) fn explain(query: &ExplainQuery<'_>) -> Result<(), Failure> {
                     Some((layer.path.clone(), String::new(), value))
                 })
                 .collect();
-            (rows, data, "replace")
+            (rows, data, "replace".to_owned())
         }
     };
     let Some(value) = value_at(&resolved, &path) else {

@@ -11014,7 +11014,9 @@
                   "enum": [
                     "replace",
                     "deep",
-                    "append"
+                    "append",
+                    "prepend",
+                    "forbid"
                   ]
                 },
                 "keys": {
@@ -11026,7 +11028,10 @@
                         "enum": [
                           "replace",
                           "deep",
-                          "append"
+                          "append",
+                          "prepend",
+                          "mergeByKey",
+                          "forbid"
                         ]
                       },
                       "unique": {
@@ -11034,11 +11039,20 @@
                       },
                       "key": {
                         "type": "string"
+                      },
+                      "sortBy": {
+                        "type": "string"
+                      },
+                      "nulls": {
+                        "enum": [
+                          "keep",
+                          "remove"
+                        ]
+                      },
+                      "final": {
+                        "type": "boolean"
                       }
                     },
-                    "required": [
-                      "strategy"
-                    ],
                     "additionalProperties": false
                   }
                 }

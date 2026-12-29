@@ -23,6 +23,8 @@ spec:
                 - "worker_processes 8;"
                 - "content: curl nginx certbot"
                 - "hosts: web07.example.com"
+                - "allow 192.0.2.0/24 10.0.0.0/8;"
+                - "ssl_protocols TLSv1.2;"
     - name: a machine with no file of its own keeps the common values
       set: {env: dev, node: web01}
       expect:
@@ -34,6 +36,7 @@ spec:
                 - "worker_processes 2;"
                 - "content: curl nginx"
                 - "hosts: web.example.com"
+                - "allow 0.0.0.0/0;"
     - name: a set value still wins over every layer
       set: {env: prod, node: web07, nginx: {port: 8443}}
       assert:

@@ -59,9 +59,9 @@ strictness: lenient
 | Field | Value |
 |---|---|
 | `hierarchy` | the layer files, **least specific first**, relative to the hierarchy file. A later layer is more specific and wins a merge. `%{name}` is replaced by the variable `name`, given with `--set name=value` on `meridian rules check` |
-| `default.strategy` | how a top-level key merges when `keys` does not say: `first-found` (the default), `deep-merge`, `unique-array-merge` or `append` |
+| `default.strategy` | how a top-level key merges when `keys` does not say: `first-found` (the default), `deep-merge`, `unique-array-merge`, `append`, `prepend`, `merge-by-key` or `forbid` |
 | `keys.<key>.strategy` | the strategy for one top-level key |
-| `keys.<key>.dedupKey` | for `unique-array-merge`: the field that identifies an item that is a mapping |
+| `keys.<key>.dedupKey` | for `unique-array-merge` and `merge-by-key`: the field that identifies an item that is a mapping |
 | `strictness` | `lenient` (the default): a layer file that does not exist is skipped. `strict`: it is an error |
 
 | Strategy | What the more specific layer's value does |
@@ -69,7 +69,13 @@ strictness: lenient
 | `first-found` | replaces the less specific layer's value for that top-level key, whole |
 | `deep-merge` | mappings merge key by key at every depth; anything else is replaced |
 | `unique-array-merge` | lists are joined and repeated items removed |
-| `append` | lists are joined, repeats kept |
+| `append` | lists are joined, repeats kept; mappings merge key by key |
+| `prepend` | as `append`, the more specific layer's items first |
+| `merge-by-key` | list items with the same `dedupKey` merge key by key; the rest are appended |
+| `forbid` | only one layer may set the key |
+
+Layer files may hold the [directives](dsl/data.md#directives) `$replace`, `$unset`, `$append`
+and `$prepend`. Rules for paths inside a key are written in a [`Data` document](dsl/data.md#rules).
 
 ## The rules file
 
