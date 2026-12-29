@@ -1,0 +1,56 @@
+# A managed Kubernetes cluster on AWS (EKS), compiled by Terraform with the
+# aws provider: two public subnets in different zones, a system pool and a
+# pool the cloud scales. The identity that applies it is the cluster's first
+# administrator. The outputs are what a kubernetes or helm stage connects with.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: cluster-aws
+spec:
+  target: terraform
+  resources:
+    - id: aws
+      type: provider
+      params:
+        source: hashicorp/aws
+        version: "~> 6.0"
+        region: eu-west-1
+
+    - id: net
+      type: network
+      params:
+        cidr: 10.0.0.0/16
+
+    - id: nodes_a
+      type: subnet
+      params:
+        network: ${net}
+        cidr: 10.0.1.0/24
+        location: eu-west-1a
+        public: true
+
+    - id: nodes_b
+      type: subnet
+      params:
+        network: ${net}
+        cidr: 10.0.2.0/24
+        location: eu-west-1b
+        public: true
+
+    - id: k8s
+      type: kubernetesCluster
+      params:
+        subnet: ["${nodes_a}", "${nodes_b}"]
+        version: "1.33"
+        nodePools:
+          - {name: system, size: {cpus: 2, memoryGb: 8}, count: 2}
+          - {name: work, size: {cpus: 4, memoryGb: 16}, min: 1, max: 5}
+        tags:
+          team: platform
+  outputs:
+    - name: cluster_endpoint
+      value: ${k8s.endpoint}
+    - name: cluster_ca
+      value: ${k8s.ca}
+    - name: cluster_name
+      value: ${k8s.name}

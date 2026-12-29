@@ -61,6 +61,9 @@ compiled, with the reason. Each target's own page says how it does what it can.
   *on-premises* says it reaches an on-premises endpoint instead (`vcenter`,
   `hyperv`), named by `spec.endpoint.server`, the same way. See
   [Reaching an on-premises endpoint](dsl/credentials.md#reaching-an-on-premises-endpoint).
+  *cluster* says it is applied to a cluster another document makes, its token
+  minted at run time from the cloud credential the document names. See
+  [A cluster another document makes](dsl/credentials.md#a-cluster-another-document-makes).
 - **adopt** is what the target does with a resource's `adopt`: *import*
   compiles it into the tool's own import, so the tool takes the existing
   thing into its state; *converge* means the tool keeps no state and makes
@@ -130,6 +133,8 @@ fn row(
             "yes"
         } else if capabilities.onprem_credentials {
             "on-premises"
+        } else if capabilities.cluster_credentials {
+            "cluster"
         } else {
             "no"
         },

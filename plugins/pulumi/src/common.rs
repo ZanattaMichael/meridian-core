@@ -532,6 +532,7 @@ fn aws(r: &Resource, graph: &ResourceGraph, state: &mut State) -> Result<Expansi
             }
             expansion(resources, &own_id())
         }
+        "kubernetesCluster" => aws_cluster(r)?,
         _ => aws_vm(r)?,
     })
 }
@@ -698,6 +699,252 @@ fn aws_vm(r: &Resource) -> Result<Expansion, CompileError> {
 }
 
 // ---- Azure ----
+
+// ---- kubernetesCluster ----
+
+/// The cloud's own size for a node pool.
+fn pool_size(
+    r: &Resource,
+    pool: &infra::NodePool,
+    table: &'static [(&'static str, u32, f64)],
+) -> Result<Value, CompileError> {
+    Ok(match asked_size(&pool.size) {
+        Some((cpus, memory)) => Value::from(
+            closest_size(table, cpus, memory).ok_or_else(|| too_big(r, cpus, memory, table))?,
+        ),
+        None => pool.size.clone(),
+    })
+}
+
+/// The AWS managed policies an EKS cluster's role and its nodes' role
+/// carry: the same as on the Terraform and CloudFormation targets.
+pub const EKS_CLUSTER_POLICIES: &[&str] = &["AmazonEKSClusterPolicy"];
+pub const EKS_NODE_POLICIES: &[&str] = &[
+    "AmazonEKSWorkerNodePolicy",
+    "AmazonEKS_CNI_Policy",
+    "AmazonEC2ContainerRegistryReadOnly",
+];
+
+/// An EKS cluster: its role, the cluster, a role for its nodes and one
+/// managed node group per pool, as on the Terraform target. The identity
+/// that runs `pulumi up` is the cluster's first administrator.
+fn aws_cluster(r: &Resource) -> Result<Expansion, CompileError> {
+    let id = r.id.as_str();
+    let subnets = infra::cluster_subnets(r);
+    if subnets.len() < 2 {
+        return Err(refuse(
+            r,
+            &rules::MISSING_PARAM,
+            "an EKS cluster is placed in at least two subnets in different availability zones: \
+             give subnet as a list of two or more references"
+                .to_owned(),
+        ));
+    }
+    let subnet_ids = Value::List(subnets.iter().map(|s| reference(s, "id")).collect());
+    let base = match r.params.get("name") {
+        Some(Value::String(n)) => n.replace('_', "-"),
+        _ => r.id.replace('_', "-"),
+    };
+    let role = |suffix: &str, service: &str| {
+        helper(
+            r,
+            suffix,
+            "aws:iam:Role",
+            map(vec![
+                ("name", Value::String(format!("{base}-{suffix}"))),
+                (
+                    "assumeRolePolicy",
+                    Value::String(format!(
+                        "{{\"Version\":\"2012-10-17\",\"Statement\":[{{\"Effect\":\"Allow\",\
+                         \"Principal\":{{\"Service\":\"{service}\"}},\"Action\":\"sts:AssumeRole\"}}]}}"
+                    )),
+                ),
+                ("tags", aws_tags(r)),
+            ]),
+        )
+    };
+    let attach = |suffix: &str, role: &str, policy: &str| {
+        helper(
+            r,
+            suffix,
+            "aws:iam:RolePolicyAttachment",
+            map(vec![
+                ("role", reference(&format!("{id}_{role}"), "name")),
+                (
+                    "policyArn",
+                    Value::String(format!("arn:aws:iam::aws:policy/{policy}")),
+                ),
+            ]),
+        )
+    };
+    let mut resources = vec![role("cluster", "eks.amazonaws.com")];
+    let mut order = Vec::new();
+    for (i, policy) in EKS_CLUSTER_POLICIES.iter().enumerate() {
+        let suffix = format!("cluster_policy_{i}");
+        resources.push(attach(&suffix, "cluster", policy));
+        order.push((format!("{id}_{suffix}"), id.to_owned()));
+    }
+    let mut body = map(vec![
+        ("name", cloud_name(r)),
+        ("roleArn", reference(&format!("{id}_cluster"), "arn")),
+        (
+            "vpcConfig",
+            Value::Map(map(vec![
+                ("subnetIds", subnet_ids.clone()),
+                ("endpointPrivateAccess", Value::Bool(true)),
+                (
+                    "endpointPublicAccess",
+                    Value::Bool(!infra::private_cluster(r)),
+                ),
+            ])),
+        ),
+        (
+            "accessConfig",
+            Value::Map(map(vec![
+                ("authenticationMode", Value::from("API")),
+                ("bootstrapClusterCreatorAdminPermissions", Value::Bool(true)),
+            ])),
+        ),
+        ("tags", aws_tags(r)),
+    ]);
+    if let Some(version) = r.params.get("version") {
+        body.insert("version".to_owned(), version.clone());
+    }
+    resources.push(primary(r, "aws:eks:Cluster", body));
+    resources.push(role("nodes", "ec2.amazonaws.com"));
+    let mut node_policies = Vec::new();
+    for (i, policy) in EKS_NODE_POLICIES.iter().enumerate() {
+        let suffix = format!("nodes_policy_{i}");
+        resources.push(attach(&suffix, "nodes", policy));
+        node_policies.push(format!("{id}_{suffix}"));
+    }
+    for pool in infra::node_pools(r) {
+        let (min, max) = pool.scale.unwrap_or((pool.count, pool.count));
+        let suffix = format!("pool_{}", pool.name);
+        resources.push(helper(
+            r,
+            &suffix,
+            "aws:eks:NodeGroup",
+            map(vec![
+                ("clusterName", reference(id, "name")),
+                ("nodeGroupName", Value::String(pool.name.clone())),
+                ("nodeRoleArn", reference(&format!("{id}_nodes"), "arn")),
+                ("subnetIds", subnet_ids.clone()),
+                (
+                    "instanceTypes",
+                    Value::List(vec![pool_size(r, &pool, AWS_SIZES)?]),
+                ),
+                (
+                    "scalingConfig",
+                    Value::Map(map(vec![
+                        ("desiredSize", Value::Uint(pool.count)),
+                        ("minSize", Value::Uint(min)),
+                        ("maxSize", Value::Uint(max)),
+                    ])),
+                ),
+                ("tags", aws_tags(r)),
+            ]),
+        ));
+        for attachment in &node_policies {
+            order.push((attachment.clone(), format!("{id}_{suffix}")));
+        }
+    }
+    // Pulumi YAML reads no region from a resource, so `location` is not
+    // read here; the stack's aws:region is where the cluster is.
+    Ok(Expansion {
+        resources,
+        outputs: outputs(&[
+            ("ca", format!("${{{id}.certificateAuthority.data}}")),
+            ("endpoint", format!("${{{id}.endpoint}}")),
+            ("id", format!("${{{id}.id}}")),
+            ("name", format!("${{{id}.name}}")),
+        ]),
+        order,
+    })
+}
+
+/// An AKS cluster with Microsoft Entra ID sign-in and Azure RBAC, as on
+/// the Bicep target: every pool is an agent pool profile, the first the
+/// system pool, and nobody is made its administrator.
+fn azure_cluster(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError> {
+    let id = r.id.as_str();
+    let subnets = infra::cluster_subnets(r);
+    if subnets.len() > 1 {
+        return Err(refuse_param(
+            r,
+            "subnet",
+            "a cluster on Azure places its nodes in one subnet; give one reference, not a list",
+        ));
+    }
+    let mut pools = Vec::new();
+    for (i, pool) in infra::node_pools(r).iter().enumerate() {
+        let mut profile = map(vec![
+            ("name", Value::String(pool.name.clone())),
+            ("mode", Value::from(if i == 0 { "System" } else { "User" })),
+            ("osType", Value::from("Linux")),
+            ("vmSize", pool_size(r, pool, AZURE_SIZES)?),
+            ("count", Value::Uint(pool.count)),
+        ]);
+        if let Some((min, max)) = pool.scale {
+            profile.insert("enableAutoScaling".to_owned(), Value::Bool(true));
+            profile.insert("minCount".to_owned(), Value::Uint(min));
+            profile.insert("maxCount".to_owned(), Value::Uint(max));
+        }
+        if let Some(subnet) = subnets.first() {
+            profile.insert("vnetSubnetID".to_owned(), reference(subnet, "id"));
+        }
+        pools.push(Value::Map(profile));
+    }
+    let dns_prefix = match r.params.get("name") {
+        Some(Value::String(n)) => n.replace('_', "-"),
+        _ => r.id.replace('_', "-"),
+    };
+    let private = infra::private_cluster(r);
+    let mut body = with(
+        azure_place(r, graph, true)?,
+        vec![
+            ("resourceName", cloud_name(r)),
+            (
+                "identity",
+                Value::Map(map(vec![("type", Value::from("SystemAssigned"))])),
+            ),
+            ("dnsPrefix", Value::String(dns_prefix)),
+            ("enableRBAC", Value::Bool(true)),
+            ("disableLocalAccounts", Value::Bool(true)),
+            (
+                "aadProfile",
+                Value::Map(map(vec![
+                    ("managed", Value::Bool(true)),
+                    ("enableAzureRBAC", Value::Bool(true)),
+                ])),
+            ),
+            (
+                "apiServerAccessProfile",
+                Value::Map(map(vec![("enablePrivateCluster", Value::Bool(private))])),
+            ),
+            ("agentPoolProfiles", Value::List(pools)),
+        ],
+    );
+    if let Some(version) = r.params.get("version") {
+        body.insert("kubernetesVersion".to_owned(), version.clone());
+    }
+    let fqdn = if private { "privateFQDN" } else { "fqdn" };
+    // The certificate authority is only in the credentials Azure lists for
+    // the cluster, which the stack's outputs would keep, so `ca` is not read.
+    Ok(expansion(
+        vec![primary(
+            r,
+            "azure-native:containerservice:ManagedCluster",
+            body,
+        )],
+        &[
+            ("endpoint", format!("https://${{{id}.{fqdn}}}:443")),
+            ("id", format!("${{{id}.id}}")),
+            ("location", format!("${{{id}.location}}")),
+            ("name", format!("${{{id}.name}}")),
+        ],
+    ))
+}
 
 fn text_setting(graph: &ResourceGraph, key: &str) -> Result<Option<Value>, CompileError> {
     match graph.settings.get(key) {
@@ -981,6 +1228,7 @@ fn azure(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError>
             )],
             &own_id(),
         ),
+        "kubernetesCluster" => azure_cluster(r, graph)?,
         _ => azure_vm(r, graph)?,
     })
 }
@@ -1386,6 +1634,15 @@ fn gcp(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError> {
             )
         }
         "disk" => gcp_disk(r, graph)?,
+        "kubernetesCluster" => {
+            return Err(refuse(
+                r,
+                &rules::UNSUPPORTED_RESOURCE_TYPE,
+                "a kubernetesCluster on Google Cloud is not yet made by this target; \
+                 use terraform or opentofu for GKE"
+                    .to_owned(),
+            ))
+        }
         "dnsRecord" => {
             let (kind, values) = infra::dns_record(r);
             let rrdatas = if kind == "TXT" {

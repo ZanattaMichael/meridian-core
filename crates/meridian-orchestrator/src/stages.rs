@@ -59,6 +59,13 @@ impl Stage<'_> {
         }
     }
 
+    pub(crate) fn endpoint(&self) -> Option<&meridian_ir::Endpoint> {
+        match self {
+            Stage::Infrastructure(d) => d.spec.endpoint.as_ref(),
+            Stage::ResourceSet(d) => d.spec.endpoint.as_ref(),
+        }
+    }
+
     pub(crate) fn imports(&self) -> &[meridian_ir::Import] {
         match self {
             Stage::Infrastructure(d) => &d.spec.imports,
@@ -284,7 +291,9 @@ pub(crate) fn narrowed_scope<'a>(
             let name = stages[i].id().name;
             let needed = stages.iter().enumerate().any(|(j, other)| {
                 kept(&named[j], &pulled[j], whole[j])
-                    && (takes_host_from(other, &name) || imports_from(other, &name))
+                    && (takes_host_from(other, &name)
+                        || takes_cluster_from(other, &name)
+                        || imports_from(other, &name))
             });
             if needed {
                 whole[i] = true;
@@ -390,6 +399,13 @@ fn takes_host_from(stage: &Stage<'_>, name: &str) -> bool {
     d.spec.target_host.as_ref().is_some_and(|host| {
         host.from == meridian_ir::TARGET_HOST_FROM_INFRASTRUCTURE && host.r#ref == name
     })
+}
+
+/// Whether `stage` is applied to a cluster `name` makes.
+fn takes_cluster_from(stage: &Stage<'_>, name: &str) -> bool {
+    stage
+        .endpoint()
+        .is_some_and(|e| e.from == meridian_ir::ENDPOINT_FROM_INFRASTRUCTURE && e.r#ref == name)
 }
 
 /// Whether `stage` is handed a value `name` produces.

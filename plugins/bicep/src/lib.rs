@@ -204,6 +204,7 @@ impl Emitter for Bicep {
             "disk",
             "dnsRecord",
             "firewall",
+            "kubernetesCluster",
             "network",
             "objectStore",
             "subnet",

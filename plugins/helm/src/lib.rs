@@ -203,6 +203,10 @@ pub(crate) struct ReleaseSettings {
     /// `ordering: releases`: a `dependsOn` Helm's order contradicts splits
     /// the chart into one release per wave.
     pub ordered_releases: bool,
+    /// The release goes to a cluster from infrastructure (decision 0091):
+    /// Helm and kubectl read Meridian's kubeconfig, whose user is the
+    /// cloud's sign-in tool, and are handed the document's cloud credential.
+    pub sign_in: bool,
 }
 
 /// The overlay Kustomize applies to what Helm renders.
@@ -329,6 +333,7 @@ impl Emitter for Helm {
             credentials: false,
             cloud_credentials: false,
             onprem_credentials: false,
+            cluster_credentials: true,
             narrow_endpoint: false,
             narrow_resource: false,
             adopt: Adoption::None,
@@ -344,13 +349,49 @@ impl Emitter for Helm {
         refuse_token_text(graph)?;
         let mut chart = transform::transform(graph)?;
         chart.secrets = graph.secrets.clone();
+        let kubeconfig = cluster_kubeconfig(graph)?;
+        chart.release.sign_in = kubeconfig.is_some();
         let warnings = order::apply_edges(graph, &mut chart)?;
         validate::validate(&chart)?;
+        let mut files = emit::serialise(&chart);
+        if let Some(text) = kubeconfig {
+            files.insert(meridian_sdk::cluster::KUBECONFIG_PATH.to_owned(), text);
+        }
         Ok(Emitted {
-            artifact: Artifact {
-                files: emit::serialise(&chart),
-            },
+            artifact: Artifact { files },
             warnings,
         })
     }
+}
+
+/// For a cluster another document makes (decision 0091), the kubeconfig
+/// that reaches it: its address and certificate authority, and a user whose
+/// token the cloud's sign-in tool mints at run time. `None` for any other
+/// document, which Helm installs to the cluster its own configuration names.
+fn cluster_kubeconfig(graph: &ResourceGraph) -> Result<Option<String>, CompileError> {
+    let endpoint = graph.endpoint.as_ref();
+    if !meridian_sdk::cluster::is_cluster(endpoint) {
+        return Ok(None);
+    }
+    let endpoint = endpoint.expect("checked above");
+    let refuse = |msg: String| CompileError {
+        target: NAME.to_owned(),
+        resource: String::new(),
+        rule: rules::UNSUPPORTED_CREDENTIAL.name.to_owned(),
+        hint: rules::UNSUPPORTED_CREDENTIAL.hint.to_owned(),
+        msg,
+        pos: Position::default(),
+    };
+    let Some(credential) = &graph.credential else {
+        return Err(refuse(
+            "a cluster from infrastructure is reached as the cloud identity \
+             spec.endpoint.credential names, and it names none"
+                .to_owned(),
+        ));
+    };
+    meridian_sdk::check_cloud_credential(credential, &meridian_sdk::cluster::CLUSTER_TAKES)
+        .map_err(|msg| refuse(format!("the credential {:?}: {msg}", credential.name)))?;
+    meridian_sdk::cluster::kubeconfig(endpoint, credential)
+        .map(Some)
+        .map_err(refuse)
 }

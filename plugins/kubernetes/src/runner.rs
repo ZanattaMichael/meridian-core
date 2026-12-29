@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use meridian_sdk::failure::{Cause, Failure};
 use meridian_sdk::tool::{write_artifact, Finished, Tool};
 use meridian_sdk::{
-    decode_value, Applied, Artifact, Change, ChangeAction, Log, NoLog, Operations, Output, Plan,
-    RunContext, RunError, Runner, Value, Written,
+    cloud_for, decode_value, Applied, Artifact, Change, ChangeAction, CloudHandover, Log, NoLog,
+    Operations, Output, Plan, RunContext, RunError, Runner, Value, Written,
 };
 use meridian_sdk::{settings, Setting};
 
@@ -96,6 +96,12 @@ struct Cluster {
     context: String,
     namespace: String,
     kubeconfig: String,
+    /// The document's cloud credential, for the cloud's sign-in tool that
+    /// Meridian's kubeconfig runs to mint the cluster's token (decision
+    /// 0091). `None` for a kubeconfig the author named.
+    cloud: Option<CloudHandover>,
+    /// Whether `cluster.json` says the kubeconfig is Meridian's.
+    sign_in: bool,
     /// What `kubectl` calls an object (`deployment.apps/web`) to the id the
     /// author wrote.
     objects: BTreeMap<String, String>,
@@ -167,6 +173,8 @@ impl Cluster {
             context: string(map, "context"),
             namespace: string(map, "namespace"),
             kubeconfig: string(map, "kubeconfig"),
+            cloud: None,
+            sign_in: map.get("signIn") == Some(&Value::Bool(true)),
             objects: map
                 .get("objects")
                 .and_then(Value::as_map)
@@ -278,7 +286,10 @@ impl KubernetesRunner {
                 tool = tool.args([flag, value]);
             }
         }
-        tool.args(self.extra_args.iter().cloned())
+        CloudHandover::tell_if_any(
+            cluster.cloud.as_ref(),
+            tool.args(self.extra_args.iter().cloned()),
+        )
     }
 
     /// `kubectl apply`, given the manifests. With no secrets in the run it
@@ -351,7 +362,13 @@ impl KubernetesRunner {
                 "the artifact has no {MANIFESTS_PATH} and {CLUSTER_PATH}; it was not compiled by this plugin"
             )));
         };
-        let cluster = Cluster::read(settings)?;
+        let mut cluster = Cluster::read(settings)?;
+        if cluster.sign_in {
+            cluster.cloud = cloud_for(
+                context.credential.as_ref(),
+                &meridian_sdk::cluster::CLUSTER_TAKES,
+            )?;
+        }
         write_artifact(&context.work_dir, artifact)?;
         Ok(cluster)
     }
@@ -747,7 +764,13 @@ impl Runner for KubernetesRunner {
                     "nothing has been applied for this document yet, so it has no outputs",
                 )
             })?;
-        let cluster = Cluster::read(&settings)?;
+        let mut cluster = Cluster::read(&settings)?;
+        if cluster.sign_in {
+            cluster.cloud = cloud_for(
+                context.credential.as_ref(),
+                &meridian_sdk::cluster::CLUSTER_TAKES,
+            )?;
+        }
         self.read_outputs(context, &cluster, Duration::ZERO, &NoLog)
     }
 

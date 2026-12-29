@@ -210,6 +210,7 @@ impl Emitter for Hyperv {
             narrow_endpoint: false,
             narrow_resource: false,
             onprem_credentials: false,
+            cluster_credentials: false,
             // Hyper-V keeps no record of what Meridian made: an object is
             // found by its name, so adopting one is converging it.
             adopt: Adoption::Converge,

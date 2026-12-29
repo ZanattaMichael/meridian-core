@@ -61,6 +61,7 @@ fn the_plugin_describes_itself_as_openvox() {
             credentials: true,
             cloud_credentials: false,
             onprem_credentials: false,
+            cluster_credentials: false,
             narrow_endpoint: false,
             narrow_resource: false,
             adopt: meridian_sdk::Adoption::Converge,

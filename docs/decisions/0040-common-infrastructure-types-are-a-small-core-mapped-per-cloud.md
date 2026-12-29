@@ -19,10 +19,16 @@ once as a middle layer and translated into each target's native resource
 
 ## The choice
 
-**Eight types, and no more for now:** `address`, `disk`, `dnsRecord`,
-`firewall`, `network`, `objectStore`, `subnet`, `vm`. Each has a one-to-one
-resource on every cloud mapped. Load balancers, databases and managed
-Kubernetes wait until these have shown what works.
+**Nine types, and no more for now:** `address`, `disk`, `dnsRecord`,
+`firewall`, `kubernetesCluster`, `network`, `objectStore`, `subnet`, `vm`.
+Each maps to one cloud service on every cloud mapped. Load balancers and
+databases wait until these have shown what works.
+
+*Amended 2026-12-29 (issue 438):* `kubernetesCluster` joins the core. It maps
+to EKS, AKS and GKE, each with the helper resources the service needs (roles,
+node groups or node pools), and promises `endpoint`, `ca`, `name` and
+`location`, which a following `kubernetes` or `helm` stage connects with
+(decision 0091).
 
 **The vocabulary lives in the SDK**, beside the six configuration management
 types. `check_common` reads params, kinds, required params, reference params

@@ -803,3 +803,118 @@ fn a_resource_set_names_one_identity_for_its_host_or_its_endpoint_not_both() {
         "prod"
     );
 }
+
+/// The Infrastructure document `cluster` that makes the cluster `k8s`, and a
+/// kubernetes document `app` applied to it with `endpoint`.
+fn cluster_and_app(endpoint: &str, outputs: &str) -> Vec<String> {
+    let cluster = format!(
+        "apiVersion: meridian/v1\nkind: Infrastructure\nmetadata: {{name: cluster}}\nspec:\n  \
+         target: terraform\n  resources:\n    - id: k8s\n      type: kubernetesCluster\n      \
+         params:\n        subnet: [\"${{a}}\", \"${{b}}\"]\n        nodePools: [{{name: system, \
+         size: {{cpus: 2, memoryGb: 8}}, count: 1}}]\n    - id: a\n      type: subnet\n      \
+         params: {{cidr: 10.0.1.0/24}}\n    - id: b\n      type: subnet\n      params: {{cidr: \
+         10.0.2.0/24}}\n{outputs}"
+    );
+    let app = format!(
+        "apiVersion: meridian/v1\nkind: Infrastructure\nmetadata: {{name: app}}\nspec:\n  \
+         target: kubernetes\n  credentials:\n    - {{name: prod, type: aws, from: ambient, \
+         profile: ci}}\n  endpoint: {endpoint}\n  resources:\n    - id: web\n      type: \
+         v1/ConfigMap\n      params: {{data: {{a: b}}}}\n"
+    );
+    vec![cluster, app]
+}
+
+fn bundle_problems(texts: &[String]) -> Vec<String> {
+    match Bundle::new(texts.iter().map(|t| document(t))).validate() {
+        Ok(()) => Vec::new(),
+        Err(errors) => errors.to_string().lines().map(str::to_owned).collect(),
+    }
+}
+
+#[test]
+fn a_cluster_from_infrastructure_names_its_document_and_cluster_and_a_cloud_credential() {
+    let good =
+        "{type: cluster, from: infrastructure, ref: cluster, cluster: k8s, credential: prod}";
+    let texts = cluster_and_app(good, "");
+    assert_eq!(bundle_problems(&texts), Vec::<String>::new());
+    let app = document(&texts[1]);
+    let endpoint = app.endpoint().unwrap();
+    assert_eq!(
+        (
+            endpoint.from.as_str(),
+            endpoint.r#ref.as_str(),
+            endpoint.cluster.as_str()
+        ),
+        ("infrastructure", "cluster", "k8s")
+    );
+    // The document it is applied to is one it needs, so it runs first.
+    let bundle = Bundle::new(texts.iter().map(|t| document(t)));
+    assert!(bundle.needs(&app).iter().any(|d| d.name() == "cluster"));
+    assert_eq!(
+        meridian_ir::cluster_outputs("k8s").map(|(_, name)| name),
+        [
+            "meridian_k8s_endpoint",
+            "meridian_k8s_ca",
+            "meridian_k8s_name",
+            "meridian_k8s_location"
+        ]
+    );
+
+    let refusals = [
+        (
+            "{type: cluster, from: infrastructure, ref: nowhere, cluster: k8s, credential: prod}",
+            "no Infrastructure document named \"nowhere\"",
+        ),
+        (
+            "{type: cluster, from: infrastructure, ref: cluster, cluster: a, credential: prod}",
+            "\"a\" of Infrastructure \"cluster\" is a subnet, not a kubernetesCluster",
+        ),
+        (
+            "{type: cluster, from: infrastructure, ref: cluster, cluster: gone, credential: prod}",
+            "declares no resource \"gone\"",
+        ),
+        (
+            "{type: cluster, from: infrastructure, ref: app, cluster: k8s, credential: prod}",
+            "cannot be applied to a cluster it makes itself",
+        ),
+        (
+            "{type: cloud, from: infrastructure, ref: cluster, cluster: k8s, credential: prod}",
+            "spec.endpoint.from",
+        ),
+    ];
+    for (endpoint, wanted) in refusals {
+        let found = bundle_problems(&cluster_and_app(endpoint, ""));
+        assert!(
+            found.iter().any(|p| p.contains(wanted)),
+            "{endpoint}: {found:#?} lacks {wanted:?}"
+        );
+    }
+    // A kubeconfig is not what a cluster from infrastructure is reached as.
+    let texts = cluster_and_app(good, "")
+        .into_iter()
+        .map(|t| {
+            t.replace(
+                "type: aws, from: ambient, profile: ci",
+                "type: kubeconfig, from: ambient",
+            )
+        })
+        .collect::<Vec<_>>();
+    let found = bundle_problems(&texts);
+    assert!(
+        found
+            .iter()
+            .any(|p| p.contains("a cluster from infrastructure takes an aws, azure or gcp")),
+        "{found:#?}"
+    );
+    // The names Meridian adds for the cluster are its own.
+    let found = bundle_problems(&cluster_and_app(
+        good,
+        "  outputs:\n    - {name: meridian_k8s_ca, value: \"${k8s.ca}\"}\n",
+    ));
+    assert!(
+        found
+            .iter()
+            .any(|p| p.contains("\"meridian_k8s_ca\" is the one Meridian adds")),
+        "{found:#?}"
+    );
+}

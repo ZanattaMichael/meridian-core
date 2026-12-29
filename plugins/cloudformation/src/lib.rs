@@ -227,6 +227,7 @@ impl Emitter for CloudFormation {
             "disk",
             "dnsRecord",
             "firewall",
+            "kubernetesCluster",
             "network",
             "objectStore",
             "stack",
@@ -246,6 +247,7 @@ impl Emitter for CloudFormation {
             secrets: true,
             cloud_credentials: true,
             onprem_credentials: false,
+            cluster_credentials: false,
             narrow_endpoint: false,
             narrow_resource: false,
             ..Capabilities::default()

@@ -44,6 +44,7 @@ fn the_binary_describes_itself_to_the_host() {
             secrets: true,
             cloud_credentials: true,
             onprem_credentials: false,
+            cluster_credentials: false,
             narrow_endpoint: false,
             narrow_resource: false,
             ..Capabilities::default()

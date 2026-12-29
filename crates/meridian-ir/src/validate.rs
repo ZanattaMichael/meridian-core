@@ -115,7 +115,15 @@ impl Bundle {
         for rs in self.documents.iter().filter_map(Document::as_resource_set) {
             self.validate_target_host(rs, &mut errs);
         }
+        for infra in self
+            .documents
+            .iter()
+            .filter_map(Document::as_infrastructure)
+        {
+            validate_cluster_output_names(infra, &mut errs);
+        }
         for doc in &self.documents {
+            self.validate_cluster_endpoint(doc, &mut errs);
             self.validate_imports(doc, &mut errs);
             self.validate_document_edges(doc, &mut errs);
         }
@@ -278,9 +286,20 @@ impl Bundle {
     }
 
     /// What `doc` cannot be applied before: the documents it imports from,
-    /// and the Infrastructure document its host comes from.
+    /// the Infrastructure document its host comes from, and the one that
+    /// makes the cluster its endpoint names.
     pub fn needs(&self, doc: &Document) -> Vec<&Document> {
         let mut found: Vec<Option<&Document>> = Vec::new();
+        if let Some(endpoint) = doc
+            .endpoint()
+            .filter(|e| e.from == ENDPOINT_FROM_INFRASTRUCTURE)
+        {
+            found.push(
+                self.documents
+                    .iter()
+                    .find(|d| d.kind() == Kind::Infrastructure && d.name() == endpoint.r#ref),
+            );
+        }
         if let Document::ResourceSet(rs) = doc {
             if let Some(th) = &rs.spec.target_host {
                 if th.from == TARGET_HOST_FROM_INFRASTRUCTURE {
@@ -461,6 +480,62 @@ impl Bundle {
 
     /// Checks a ResourceSet's binding to the node it configures, including the
     /// lookup into a sibling Infrastructure document.
+    /// A cluster endpoint with `from: infrastructure` names an Infrastructure
+    /// document of the bundle and a `kubernetesCluster` in it.
+    fn validate_cluster_endpoint(&self, doc: &Document, errs: &mut ErrorList) {
+        let Some(endpoint) = doc
+            .endpoint()
+            .filter(|e| e.from == ENDPOINT_FROM_INFRASTRUCTURE && !e.r#ref.is_empty())
+        else {
+            return;
+        };
+        let fail = |path: &str, msg: String| Error::new(endpoint.pos.clone(), path, msg);
+        if endpoint.r#ref == doc.name() {
+            errs.push(fail(
+                "spec.endpoint.ref",
+                "a document cannot be applied to a cluster it makes itself; put the \
+                 cluster in its own Infrastructure document"
+                    .to_owned(),
+            ));
+            return;
+        }
+        let Some(infra) = self.infrastructure(&endpoint.r#ref) else {
+            errs.push(fail(
+                "spec.endpoint.ref",
+                format!(
+                    "no Infrastructure document named {:?} is loaded",
+                    endpoint.r#ref
+                ),
+            ));
+            return;
+        };
+        if endpoint.cluster.is_empty() {
+            return;
+        }
+        match infra
+            .spec
+            .resources
+            .iter()
+            .find(|r| r.id == endpoint.cluster)
+        {
+            Some(r) if r.r#type == "kubernetesCluster" => {}
+            Some(r) => errs.push(fail(
+                "spec.endpoint.cluster",
+                format!(
+                    "{:?} of Infrastructure {:?} is a {}, not a kubernetesCluster",
+                    endpoint.cluster, endpoint.r#ref, r.r#type
+                ),
+            )),
+            None => errs.push(fail(
+                "spec.endpoint.cluster",
+                format!(
+                    "Infrastructure {:?} declares no resource {:?}",
+                    endpoint.r#ref, endpoint.cluster
+                ),
+            )),
+        }
+    }
+
     fn validate_target_host(&self, rs: &ResourceSet, errs: &mut ErrorList) {
         let Some(th) = &rs.spec.target_host else {
             return;
@@ -801,6 +876,69 @@ fn validate_endpoint(doc: &Document, errs: &mut ErrorList) {
             }
         },
     };
+    let from_infrastructure = match endpoint.from.as_str() {
+        "" => {
+            for (field, value) in [("ref", &endpoint.r#ref), ("cluster", &endpoint.cluster)] {
+                if !value.is_empty() {
+                    fail(
+                        &format!("spec.endpoint.{field}"),
+                        format!("{field} is read only with from: {ENDPOINT_FROM_INFRASTRUCTURE}"),
+                    );
+                    return;
+                }
+            }
+            false
+        }
+        ENDPOINT_FROM_INFRASTRUCTURE if endpoint.r#type == ENDPOINT_TYPE_CLUSTER => {
+            for (field, value, what) in [
+                (
+                    "ref",
+                    &endpoint.r#ref,
+                    "the Infrastructure document that makes the cluster",
+                ),
+                (
+                    "cluster",
+                    &endpoint.cluster,
+                    "the id of its kubernetesCluster",
+                ),
+            ] {
+                if value.is_empty() {
+                    fail(
+                        &format!("spec.endpoint.{field}"),
+                        format!(
+                            "missing required field for from: {ENDPOINT_FROM_INFRASTRUCTURE}: \
+                             {what}"
+                        ),
+                    );
+                    return;
+                }
+            }
+            true
+        }
+        ENDPOINT_FROM_INFRASTRUCTURE => {
+            fail(
+                "spec.endpoint.from",
+                format!(
+                    "from: {ENDPOINT_FROM_INFRASTRUCTURE} is for a cluster another document \
+                     makes; a {} is not one",
+                    endpoint.r#type
+                ),
+            );
+            return;
+        }
+        other => {
+            fail(
+                "spec.endpoint.from",
+                format!("unknown source {other:?} (expected {ENDPOINT_FROM_INFRASTRUCTURE:?})"),
+            );
+            return;
+        }
+    };
+    let takes = if from_infrastructure {
+        CLOUD_CREDENTIAL_TYPES
+    } else {
+        takes
+    };
     if endpoint_takes_server(&endpoint.r#type) {
         if endpoint.server.is_empty() {
             fail(
@@ -912,8 +1050,13 @@ fn validate_endpoint(doc: &Document, errs: &mut ErrorList) {
         fail(
             "spec.endpoint.credential",
             format!(
-                "a {} takes {} credential; {:?} is {}",
+                "a {}{} takes {} credential; {:?} is {}",
                 endpoint.r#type,
+                if from_infrastructure {
+                    " from infrastructure"
+                } else {
+                    ""
+                },
                 describe_types(takes),
                 credential.name,
                 credential.r#type
@@ -1327,4 +1470,29 @@ fn dependency_cycle(resources: &[Resource]) -> Option<(usize, Vec<String>)> {
         }
     }
     None
+}
+
+/// The output names Meridian adds for each `kubernetesCluster` (decision
+/// 0091) are its own: a declared output of one of those names is refused.
+fn validate_cluster_output_names(infra: &Infrastructure, errs: &mut ErrorList) {
+    for r in infra
+        .spec
+        .resources
+        .iter()
+        .filter(|r| r.r#type == "kubernetesCluster")
+    {
+        for (_, name) in crate::cluster_outputs(&r.id) {
+            if let Some(o) = infra.spec.outputs.iter().find(|o| o.name == name) {
+                errs.push(Error::new(
+                    o.pos.clone(),
+                    "spec.outputs",
+                    format!(
+                        "the output name {name:?} is the one Meridian adds for the cluster \
+                         {:?}; name this output something else",
+                        r.id
+                    ),
+                ));
+            }
+        }
+    }
 }

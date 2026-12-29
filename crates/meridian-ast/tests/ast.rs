@@ -385,3 +385,88 @@ spec:
     assert_eq!(g.outputs[0].value, "${web_vm.public_ip}");
     assert_eq!(g.outputs[0].pos.line, 17);
 }
+
+#[test]
+fn a_cluster_another_document_is_applied_to_gets_the_outputs_that_document_reads() {
+    let text = r#"apiVersion: meridian/v1
+kind: Infrastructure
+metadata: {name: cluster}
+spec:
+  target: terraform
+  resources:
+    - {id: k8s, type: kubernetesCluster}
+    - {id: other, type: kubernetesCluster}
+  outputs:
+    - {name: endpoint, value: "${k8s.endpoint}"}
+---
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata: {name: app}
+spec:
+  target: kubernetes
+  credentials:
+    - {name: aws, type: aws, from: ambient}
+  endpoint: {type: cluster, from: infrastructure, ref: cluster, cluster: k8s, credential: aws}
+  resources:
+    - {id: cm, type: v1/ConfigMap}
+"#;
+    let bundle = Bundle::new(meridian_ir::parse("w.yaml", text.as_bytes()).unwrap());
+    let doc = bundle.infrastructure("cluster").unwrap();
+    let mut graph = ResourceGraph::build_infrastructure(doc).unwrap();
+    graph.add_cluster_outputs(&bundle);
+    let outputs: Vec<(&str, &str)> = graph
+        .outputs
+        .iter()
+        .map(|o| (o.name.as_str(), o.value.as_str()))
+        .collect();
+    // The declared one stays first. Terraform reads all four, so every
+    // cluster gets them, named or not: applying the document alone keeps them.
+    assert_eq!(
+        outputs,
+        [
+            ("endpoint", "${k8s.endpoint}"),
+            ("meridian_k8s_endpoint", "${k8s.endpoint}"),
+            ("meridian_k8s_ca", "${k8s.ca}"),
+            ("meridian_k8s_name", "${k8s.name}"),
+            ("meridian_k8s_location", "${k8s.location}"),
+            ("meridian_other_endpoint", "${other.endpoint}"),
+            ("meridian_other_ca", "${other.ca}"),
+            ("meridian_other_name", "${other.name}"),
+            ("meridian_other_location", "${other.location}"),
+        ]
+    );
+    // Alone, too.
+    let alone = Bundle::new([Document::from(doc.clone())]);
+    let mut graph = ResourceGraph::build_infrastructure(doc).unwrap();
+    graph.add_cluster_outputs(&alone);
+    assert_eq!(graph.outputs.len(), 9);
+    // On Bicep, which cannot read the certificate authority, only a cluster
+    // a document names gets them, and the target refuses the document.
+    let mut bicep = doc.clone();
+    bicep.spec.target = "bicep".to_owned();
+    let mut graph = ResourceGraph::build_infrastructure(&bicep).unwrap();
+    graph.add_cluster_outputs(&bundle);
+    let names: Vec<&str> = graph.outputs.iter().map(|o| o.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "endpoint",
+            "meridian_k8s_endpoint",
+            "meridian_k8s_ca",
+            "meridian_k8s_name",
+            "meridian_k8s_location"
+        ]
+    );
+    let mut graph = ResourceGraph::build_infrastructure(&bicep).unwrap();
+    graph.add_cluster_outputs(&alone);
+    assert_eq!(graph.outputs.len(), 1);
+    // The document applied to it adds nothing to itself.
+    let app = bundle.infrastructure("app").unwrap();
+    let mut graph = ResourceGraph::build_infrastructure(app).unwrap();
+    graph.add_cluster_outputs(&bundle);
+    assert!(graph.outputs.is_empty());
+    assert!(
+        graph.cluster.is_none(),
+        "the core fills the cluster in at run time"
+    );
+}

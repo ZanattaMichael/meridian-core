@@ -201,7 +201,7 @@ A package-prefixed name is a provider setting, given with `name` and `value`:
 
 ## Common infrastructure types
 
-`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore` and `dnsRecord` are Meridian's own types,
+`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore`, `dnsRecord` and `kubernetesCluster` are Meridian's own types,
 and this target turns each into the `aws`, `azure-native` or `gcp` package's own
 ([the common infrastructure types](../reference/dsl/common-infrastructure-types.md)
 has every param and mapping). They make the same resources the Terraform
@@ -226,6 +226,7 @@ case with hyphens (`web_ip` becomes `web-ip`) and `tags` become labels.
 | `disk` | `aws:ebs:Volume` and an `aws:ec2:VolumeAttachment` | `azure-native:compute:Disk`, listed in its vm's `dataDisks` | `gcp:compute:Disk` (`pd-balanced`) and a `gcp:compute:AttachedDisk` |
 | `objectStore` | `aws:s3:BucketV2`, and `aws:s3:BucketVersioningV2` | `azure-native:storage:StorageAccount`, a `BlobContainer`, and `BlobServiceProperties` | `gcp:storage:Bucket`, uniform bucket-level access |
 | `dnsRecord` | `aws:route53:Record` and an `invoke.aws:route53:getZone` lookup | `azure-native:network:RecordSet` | `gcp:dns:RecordSet` and an `invoke.gcp:dns:getManagedZone` lookup (`<id>_zone`) |
+| `kubernetesCluster` | `aws:eks:Cluster`, two `aws:iam:Role`s with their `RolePolicyAttachment`s, and an `aws:eks:NodeGroup` per pool | `azure-native:containerservice:ManagedCluster`, every pool in `agentPoolProfiles` | refused for now; use Terraform or OpenTofu for GKE |
 
 Compare [`examples/common/web-pulumi-aws.yaml`](../../examples/common/web-pulumi-aws.yaml),
 [`web-pulumi-azure.yaml`](../../examples/common/web-pulumi-azure.yaml) and

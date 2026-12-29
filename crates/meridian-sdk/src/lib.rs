@@ -45,6 +45,7 @@
 
 pub mod agent;
 pub mod cloud;
+pub mod cluster;
 mod credential;
 pub mod debug;
 pub mod expr;

@@ -152,8 +152,11 @@ pub struct ResourceGraph {
     /// `spec.endpoint`'s type and server, when the document names an
     /// on-premises endpoint (`vcenter`, `hyperv`): where the tool connects,
     /// which a target writes where its tool reads it. Sent only to a target
-    /// whose [`Capabilities::onprem_credentials`] is true; `None` for a cloud
-    /// or a cluster, which the credential locates.
+    /// whose [`Capabilities::onprem_credentials`] is true. For a cluster
+    /// another document makes, its server, certificate authority, name and
+    /// location, sent only to a target whose
+    /// [`Capabilities::cluster_credentials`] is true. `None` for a cloud,
+    /// which the credential locates.
     pub endpoint: Option<Endpoint>,
     /// `spec.settings`: the tool's own settings for the whole document, such
     /// as which engine runs it or how its host is reached. The SDK refuses a
@@ -162,14 +165,21 @@ pub struct ResourceGraph {
     pub settings: BTreeMap<String, Value>,
 }
 
-/// An on-premises endpoint a document is applied to: what kind of place it
-/// is and its address. It holds nothing secret.
+/// An endpoint a document is applied to that is not a host: what kind of
+/// place it is and its address. It holds nothing secret.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Endpoint {
-    /// `vcenter` or `hyperv`.
+    /// `vcenter`, `hyperv` or `cluster`.
     pub r#type: String,
-    /// A host name or an IP address, optionally with `:port`.
+    /// A host name or an IP address, optionally with `:port`; for a
+    /// cluster, the `https://` URL of its API.
     pub server: String,
+    /// A cluster's certificate authority, base64-encoded PEM.
+    pub ca: String,
+    /// A cluster's name in its cloud.
+    pub cluster: String,
+    /// Where a cluster is: its region, location or zone.
+    pub location: String,
 }
 
 /// A value a document promises to later stages, such as the address of a
@@ -376,6 +386,14 @@ pub struct Capabilities {
     /// credential to the tool as the cloud ones are handed. A document that
     /// names an on-premises endpoint for a target without this is refused.
     pub onprem_credentials: bool,
+    /// The target takes a cluster endpoint another document of the workflow
+    /// makes (`spec.endpoint` of type `cluster` with `from: infrastructure`):
+    /// the cluster's server, certificate authority, name and location in
+    /// [`ResourceGraph::endpoint`], and the cloud credential (`aws`, `azure`
+    /// or `gcp`) its token is minted from at run time, by the cloud's own
+    /// sign-in tool. A document that names one for a target without this is
+    /// refused (decision 0091).
+    pub cluster_credentials: bool,
     /// What the target does with a resource's `adopt`. A target that says
     /// [`Adoption::None`], which is every plugin built before the field
     /// existed, is never sent one: the host refuses the document first.

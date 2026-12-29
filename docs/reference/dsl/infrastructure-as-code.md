@@ -95,8 +95,8 @@ Longer ones:
 
 ## Common types beside the native ones
 
-Eight resource types are Meridian's own and mean the same on every cloud:
-`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore` and `dnsRecord`. On
+Nine resource types are Meridian's own and mean the same on every cloud:
+`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore`, `dnsRecord` and `kubernetesCluster`. On
 `terraform` and `opentofu` (AWS, Azure, Google Cloud), `pulumi` (AWS, Azure),
 `cloudformation`, `bicep` and `arm`, each becomes the cloud's own resources, and the same
 document compiles for each. They are used beside the tool's own types where a common type

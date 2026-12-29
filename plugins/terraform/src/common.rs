@@ -511,6 +511,7 @@ fn aws(r: &Resource, graph: &ResourceGraph, state: &mut State) -> Result<Expansi
                 outputs: outputs(&[("id", format!("${{{id}.id}}"))]),
             }
         }
+        "kubernetesCluster" => aws_cluster(r)?,
         _ => aws_vm(r)?,
     })
 }
@@ -990,6 +991,7 @@ fn azure(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError>
                 outputs: outputs(&[("id", format!("${{{id}.id}}"))]),
             }
         }
+        "kubernetesCluster" => azure_cluster(r, graph)?,
         _ => azure_vm(r, graph)?,
     })
 }
@@ -1386,6 +1388,7 @@ fn gcp(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError> {
                 outputs: own_id(),
             }
         }
+        "kubernetesCluster" => gcp_cluster(r, graph)?,
         _ => gcp_vm(r, graph)?,
     })
 }
@@ -1673,6 +1676,389 @@ fn gcp_vm(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError
         order: Vec::new(),
         resources: vec![primary(r, "google_compute_instance", body)],
         outputs: outputs(&reads),
+    })
+}
+
+// ---- kubernetesCluster ----
+
+/// The cloud's own size for a node pool: the closest of the table to a
+/// mapping, or the size written as text.
+fn pool_size(
+    r: &Resource,
+    pool: &infra::NodePool,
+    table: &[(&'static str, u32, f64)],
+) -> Result<Value, CompileError> {
+    Ok(match asked_size(&pool.size) {
+        Some((cpus, memory)) => Value::from(
+            closest_size(table, cpus, memory).ok_or_else(|| too_big(r, cpus, memory, table))?,
+        ),
+        None => pool.size.clone(),
+    })
+}
+
+/// The one subnet a cluster on Azure or Google Cloud is placed in, if any.
+fn one_subnet(r: &Resource, cloud: &str) -> Result<Option<String>, CompileError> {
+    let subnets = infra::cluster_subnets(r);
+    if subnets.len() > 1 {
+        return Err(refuse_param(
+            r,
+            "subnet",
+            &format!(
+                "a cluster on {cloud} places its nodes in one subnet; give one reference, not \
+                 a list"
+            ),
+        ));
+    }
+    Ok(subnets.into_iter().next())
+}
+
+/// A role an EKS cluster or its nodes take, trusted by `service`.
+fn aws_role(r: &Resource, suffix: &str, service: &str) -> Resource {
+    let policy = format!(
+        "{{\"Version\":\"2012-10-17\",\"Statement\":[{{\"Effect\":\"Allow\",\"Principal\":\
+         {{\"Service\":\"{service}\"}},\"Action\":\"sts:AssumeRole\"}}]}}"
+    );
+    helper(
+        r,
+        suffix,
+        "aws_iam_role",
+        map(vec![
+            (
+                "name",
+                Value::String(format!("{}-{suffix}", name_text(r).replace('_', "-"))),
+            ),
+            ("assume_role_policy", Value::String(policy)),
+            ("tags", aws_tags(r)),
+        ]),
+    )
+}
+
+fn aws_policy(r: &Resource, suffix: &str, role: &str, policy: &str) -> Resource {
+    helper(
+        r,
+        suffix,
+        "aws_iam_role_policy_attachment",
+        map(vec![
+            ("role", reference(&format!("{}_{role}", r.id), "name")),
+            (
+                "policy_arn",
+                Value::String(format!("arn:aws:iam::aws:policy/{policy}")),
+            ),
+        ]),
+    )
+}
+
+/// The AWS managed policies an EKS cluster's role and its nodes' role carry.
+pub const EKS_CLUSTER_POLICIES: &[&str] = &["AmazonEKSClusterPolicy"];
+pub const EKS_NODE_POLICIES: &[&str] = &[
+    "AmazonEKSWorkerNodePolicy",
+    "AmazonEKS_CNI_Policy",
+    "AmazonEC2ContainerRegistryReadOnly",
+];
+
+/// An EKS cluster: its role, the cluster, a role for its nodes and one
+/// managed node group per pool. The identity that applies the document is
+/// the cluster's first administrator.
+fn aws_cluster(r: &Resource) -> Result<Expansion, CompileError> {
+    let id = r.id.as_str();
+    let subnets = infra::cluster_subnets(r);
+    if subnets.len() < 2 {
+        return Err(refuse(
+            r,
+            &rules::MISSING_PARAM,
+            "an EKS cluster is placed in at least two subnets in different availability zones: \
+             give subnet as a list of two or more references"
+                .to_owned(),
+        ));
+    }
+    let subnet_ids = Value::List(subnets.iter().map(|s| reference(s, "id")).collect());
+    let private = infra::private_cluster(r);
+    let mut resources = vec![aws_role(r, "cluster", "eks.amazonaws.com")];
+    let mut order = Vec::new();
+    for (i, policy) in EKS_CLUSTER_POLICIES.iter().enumerate() {
+        let suffix = format!("cluster_policy_{i}");
+        resources.push(aws_policy(r, &suffix, "cluster", policy));
+        order.push((format!("{id}_{suffix}"), id.to_owned()));
+    }
+    let mut body = map(vec![
+        ("name", cloud_name(r)),
+        ("role_arn", reference(&format!("{id}_cluster"), "arn")),
+        (
+            "vpc_config",
+            Value::Map(map(vec![
+                ("subnet_ids", subnet_ids.clone()),
+                ("endpoint_private_access", Value::Bool(true)),
+                ("endpoint_public_access", Value::Bool(!private)),
+            ])),
+        ),
+        (
+            "access_config",
+            Value::Map(map(vec![
+                ("authentication_mode", Value::from("API")),
+                (
+                    "bootstrap_cluster_creator_admin_permissions",
+                    Value::Bool(true),
+                ),
+            ])),
+        ),
+        ("tags", aws_tags(r)),
+    ]);
+    if let Some(version) = param(r, "version") {
+        body.insert("version".to_owned(), version);
+    }
+    resources.push(primary(r, "aws_eks_cluster", body));
+    resources.push(aws_role(r, "nodes", "ec2.amazonaws.com"));
+    let mut node_policies = Vec::new();
+    for (i, policy) in EKS_NODE_POLICIES.iter().enumerate() {
+        let suffix = format!("nodes_policy_{i}");
+        resources.push(aws_policy(r, &suffix, "nodes", policy));
+        node_policies.push(format!("{id}_{suffix}"));
+    }
+    for pool in infra::node_pools(r) {
+        let (min, max) = pool.scale.unwrap_or((pool.count, pool.count));
+        let suffix = format!("pool_{}", pool.name);
+        resources.push(helper(
+            r,
+            &suffix,
+            "aws_eks_node_group",
+            map(vec![
+                ("cluster_name", reference(id, "name")),
+                ("node_group_name", Value::String(pool.name.clone())),
+                ("node_role_arn", reference(&format!("{id}_nodes"), "arn")),
+                ("subnet_ids", subnet_ids.clone()),
+                (
+                    "instance_types",
+                    Value::List(vec![pool_size(r, &pool, AWS_SIZES)?]),
+                ),
+                (
+                    "scaling_config",
+                    Value::Map(map(vec![
+                        ("desired_size", Value::Uint(pool.count)),
+                        ("min_size", Value::Uint(min)),
+                        ("max_size", Value::Uint(max)),
+                    ])),
+                ),
+                ("tags", aws_tags(r)),
+            ]),
+        ));
+        for attachment in &node_policies {
+            order.push((attachment.clone(), format!("{id}_{suffix}")));
+        }
+    }
+    resources.push(helper(r, "region", "data.aws_region", BTreeMap::new()));
+    Ok(Expansion {
+        order,
+        resources,
+        outputs: outputs(&[
+            ("ca", format!("${{{id}.certificate_authority[0].data}}")),
+            ("endpoint", format!("${{{id}.endpoint}}")),
+            ("id", format!("${{{id}.id}}")),
+            ("location", format!("${{{id}_region.id}}")),
+            ("name", format!("${{{id}.name}}")),
+        ]),
+    })
+}
+
+/// The built-in Azure role that makes an identity a cluster's administrator
+/// through Azure RBAC.
+pub const AKS_ADMIN_ROLE: &str = "Azure Kubernetes Service RBAC Cluster Admin";
+
+/// An AKS cluster with Microsoft Entra ID sign-in and Azure RBAC, so a
+/// token comes from `kubelogin` and no local account exists; the first
+/// pool is the system pool, each other one a node pool of its own. The
+/// identity that applies the document is made the cluster's administrator.
+fn azure_cluster(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError> {
+    let id = r.id.as_str();
+    let subnet = one_subnet(r, "Azure")?;
+    let pools = infra::node_pools(r);
+    let pool_body = |pool: &infra::NodePool| -> Result<BTreeMap<String, Value>, CompileError> {
+        let mut body = map(vec![
+            ("name", Value::String(pool.name.clone())),
+            ("vm_size", pool_size(r, pool, AZURE_SIZES)?),
+            ("node_count", Value::Uint(pool.count)),
+        ]);
+        if let Some((min, max)) = pool.scale {
+            body.insert("auto_scaling_enabled".to_owned(), Value::Bool(true));
+            body.insert("min_count".to_owned(), Value::Uint(min));
+            body.insert("max_count".to_owned(), Value::Uint(max));
+        }
+        if let Some(subnet) = &subnet {
+            body.insert("vnet_subnet_id".to_owned(), reference(subnet, "id"));
+        }
+        Ok(body)
+    };
+    let first = pools.first().expect("check_common needs one pool");
+    let mut body = with(
+        map(vec![
+            ("name", cloud_name(r)),
+            ("dns_prefix", Value::String(name_text(r).replace('_', "-"))),
+            (
+                "private_cluster_enabled",
+                Value::Bool(infra::private_cluster(r)),
+            ),
+            ("local_account_disabled", Value::Bool(true)),
+            (
+                "azure_active_directory_role_based_access_control",
+                Value::Map(map(vec![("azure_rbac_enabled", Value::Bool(true))])),
+            ),
+            (
+                "identity",
+                Value::Map(map(vec![("type", Value::from("SystemAssigned"))])),
+            ),
+            ("default_node_pool", Value::Map(pool_body(first)?)),
+        ]),
+        azure_place(r, graph, Some(azure_location(r, graph)?))?,
+    );
+    if let Some(version) = param(r, "version") {
+        body.insert("kubernetes_version".to_owned(), version);
+    }
+    azure_tags(r, &mut body);
+    let mut resources = vec![primary(r, "azurerm_kubernetes_cluster", body)];
+    for pool in &pools[1..] {
+        let mut body = pool_body(pool)?;
+        body.insert("kubernetes_cluster_id".to_owned(), reference(id, "id"));
+        azure_tags(r, &mut body);
+        resources.push(helper(
+            r,
+            &format!("pool_{}", pool.name),
+            "azurerm_kubernetes_cluster_node_pool",
+            body,
+        ));
+    }
+    resources.push(helper(
+        r,
+        "me",
+        "data.azurerm_client_config",
+        BTreeMap::new(),
+    ));
+    resources.push(helper(
+        r,
+        "admin",
+        "azurerm_role_assignment",
+        map(vec![
+            ("scope", reference(id, "id")),
+            ("role_definition_name", Value::from(AKS_ADMIN_ROLE)),
+            ("principal_id", reference(&format!("{id}_me"), "object_id")),
+        ]),
+    ));
+    let fqdn = if infra::private_cluster(r) {
+        "private_fqdn"
+    } else {
+        "fqdn"
+    };
+    Ok(Expansion {
+        order: Vec::new(),
+        resources,
+        outputs: outputs(&[
+            // The kube_config block is sensitive as a whole, for its
+            // token; the certificate authority in it is public.
+            (
+                "ca",
+                format!(
+                    "${{nonsensitive(azurerm_kubernetes_cluster.{id}.kube_config[0].cluster_ca_certificate)}}"
+                ),
+            ),
+            ("endpoint", format!("https://${{{id}.{fqdn}}}:443")),
+            ("id", format!("${{{id}.id}}")),
+            ("location", format!("${{{id}.location}}")),
+            ("name", format!("${{{id}.name}}")),
+        ]),
+    })
+}
+
+/// A GKE cluster whose default pool is removed, so each pool of the
+/// document is a node pool of its own. A node pool's count is per zone of
+/// the cluster's location: a regional cluster has three.
+fn gcp_cluster(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError> {
+    let id = r.id.as_str();
+    let location = gcp_region(r, graph)?;
+    let mut body = map(vec![
+        ("name", gcp_name(r)),
+        ("location", location),
+        ("remove_default_node_pool", Value::Bool(true)),
+        ("initial_node_count", Value::Uint(1)),
+        // Without this a destroy is refused by the provider, so the
+        // cluster could never be removed by the document that made it.
+        ("deletion_protection", Value::Bool(false)),
+    ]);
+    if let Some(version) = param(r, "version") {
+        body.insert("min_master_version".to_owned(), version);
+    }
+    if let Some(subnet) = one_subnet(r, "Google Cloud")? {
+        let network = graph
+            .resources
+            .iter()
+            .find(|s| s.id == subnet)
+            .and_then(|s| ref_param(s, "network"));
+        let Some(network) = network else {
+            return Err(refuse_param(
+                r,
+                "subnet",
+                "a GKE cluster names its network as well as its subnet; give a common subnet \
+                 of this document, whose network is known",
+            ));
+        };
+        body.insert("network".to_owned(), reference(&network, "id"));
+        body.insert("subnetwork".to_owned(), reference(&subnet, "id"));
+    }
+    if infra::private_cluster(r) {
+        body.insert(
+            "private_cluster_config".to_owned(),
+            Value::Map(map(vec![
+                ("enable_private_nodes", Value::Bool(true)),
+                ("enable_private_endpoint", Value::Bool(true)),
+            ])),
+        );
+    }
+    if let Some(tags) = param(r, "tags") {
+        body.insert("resource_labels".to_owned(), tags);
+    }
+    let mut resources = vec![primary(r, "google_container_cluster", body)];
+    for pool in infra::node_pools(r) {
+        let mut body = map(vec![
+            ("name", Value::String(pool.name.clone())),
+            ("cluster", reference(id, "id")),
+            ("location", reference(id, "location")),
+            (
+                "node_config",
+                Value::Map(map(vec![("machine_type", pool_size(r, &pool, GCP_SIZES)?)])),
+            ),
+        ]);
+        match pool.scale {
+            Some((min, max)) => {
+                body.insert("initial_node_count".to_owned(), Value::Uint(pool.count));
+                body.insert(
+                    "autoscaling".to_owned(),
+                    Value::Map(map(vec![
+                        ("min_node_count", Value::Uint(min)),
+                        ("max_node_count", Value::Uint(max)),
+                    ])),
+                );
+            }
+            None => {
+                body.insert("node_count".to_owned(), Value::Uint(pool.count));
+            }
+        }
+        resources.push(helper(
+            r,
+            &format!("pool_{}", pool.name),
+            "google_container_node_pool",
+            body,
+        ));
+    }
+    Ok(Expansion {
+        order: Vec::new(),
+        resources,
+        outputs: outputs(&[
+            (
+                "ca",
+                format!("${{{id}.master_auth[0].cluster_ca_certificate}}"),
+            ),
+            ("endpoint", format!("https://${{{id}.endpoint}}")),
+            ("id", format!("${{{id}.id}}")),
+            ("location", format!("${{{id}.location}}")),
+            ("name", format!("${{{id}.name}}")),
+        ]),
     })
 }
 

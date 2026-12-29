@@ -190,5 +190,8 @@ fn cluster(manifests: &Manifests, waves: Vec<Value>) -> Value {
     if !waves.is_empty() {
         map.insert("waves".to_owned(), Value::List(waves));
     }
+    if manifests.cluster.sign_in {
+        map.insert("signIn".to_owned(), Value::Bool(true));
+    }
     Value::Map(map)
 }
