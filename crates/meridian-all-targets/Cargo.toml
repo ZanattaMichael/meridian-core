@@ -23,6 +23,7 @@ meridian-target-dsc = { path = "../../plugins/dsc" }
 meridian-target-helm = { path = "../../plugins/helm" }
 meridian-target-hyperv = { path = "../../plugins/hyperv" }
 meridian-target-kubernetes = { path = "../../plugins/kubernetes" }
+meridian-target-nomad = { path = "../../plugins/nomad" }
 meridian-target-opentofu = { path = "../../plugins/opentofu" }
 meridian-target-openvox = { path = "../../plugins/openvox" }
 meridian-target-packer = { path = "../../plugins/packer" }

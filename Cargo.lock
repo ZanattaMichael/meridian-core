@@ -1090,6 +1090,7 @@ dependencies = [
  "meridian-target-helm",
  "meridian-target-hyperv",
  "meridian-target-kubernetes",
+ "meridian-target-nomad",
  "meridian-target-opentofu",
  "meridian-target-openvox",
  "meridian-target-packer",
@@ -1505,6 +1506,14 @@ dependencies = [
  "meridian-plugin-testkit",
  "meridian-sdk",
  "meridian-yaml",
+]
+
+[[package]]
+name = "meridian-target-nomad"
+version = "0.2.0"
+dependencies = [
+ "meridian-plugin-testkit",
+ "meridian-sdk",
 ]
 
 [[package]]

@@ -327,6 +327,28 @@ secret.
 | `act` | optional, with `acts()` listing `ActSchema { type, actions }` (a type may be a glob with `*`): perform one notify action on one resource after the stage applied, for a notify the tool cannot express natively or synthetically ([Meridian-run notifies](../concepts/dependencies.md#meridian-run-notifies)). Return `Acted { command }`. The host takes a covered notify out of the tree before `emit`, so the emitter never sees it; list only what the emitter cannot compile |
 | `facts` | optional, with `gathers_facts() -> true`: read a fixed set of facts about one endpoint over the endpoint's own connection, changing nothing, so Meridian can later evaluate `when` over `facts.*` per endpoint. Nothing asks it in 0.2.0: a `when` over `facts.*` is still refused ([conditions](../reference/dsl/conditions.md)). Return `Facts::new(values)` keyed by the language's fixed names (`facts.os.family`, `facts.os.name`, `facts.os.version`, `facts.os.arch`, `facts.kernel`, `facts.hostname`, `facts.fqdn`, `facts.memory.totalMb`, `facts.cpu.count`, `facts.network.addresses`, `facts.packages`, `facts.services`, `facts.files`). Use the tool's own gatherer where it has one (Ansible `setup`, `facter`/`ohai`, Salt grains, CIM on Windows) and map the names. Read only: no apply, no write to the tool's state. The host keeps only the names listed here and drops any other key, so a plugin cannot shadow `vars.*` or `secret.*`. A gather is handed the endpoint's credential, so it can connect, and none of the document's secrets |
 
+### Deadlines
+
+Every call that is not a streaming run has a deadline. A call that runs past it fails with a
+message naming the call, the target and the seconds waited, and saying the tool may still be
+running: the host stops waiting, not your handler. Finish well inside it, or fail with the
+tool's own error first.
+
+| Call | Deadline | Answered as |
+|---|---|---|
+| `emit` | 120 s | `EmitError` |
+| `import` | 120 s | `ImportFailure` |
+| `export_schemas` | 900 s | `RunFailure` |
+| `outputs` | 60 s | `RunFailure`; in `plan` and `apply` a warning, and the outputs stay unknown |
+| `identifiers` | 600 s | `RunFailure` |
+| `inspect` | 600 s | `RunFailure` |
+| `check`, `probe` | 30 s | one failed check or probe |
+| `facts` | 60 s | `RunFailure` |
+
+`plan`, `apply`, `plan_destroy`, `destroy` and `act` are streaming runs, ended by the
+operator or the stage's time limit ([Being stopped](#being-stopped)). The numbers are fixed;
+there is no setting for them ([decision 0082](../decisions/0082-every-unary-plugin-call-has-a-deadline.md)).
+
 [`meridian_sdk::tool`](../../crates/meridian-sdk/src/tool.rs): `write_artifact` syncs the
 artifact into the work directory; `Tool` runs a command, relays output and turns failure into
 a `RunError`.

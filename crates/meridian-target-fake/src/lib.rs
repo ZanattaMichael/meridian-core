@@ -61,12 +61,30 @@
 //! `schemas.log` line in the work directory each time, so a test can see
 //! the sync happened. `FAKE_SCHEMAS=fail` makes the export fail as a tool
 //! would; `FAKE_SCHEMAS=none` serves no schema source at all.
+//!
+//! A call that hangs is one switch per call, set to `hang`: `FAKE_EMIT`,
+//! `FAKE_IMPORT`, `FAKE_SCHEMAS`, `FAKE_OUTPUTS`, `FAKE_IDENTIFIERS` and
+//! `FAKE_INSPECT` (as `FAKE_CHECK`, `FAKE_PROBE` and `FAKE_FACTS` already
+//! do). The call sleeps for [`HANG`] before it answers, which is longer
+//! than a test's deadline and short enough that the plugin still exits
+//! when the host closes it.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
+use std::time::Duration;
+
+/// How long a call switched to `hang` sleeps before it answers.
+pub const HANG: Duration = Duration::from_secs(3);
+
+/// Sleeps for [`HANG`] when `var` is set to `hang`.
+fn hang_if(var: &str) {
+    if std::env::var(var).as_deref() == Ok("hang") {
+        std::thread::sleep(HANG);
+    }
+}
 
 use meridian_sdk::debug::DebugLevel;
 use meridian_sdk::failure::{Cause, Failure};
@@ -177,6 +195,7 @@ impl Emitter for Fake {
     }
 
     fn emit(&self, graph: &ResourceGraph, data: &Data) -> Result<Emitted, CompileError> {
+        hang_if("FAKE_EMIT");
         let mut emitted = Emitted::default();
         // A secret is written as a reference its tool resolves when it runs,
         // never as a value: the emitter has none.
@@ -886,6 +905,7 @@ impl Runner for FakeRunner {
     }
 
     fn outputs(&self, context: &RunContext) -> Result<Vec<Output>, RunError> {
+        hang_if("FAKE_OUTPUTS");
         let state = read_state(&context.work_dir)?;
         if state.is_empty() {
             return Err(RunError::new("nothing has been applied yet"));
@@ -970,6 +990,7 @@ impl Runner for FakeRunner {
     /// Each file the state holds, by its resource id; its identifier is
     /// `fake-<id>`, as a cloud's would be some id of its own.
     fn identifiers(&self, context: &RunContext) -> Result<BTreeMap<String, String>, RunError> {
+        hang_if("FAKE_IDENTIFIERS");
         let state = read_state(&context.work_dir)?;
         if state.is_empty() {
             return Err(RunError::new("nothing has been applied yet"));
@@ -997,6 +1018,7 @@ impl Runner for FakeRunner {
         resource: &str,
         endpoint: &str,
     ) -> Result<meridian_sdk::Inspection, RunError> {
+        hang_if("FAKE_INSPECT");
         let path = format!("files/{resource}");
         let command = format!("fake-tool show {path} --on {endpoint}");
         if artifact.files.values().any(|c| c.contains("FAIL")) {
@@ -1354,6 +1376,7 @@ impl Importer for FakeImporter {
     }
 
     fn import(&self, source: &ImportSource) -> Result<Imported, ImportError> {
+        hang_if("FAKE_IMPORT");
         let name = if source.name.is_empty() {
             "imported".to_owned()
         } else {
@@ -1481,6 +1504,7 @@ pub fn fake_schemas() -> Vec<ResourceSchema> {
 impl SchemaSource for FakeSchemas {
     fn export(&self, request: &SchemaRequest, log: &dyn Log) -> Result<SchemaExport, RunError> {
         log.out("faketool: describing types");
+        hang_if("FAKE_SCHEMAS");
         if self.fail {
             return Err(RunError {
                 msg: "faketool could not describe its types".to_owned(),

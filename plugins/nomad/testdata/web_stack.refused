@@ -1,0 +1,1 @@
+fixtures/web_stack.yaml:15:7: nomad: resource "nginx_pkg" [unsupported-resource-type]: has the type "package", and this target cannot express it (supported: job) (hint: use a type from the target's resource types; `meridian plugins` lists them)

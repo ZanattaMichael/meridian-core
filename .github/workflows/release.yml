@@ -259,8 +259,9 @@ jobs:
           for file in dist/packaging/winget/*.yaml; do
             ruby -ryaml -e 'YAML.safe_load(File.read(ARGV[0])) or abort("empty")' "$file"
           done
-          shellcheck packaging/install/install.sh tools/release/send_tree.sh tools/lab/setup-runner.sh tools/lab/test-setup-runner.sh
+          shellcheck packaging/install/install.sh packaging/install/quickstart.sh tools/release/send_tree.sh tools/lab/setup-runner.sh tools/lab/test-setup-runner.sh
           sh -n packaging/install/install.sh
+          sh -n packaging/install/quickstart.sh
 
       # What a release is made from: every crate in Cargo.lock, by version.
       - name: SBOM (SPDX)
@@ -292,7 +293,7 @@ jobs:
 
       - name: Lay out the release's files
         run: |
-          cp packaging/install/install.sh packaging/install/install.ps1 dist/
+          cp packaging/install/install.sh packaging/install/install.ps1 packaging/install/quickstart.sh dist/
           tar -czf "dist/meridian-$VERSION-package-manifests.tar.gz" -C dist packaging
           rm -rf dist/packaging
           ls -l dist
@@ -320,6 +321,23 @@ jobs:
         with:
           name: release-files
           path: dist
+
+      # The quick start as a person runs it, with no cloud account: install,
+      # init, doctor, then plan, apply and destroy the one local file. Before
+      # the next step, which corrupts the archives on purpose.
+      - name: Quick start with quickstart.sh
+        if: runner.os != 'Windows'
+        run: |
+          export MERIDIAN_DOWNLOAD_BASE="$PWD/dist" MERIDIAN_INSTALL_DIR="$PWD/qs-installed" MERIDIAN_TOOLS_DIR="$PWD/qs-tools"
+          sh dist/quickstart.sh local qs
+          export PATH="$PWD/qs-installed:$PATH"
+          cd qs
+          meridian doctor
+          meridian plan site.yaml
+          meridian apply site.yaml
+          grep -qx 'Hello from Meridian' hello.txt
+          meridian destroy site.yaml --yes
+          test ! -e hello.txt
 
       # The install script, exactly as a person would run it, pointed at this
       # run's files in place of a published release.

@@ -11,6 +11,20 @@ and protocol numbers are on that page.
 - `meridian test` and `meridian lab`: a false comparison in `assert` shows both sides, as in
   `assert stages.app.outputs.status == '200': false (left "404", right "200")`
   ([assertions](testing.md#assertions)).
+- Quick start: `quickstart.sh` (a release file) installs Meridian, uses `terraform` or `tofu` or
+  installs OpenTofu, and runs two new commands. [`meridian init`](cli.md#init) writes a starter
+  project with one resource that costs nothing on AWS, Azure, Google Cloud or this machine,
+  reached with the sign-in the shell already has. [`meridian doctor`](cli.md#doctor) checks each
+  target's plugin and tool, the cloud sign-in and the state directory, read-only (issue 218,
+  part 1). Both say that logs stay on the machine. `meridian bug-report --show` prints what the
+  archive would hold and writes nothing; the archive writes the home directory `~`
+  ([quick start](../quickstart/quickstart.md)).
+- A plugin that hangs no longer hangs `meridian`: `emit` and `import` have a 120 s deadline,
+  `export_schemas` 900 s, `outputs` 60 s, `identifiers` and `inspect` 600 s. Past it the call
+  fails with one line naming the call, the target and the seconds waited; a failed `outputs`
+  read in `plan` or `apply` is a warning
+  ([deadlines](../contributing/writing-a-plugin.md#deadlines),
+  [decision 0082](../decisions/0082-every-unary-plugin-call-has-a-deadline.md)).
 - New target [`hyperv`](../targets/hyperv.md): an Infrastructure document for a Hyper-V host,
   with the types `vmSwitch`, `vhd` and `virtualMachine`. Meridian plans it from what Hyper-V's
   cmdlets report and applies it through `pwsh`; apply waits for each running machine's address,
@@ -27,6 +41,12 @@ and protocol numbers are on that page.
   field, additive) and read the server in `ResourceGraph.endpoint`
   ([on-premises endpoints](dsl/credentials.md#reaching-an-on-premises-endpoint),
   [decision 0078](../decisions/0078-an-on-premises-endpoint-is-a-kind-per-vendor-with-a-server.md)).
+- New target `nomad` (container orchestration): a `job` resource compiles to Nomad's JSON job
+  specification, every field name checked; plan with `nomad job plan`, apply with
+  `nomad job run -check-index`, jobs registered one at a time in `dependsOn` order and waited for
+  (`wait-timeout`), `restart` notifies run as `nomad job restart`, outputs read from
+  `nomad job status -json` ([nomad](../targets/nomad.md),
+  [decision 0083](../decisions/0083-nomad-registers-jobs-in-order-and-meridian-restarts-them.md)).
 - Terraform and OpenTofu: a data source named as its provider, such as `data.http` or
   `data.external`, is accepted; it was refused as not a Terraform type
   ([Terraform](../targets/terraform.md#what-a-document-looks-like)).

@@ -16,6 +16,7 @@ cluster.
 |---|---|---|---|---|
 | `kubernetes` | API version and kind | `apps/v1/Deployment`, `v1/Service` | `cluster` (optional) | [kubernetes](../../targets/kubernetes.md) |
 | `helm` | API version and kind, the same as `kubernetes` | `apps/v1/Deployment`, `v1/Service` | `values`, `chart`, `release`, `kustomization` (each optional, at most one) | [helm](../../targets/helm.md) |
+| `nomad` | `job`; its params are Nomad's JSON job specification (`Datacenters`, `TaskGroups`) | `job` | none; the agent is Nomad's own environment (`NOMAD_ADDR`) | [nomad](../../targets/nomad.md) |
 
 ## Two ways to deliver the same objects
 
@@ -32,7 +33,8 @@ its settings resources.
 | References in a param | another object's name and namespace | those, plus chart values, the release and the chart, each written as a Helm template action |
 | Plan | a server-side dry run | a comparison with what Helm last installed |
 
-Examples use `kubernetes`; see [`helm`](../../targets/helm.md) for charts.
+Examples use `kubernetes`; see [`helm`](../../targets/helm.md) for charts and
+[`nomad`](../../targets/nomad.md) for Nomad jobs, whose sections below differ where said.
 
 ## A resource is an object
 
@@ -118,13 +120,20 @@ Anything else is refused. An **output** can read any path in the live object.
 
 ## Order
 
-`dependsOn` orders the manifests only; nothing waits for readiness. The compile warns.
+| Target | `dependsOn` |
+|---|---|
+| `kubernetes` | the objects are applied in waves by depth, each wave's workloads, Jobs and CRDs waited for ([kubernetes](../../targets/kubernetes.md#ordering)) |
+| `helm` | Helm's install order, or one release per wave with `ordering: releases` ([helm](../../targets/helm.md#ordered-releases)) |
+| `nomad` | the jobs are registered one at a time in order, each `nomad job run` waited for ([nomad](../../targets/nomad.md#ordering)) |
 
 ## `notifies`
 
 Synthetic: `restart` on a Deployment, StatefulSet or DaemonSet. Meridian writes a checksum of
 the notifier into the pod template annotation `meridian.dev/restart-on-<name>`, so a change
 rolls the pods. The compile warns. Anything else is refused.
+
+`nomad`: Meridian-run, `restart` on a job, as `nomad job restart` after the stage applies
+([nomad](../../targets/nomad.md#notifications)). Anything else is refused.
 
 ## `runtimeWhen`
 
@@ -136,11 +145,13 @@ Refused.
 |---|---|
 | `kubernetes` | accepted with a warning, and changes nothing: `kubectl apply` takes over an object of the same kind, name and namespace |
 | `helm` | refused: Helm refuses an object that no release of its own owns |
+| `nomad` | accepted with a warning, and changes nothing: `nomad job run` takes over a job of the same ID and namespace |
 
 ## Outputs
 
-Meridian waits for an output that has no value yet, such as a load balancer address
-(timeout on the target page). One that never arrives is an error. Values from a Secret are
+On `kubernetes` and `helm`, Meridian waits for an output that has no value yet, such as a
+load balancer address (timeout on the target page). On `nomad` an output is read once from
+`nomad job status -json`. One that never arrives is an error. Values from a Secret are
 sensitive.
 
 ## Plan and apply

@@ -81,6 +81,7 @@ The attribute after the first name is checked by the tool when it plans.
 | `docker` | the element's name | in an output only: a published port, or a path into the container's inspection | the name placed in the text | refused |
 | `kubernetes` | the object's name | in a param, only `metadata.name` and `metadata.namespace`; in an output, any path into the live object | the value placed in the text | refused |
 | `helm` | another object's name | `metadata.name` and `metadata.namespace` of an object; `${values.path}`, `${release.name}`, `${chart.version}` from its settings resources; in an output, any path into the live object | a Helm template action placed in the text | refused |
+| `nomad` | | in a param, the job's `ID` and the other fields the document sets; in an output, any path into `nomad job status -json` | the value placed in the text | refused |
 | `dsc` | | `${id.Property}`: a property the other resource reported | | |
 | `podman` | the unit's name | in an output: a path into `podman inspect` | the name placed in the text | |
 | `ansible`, `puppet`, `openvox`, `chef`, `salt`, `cloud-init` | refused | `${id.param}` only: the value the document gives that param, placed at compile time. See [below](#configuration-management-the-shared-types) | the value placed in the text | refused |

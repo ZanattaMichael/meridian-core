@@ -28,7 +28,7 @@ flowchart TD
     CM --> CM2["native dialect<br/>dsc"]
     IAC --> IAC1["the tool's own types<br/>terraform, opentofu, pulumi, cloudformation, bicep, arm, packer, vsphere, hyperv"]
     CON --> CON1["elements of a project<br/>docker, podman"]
-    ORC --> ORC1["API objects<br/>kubernetes, helm"]
+    ORC --> ORC1["API objects and jobs<br/>kubernetes, helm, nomad"]
 ```
 
 ## The pages of this reference
@@ -86,6 +86,12 @@ form.
 - An **unknown field is an error**, except inside `params` and `metadata.labels`.
 - A field set twice in the same mapping is an error.
 - An empty file is an error (`no documents found`).
+- A workflow can be one file of several documents or one file per document. A command
+  given a directory reads the documents directly in it, in file-name order
+  ([CLI](../cli.md)). Order between documents comes from
+  [`targetHost`](outputs-and-hand-offs.md#targethost),
+  [`imports`](outputs-and-hand-offs.md#imports) and
+  [cross-document `dependsOn`](dependson.md#across-documents), not from file names.
 
 A plain YAML value reaches the tool with its YAML type:
 

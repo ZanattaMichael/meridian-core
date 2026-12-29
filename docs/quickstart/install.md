@@ -1,7 +1,8 @@
 # Install
 
 Meridian is the `meridian` command plus one plugin binary per target, in one directory.
-Releases are built for Linux, macOS and Windows, on x86-64 and arm64.
+Releases are built for Linux, macOS and Windows, on x86-64 and arm64. To install and
+try it in one step, see the [quick start](quickstart.md).
 
 > The Homebrew tap, Scoop bucket and winget package are not public yet.
 > Use the install scripts, the container image, `cargo install`, or
@@ -144,6 +145,7 @@ meridian-target-dsc
 meridian-target-helm
 meridian-target-hyperv
 meridian-target-kubernetes
+meridian-target-nomad
 meridian-target-opentofu
 meridian-target-openvox
 meridian-target-packer
@@ -234,6 +236,7 @@ Compiling needs only Meridian. Planning and applying need the tool installed:
 | `podman` | `podman` 4.4 or later on a Linux host with systemd |
 | `kubernetes` | `kubectl` |
 | `helm` | `helm`; `kustomize` when a document has an overlay; `kubectl` when an output reads from the cluster |
+| `nomad` | `nomad` with `job plan -json-output` (CI tests 2.1.1), and an agent to reach |
 
 Two targets can run `tofu`:
 

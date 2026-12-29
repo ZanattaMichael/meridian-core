@@ -52,6 +52,72 @@ const CANCEL_TIMEOUT: Duration = Duration::from_secs(5);
 /// answer, so a call that runs on is ended and reported.
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long `Emit` is given. Compiling is a transform in the plugin's own
+/// process: no plugin runs its tool to emit, and the scale budget for
+/// compiling 10,000 resources is 2 s. Two minutes is far past any healthy
+/// compile and still ends a plugin that hung while `plan` or `apply` holds
+/// the state lock.
+pub const EMIT_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// How long `Import` is given. The plugin parses text the host sent it and
+/// runs no tool, so it is bounded as tightly as `Emit`.
+pub const IMPORT_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// How long `ExportSchemas` is given. It runs the tool (terraform's `init`
+/// and `providers schema` download every provider), and one SDK fetch may
+/// itself take 600 s, so the bound sits above that: the tool's own error
+/// is the one the operator sees.
+pub const EXPORT_SCHEMAS_TIMEOUT: Duration = Duration::from_secs(900);
+
+/// How long `Outputs` is given. It is one read of what the last apply
+/// left (`terraform output -json`), against state the tool already holds.
+pub const OUTPUTS_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long `Identifiers` is given. It runs the tool (terraform's `init`
+/// and `show -json`), which may download providers first, so it is bounded
+/// as a tool-running call, not as a read.
+pub const IDENTIFIERS_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// How long `Inspect` is given. It runs the tool against the cloud
+/// (terraform's `init`, `show` and a targeted `plan`), so it is bounded as
+/// a tool-running call.
+pub const INSPECT_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// How long each unary call that has no `_within` form is given. The
+/// default is the constants above; nothing in Meridian changes them, and
+/// there is no setting for them. A test sets them short to see a plugin
+/// that hangs answered, not waited on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Deadlines {
+    pub emit: Duration,
+    pub import: Duration,
+    pub export_schemas: Duration,
+    pub outputs: Duration,
+    pub identifiers: Duration,
+    pub inspect: Duration,
+}
+
+impl Default for Deadlines {
+    fn default() -> Self {
+        Deadlines {
+            emit: EMIT_TIMEOUT,
+            import: IMPORT_TIMEOUT,
+            export_schemas: EXPORT_SCHEMAS_TIMEOUT,
+            outputs: OUTPUTS_TIMEOUT,
+            identifiers: IDENTIFIERS_TIMEOUT,
+            inspect: INSPECT_TIMEOUT,
+        }
+    }
+}
+
+/// Why a unary call brought back no reply.
+enum Unanswered {
+    /// The deadline passed, after this long.
+    Deadline(Duration),
+    /// The call failed for some other reason.
+    Failed(tonic::Status),
+}
+
 /// The most evidence a check may bring back. It goes into a bug report, so a
 /// plugin that returns the tool's whole log must not be able to grow the
 /// bundle without bound.
@@ -97,6 +163,9 @@ pub struct StartOptions {
     /// Whether, and against which keys, the binary's signature is checked
     /// before it is started. The default checks nothing.
     pub verification: Verification,
+    /// How long each unary call is given. The default is the named
+    /// constants; only tests change it.
+    pub deadlines: Deadlines,
 }
 
 impl Default for StartOptions {
@@ -107,6 +176,7 @@ impl Default for StartOptions {
             settings: BTreeMap::new(),
             handshake_timeout: HANDSHAKE_TIMEOUT,
             verification: Verification::off(),
+            deadlines: Deadlines::default(),
         }
     }
 }
@@ -124,6 +194,7 @@ pub struct Client {
     /// The same connection, kept for the runner service.
     channel: Option<Channel>,
     process: Option<Process>,
+    deadlines: Deadlines,
 }
 
 impl std::fmt::Debug for Client {
@@ -301,6 +372,7 @@ impl Client {
             api: Some(api),
             channel: Some(channel),
             process: Some(process),
+            deadlines: options.deadlines,
         })
     }
 
@@ -335,10 +407,15 @@ impl Client {
         };
         let mut api = api.clone();
         let request = wire::emit_request(graph, data);
-        match self.runtime.block_on(api.emit(request)) {
-            Ok(reply) => wire::emit_response_from_wire(reply.into_inner(), &self.info.name)
-                .map_err(EmitError::Refused),
-            Err(e) => {
+        let timeout = self.deadlines.emit;
+        match self.unary(timeout, request, move |r| async move { api.emit(r).await }) {
+            Ok(reply) => {
+                wire::emit_response_from_wire(reply, &self.info.name).map_err(EmitError::Refused)
+            }
+            Err(Unanswered::Deadline(elapsed)) => Err(EmitError::Plugin(
+                self.out_of_time("emit", timeout, elapsed),
+            )),
+            Err(Unanswered::Failed(e)) => {
                 // A plugin that failed mid-call is usually still exiting, so
                 // give it a moment to finish saying why.
                 let stderr = self
@@ -383,9 +460,17 @@ impl Client {
         };
         let mut importer = ImporterClient::new(channel.clone());
         let request = wire::import_request(source);
-        let reply = match self.runtime.block_on(importer.import(request)) {
-            Ok(reply) => reply.into_inner(),
-            Err(e) => {
+        let timeout = self.deadlines.import;
+        let reply = match self.unary(timeout, request, move |r| async move {
+            importer.import(r).await
+        }) {
+            Ok(reply) => reply,
+            Err(Unanswered::Deadline(elapsed)) => {
+                return Err(ImportFailure::Plugin(
+                    self.out_of_time("import", timeout, elapsed),
+                ))
+            }
+            Err(Unanswered::Failed(e)) => {
                 let stderr = self
                     .process
                     .as_ref()
@@ -443,9 +528,19 @@ impl Client {
         };
         let mut source = SchemaSourceClient::new(channel.clone());
         let request = wire::export_schemas_request(request);
-        let reply = match self.runtime.block_on(source.export_schemas(request)) {
-            Ok(reply) => reply.into_inner(),
-            Err(e) => {
+        let timeout = self.deadlines.export_schemas;
+        let reply = match self.unary(timeout, request, move |r| async move {
+            source.export_schemas(r).await
+        }) {
+            Ok(reply) => reply,
+            Err(Unanswered::Deadline(elapsed)) => {
+                return Err(RunFailure::Plugin(self.out_of_time(
+                    "export_schemas",
+                    timeout,
+                    elapsed,
+                )))
+            }
+            Err(Unanswered::Failed(e)) => {
                 let stderr = self
                     .process
                     .as_ref()
@@ -795,10 +890,10 @@ impl Client {
         let request = pb::OutputsRequest {
             context: Some(wire::context_to_wire_without_secrets(context)),
         };
-        let result = self
-            .runtime
-            .block_on(runner.outputs(request))
-            .map(|r| Some(r.into_inner()));
+        let timeout = self.deadlines.outputs;
+        let result = self.ran("outputs", timeout, request, move |r| async move {
+            runner.outputs(r).await
+        })?;
         let result = self.finished("reading outputs", result)?;
         wire::outputs_response_from_wire(result)
             .map_err(|e| self.unreadable("reading outputs", e))?
@@ -815,10 +910,10 @@ impl Client {
         let request = pb::IdentifiersRequest {
             context: Some(wire::context_to_wire_without_secrets(context)),
         };
-        let result = self
-            .runtime
-            .block_on(runner.identifiers(request))
-            .map(|r| Some(r.into_inner()));
+        let timeout = self.deadlines.identifiers;
+        let result = self.ran("identifiers", timeout, request, move |r| async move {
+            runner.identifiers(r).await
+        })?;
         let result = self.finished("reading identifiers", result)?;
         wire::identifiers_response_from_wire(result)
             .map_err(|e| self.unreadable("reading identifiers", e))?
@@ -842,10 +937,10 @@ impl Client {
             resource: resource.to_owned(),
             endpoint: endpoint.to_owned(),
         };
-        let result = self
-            .runtime
-            .block_on(runner.inspect(request))
-            .map(|r| Some(r.into_inner()));
+        let timeout = self.deadlines.inspect;
+        let result = self.ran("inspect", timeout, request, move |r| async move {
+            runner.inspect(r).await
+        })?;
         let result = self.finished("inspecting", result)?;
         wire::inspect_response_from_wire(result)
             .map_err(|e| self.unreadable("inspecting", e))?
@@ -888,28 +983,16 @@ impl Client {
             endpoint: endpoint.to_owned(),
             collect,
         };
-        let mut request = tonic::Request::new(request);
-        request.set_timeout(timeout);
-        let started = Instant::now();
-        let end = self
-            .runtime
-            .block_on(async { tokio::time::timeout(timeout, runner.check(request)).await });
-        let end = match end {
-            Ok(Ok(response)) => Ok(Some(response.into_inner())),
-            Ok(Err(status)) => {
-                // The deadline reaches the plugin as well, so the call can
-                // end on the plugin's side a moment either way. A status that
-                // says nothing but "out of time" is the endpoint not
-                // answering, which is what the operator asked about.
-                let out_of_time = status.code() == tonic::Code::DeadlineExceeded
-                    || (status.code() == tonic::Code::Cancelled
-                        && started.elapsed() + Duration::from_millis(100) >= timeout);
-                if out_of_time {
-                    return Ok(timed_out(endpoint, timeout));
-                }
-                Err(status)
-            }
-            Err(_) => return Ok(timed_out(endpoint, timeout)),
+        // Running out of time is the endpoint not answering, which is what
+        // the operator asked about.
+        let end = match self.unary(
+            timeout,
+            request,
+            move |r| async move { runner.check(r).await },
+        ) {
+            Ok(reply) => Ok(Some(reply)),
+            Err(Unanswered::Deadline(_)) => return Ok(timed_out(endpoint, timeout)),
+            Err(Unanswered::Failed(status)) => Err(status),
         };
         let result = self.finished("checking", end)?;
         let mut checked = wire::check_response_from_wire(result)
@@ -979,26 +1062,14 @@ impl Client {
             names: names.to_vec(),
             collect,
         };
-        let mut request = tonic::Request::new(request);
-        request.set_timeout(timeout);
-        let started = Instant::now();
-        let end = self
-            .runtime
-            .block_on(async { tokio::time::timeout(timeout, runner.probe(request)).await });
-        let end = match end {
-            Ok(Ok(response)) => Ok(Some(response.into_inner())),
-            Ok(Err(status)) => {
-                // As for `Check`: the deadline reaches the plugin too, so it
-                // can end on its side a moment either way.
-                let out_of_time = status.code() == tonic::Code::DeadlineExceeded
-                    || (status.code() == tonic::Code::Cancelled
-                        && started.elapsed() + Duration::from_millis(100) >= timeout);
-                if out_of_time {
-                    return Ok(probe_timed_out(names, timeout));
-                }
-                Err(status)
-            }
-            Err(_) => return Ok(probe_timed_out(names, timeout)),
+        let end = match self.unary(
+            timeout,
+            request,
+            move |r| async move { runner.probe(r).await },
+        ) {
+            Ok(reply) => Ok(Some(reply)),
+            Err(Unanswered::Deadline(_)) => return Ok(probe_timed_out(names, timeout)),
+            Err(Unanswered::Failed(status)) => Err(status),
         };
         let result = self.finished("probing", end)?;
         let mut checked = wire::probe_response_from_wire(result)
@@ -1061,11 +1132,9 @@ impl Client {
             context: Some(wire::context_to_wire_with_credential(context)),
             endpoint: endpoint.to_owned(),
         };
-        let result = self.runtime.block_on(async {
-            bounded(timeout, runner.facts(request))
-                .await
-                .map(|r| Some(r.into_inner()))
-        });
+        let result = self.ran("facts", timeout, request, move |r| async move {
+            runner.facts(r).await
+        })?;
         let result = self.finished("gathering facts", result)?;
         wire::facts_response_from_wire(result)
             .map_err(|e| self.unreadable("gathering facts", e))?
@@ -1124,6 +1193,90 @@ impl Client {
         }))
     }
 
+    /// Makes one unary call to the plugin, and waits for it no longer than
+    /// `timeout`. Every unary call goes through here, so none of them can
+    /// wait forever on a plugin that hangs.
+    ///
+    /// The deadline is sent with the request as well, so the plugin's side
+    /// may end the call a moment either way: a status that says nothing but
+    /// "out of time" is the deadline too. Dropping the reply is the cancel a
+    /// unary call has; the handler in the plugin, and any tool it started,
+    /// is not stopped by it.
+    fn unary<Q, T, F>(
+        &self,
+        timeout: Duration,
+        message: Q,
+        call: impl FnOnce(tonic::Request<Q>) -> F,
+    ) -> Result<T, Unanswered>
+    where
+        F: std::future::Future<Output = Result<tonic::Response<T>, tonic::Status>>,
+    {
+        let mut request = tonic::Request::new(message);
+        request.set_timeout(timeout);
+        let started = Instant::now();
+        let end = self
+            .runtime
+            .block_on(async { tokio::time::timeout(timeout, call(request)).await });
+        match end {
+            Ok(Ok(response)) => Ok(response.into_inner()),
+            Ok(Err(status)) => {
+                let out_of_time = status.code() == tonic::Code::DeadlineExceeded
+                    || (status.code() == tonic::Code::Cancelled
+                        && started.elapsed() + Duration::from_millis(100) >= timeout);
+                if out_of_time {
+                    Err(Unanswered::Deadline(started.elapsed()))
+                } else {
+                    Err(Unanswered::Failed(status))
+                }
+            }
+            Err(_) => Err(Unanswered::Deadline(started.elapsed())),
+        }
+    }
+
+    /// [`Client::unary`] for a runner call: a deadline is a [`RunFailure`]
+    /// at once, and anything else goes on to [`Client::finished`].
+    fn ran<Q, T, F>(
+        &self,
+        call_name: &str,
+        timeout: Duration,
+        message: Q,
+        call: impl FnOnce(tonic::Request<Q>) -> F,
+    ) -> Result<Result<Option<T>, tonic::Status>, RunFailure>
+    where
+        F: std::future::Future<Output = Result<tonic::Response<T>, tonic::Status>>,
+    {
+        match self.unary(timeout, message, call) {
+            Ok(reply) => Ok(Ok(Some(reply))),
+            Err(Unanswered::Deadline(elapsed)) => Err(RunFailure::Plugin(
+                self.out_of_time(call_name, timeout, elapsed),
+            )),
+            Err(Unanswered::Failed(status)) => Ok(Err(status)),
+        }
+    }
+
+    /// The failure a call that ran past its deadline is: one line naming
+    /// the call, the target (as every plugin error does) and how long it
+    /// was waited on. The plugin is not stopped, so neither is its tool.
+    fn out_of_time(&self, call: &str, timeout: Duration, elapsed: Duration) -> Error {
+        let stderr = self
+            .process
+            .as_ref()
+            .map(|p| p.stderr_after(Duration::ZERO))
+            .unwrap_or_default();
+        Error {
+            plugin: self.info.name.clone(),
+            path: self.info.path.clone(),
+            msg: format!(
+                "no answer to {call} after {:.1} s, past its {} deadline; \
+                 the plugin's tool may still be running",
+                elapsed.as_secs_f64(),
+                how_long(timeout)
+            ),
+            cause: String::new(),
+            stderr,
+        }
+    }
+
     fn unreadable(&self, doing: &str, cause: String) -> RunFailure {
         RunFailure::Plugin(Error {
             plugin: self.info.name.clone(),
@@ -1178,21 +1331,6 @@ fn describe(e: &dyn std::error::Error) -> String {
 
 fn status(s: &tonic::Status) -> String {
     format!("{:?}: {}", s.code(), s.message())
-}
-
-/// Awaits one unary call, but not past `timeout`. Dropping the reply is the
-/// cancel a unary call needs: the host reports the deadline instead of waiting
-/// for a plugin that may never answer.
-async fn bounded<T>(
-    timeout: Duration,
-    call: impl std::future::Future<Output = Result<tonic::Response<T>, tonic::Status>>,
-) -> Result<tonic::Response<T>, tonic::Status> {
-    match tokio::time::timeout(timeout, call).await {
-        Ok(result) => result,
-        Err(_) => Err(tonic::Status::deadline_exceeded(format!(
-            "no answer within {timeout:?}"
-        ))),
-    }
 }
 
 /// The parsed form of the plugin's announcement line,
