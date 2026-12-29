@@ -5,6 +5,9 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- Pulumi: the common infrastructure types compile to Google Cloud with the `gcp` package
+  (`spec.settings.cloud: gcp`, or a document that uses `gcp:` resources or config), with the
+  Terraform `google` column's resources, sizes, images and refusals (issue 435).
 - Bicep and ARM: what-if's defaults on a Service Bus queue (`autoDeleteOnIdle`,
   `duplicateDetectionHistoryTimeWindow`, `maxMessageSizeInKilobytes` and the rest) and on a
   storage account's `queueServices` are no change, nor is a removed map that holds only defaults.

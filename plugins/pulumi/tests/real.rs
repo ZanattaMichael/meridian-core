@@ -508,3 +508,49 @@ fn a_replace_notify_replaces_the_notified_resource_when_the_notifier_changes() {
         .destroy(&ctx, &document(3), &log)
         .unwrap_or_else(|e| fail("the destroy", e));
 }
+
+/// The common types on Google Cloud are a program the `gcp` package
+/// accepts: every type, property and output it is given has the name Pulumi
+/// spells it with. No Google Cloud account is used: the workflow gives the
+/// provider a made-up project and access token, which a preview of resources
+/// that do not exist yet never sends anywhere. A `dnsRecord` is left out, as
+/// its zone lookup asks the cloud.
+#[ignore = "needs a real pulumi and the gcp provider; see docs/contributing/real-tool-tests.md"]
+#[test]
+fn the_common_types_on_google_cloud_are_a_program_the_gcp_package_accepts() {
+    if !enabled("the_common_types_on_google_cloud_are_a_program_the_gcp_package_accepts") {
+        return;
+    }
+    if std::env::var_os("GOOGLE_OAUTH_ACCESS_TOKEN").is_none() {
+        eprintln!("skipped: set GOOGLE_OAUTH_ACCESS_TOKEN (any text) for the gcp provider");
+        return;
+    }
+    let dir = scratch(TMP, "real-gcp-common");
+    let log = KeptLog::default();
+    let artifact = compiled(
+        "  settings:\n    location: europe-west1\n  resources:\n    - id: project\n      type: config\n      params: {name: gcp:project, value: meridian-preview-only}\n    - id: net\n      type: network\n      params: {cidr: 10.0.0.0/16}\n    - id: web\n      type: subnet\n      params: {network: \"${net}\", cidr: 10.0.1.0/24}\n    - id: web_fw\n      type: firewall\n      params:\n        network: ${net}\n        rules:\n          - {port: \"22\", cidr: 203.0.113.0/24}\n          - {direction: out, port: \"443\", cidr: 0.0.0.0/0}\n    - id: web_ip\n      type: address\n      params: {tags: {env: dev}}\n    - id: vm\n      type: vm\n      params:\n        subnet: ${web}\n        firewalls: [\"${web_fw}\"]\n        address: ${web_ip}\n        size: {cpus: 2, memoryGb: 4}\n        image: {family: debian, version: \"12\"}\n        sshKey: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMeridianPreviewOnlyKey admin@example.com\n    - id: store\n      type: disk\n      params: {vm: \"${vm}\", sizeGb: 10}\n    - id: files\n      type: objectStore\n      params: {versioning: true, name: meridian-preview-only-files}\n  outputs:\n    - name: private_address\n      value: ${vm.privateAddress}\n",
+    );
+    let plan = runner()
+        .plan(&context(&dir, &[]), &artifact, &log)
+        .unwrap_or_else(|e| {
+            panic!(
+                "pulumi refused the Google Cloud program: {e}\n--- log ---\n{}",
+                log.text().join("\n")
+            )
+        });
+    assert_eq!(
+        changes(&plan),
+        [
+            "create files",
+            "create net",
+            "create store",
+            "create store_attachment",
+            "create vm",
+            "create web",
+            "create web_fw",
+            "create web_fw_out_deny",
+            "create web_fw_rule_1",
+            "create web_ip",
+        ]
+    );
+}
