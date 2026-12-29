@@ -1,0 +1,28 @@
+{
+  "Job": {
+    "Datacenters": [
+      "dc1"
+    ],
+    "ID": "seed",
+    "TaskGroups": [
+      {
+        "Name": "seed",
+        "Tasks": [
+          {
+            "Config": {
+              "args": [
+                "-c",
+                "echo seeded"
+              ],
+              "command": "/bin/sh",
+              "image": "busybox:1.37"
+            },
+            "Driver": "docker",
+            "Name": "seed"
+          }
+        ]
+      }
+    ],
+    "Type": "batch"
+  }
+}

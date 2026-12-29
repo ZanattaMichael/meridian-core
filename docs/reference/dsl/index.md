@@ -28,7 +28,7 @@ flowchart TD
     CM --> CM2["native dialect<br/>dsc"]
     IAC --> IAC1["the tool's own types<br/>terraform, opentofu, pulumi, cloudformation, bicep, arm, packer, vsphere, hyperv"]
     CON --> CON1["elements of a project<br/>docker, podman"]
-    ORC --> ORC1["API objects<br/>kubernetes, helm"]
+    ORC --> ORC1["API objects and jobs<br/>kubernetes, helm, nomad"]
 ```
 
 ## The pages of this reference

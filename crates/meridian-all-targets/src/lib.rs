@@ -152,6 +152,7 @@ pub const ALL: &[Target] = &[
         importer: Some(|| Box::new(meridian_target_kubernetes::KubernetesImporter)),
         schemas: Some(|| Box::new(meridian_target_kubernetes::KubernetesSchemas::from_env())),
     },
+    target!("nomad", meridian_target_nomad, Nomad, NomadRunner),
     Target {
         name: "opentofu",
         emitter: || Box::new(meridian_target_opentofu::OpenTofu),

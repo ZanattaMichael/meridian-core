@@ -37,6 +37,7 @@ and apply it. If a tool cannot do what a document asks, the compile fails and sa
 | [`podman`](docs/targets/podman.md) | containerization | Quadlet units | `systemctl` and `podman`, over `ssh` for another host |
 | [`kubernetes`](docs/targets/kubernetes.md) | container orchestration | manifests | `kubectl apply` |
 | [`helm`](docs/targets/helm.md) | container orchestration | a Helm chart, with an optional Kustomize overlay | `helm upgrade --install`, with `kustomize build` for an overlay |
+| [`nomad`](docs/targets/nomad.md) | container orchestration | Nomad JSON job specifications | `nomad job plan`, `nomad job run` |
 
 - [Capability matrix](docs/reference/capability-matrix.md): what each target can express.
 - [Quick start](docs/quickstart/quickstart.md) (one command, ten minutes), [install](docs/quickstart/install.md), and an example per target in [`examples/`](examples).

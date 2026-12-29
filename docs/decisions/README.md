@@ -35,8 +35,6 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [`metadata.labels` select documents and are not passed to plugins](0002-labels-select-documents-only.md) | Language | proposed |
 | [With no data given, editors treat every `when` as true](0003-editors-treat-every-when-as-true.md) | Language | proposed |
 | [A value placed by interpolation is always literal text](0004-placed-values-are-literal.md) | Language | proposed |
-| [YAML tags other than `!!str` are refused, and `08` is text](0027-yaml-tags-are-refused-and-08-is-text.md) | Language | proposed |
-| [Tool-wide settings live under `spec.settings`, not in a resource](0031-tool-wide-settings-live-under-spec-settings.md) | Language | proposed |
 | [Packer sits under infrastructure as code](0005-packer-is-infrastructure-as-code.md) | Categories | proposed |
 | [cloud-init sits under configuration management](0006-cloud-init-is-configuration-management.md) | Categories | proposed |
 | [Containerization accepts both document kinds](0007-containerization-accepts-both-kinds.md) | Categories | proposed |
@@ -49,34 +47,35 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [The lock file does not record who signed a module](0014-lock-file-does-not-record-the-signer.md) | Modules | proposed |
 | [Plugin signatures default to `require` in a release and `off` from source](0015-plugin-signatures-require-in-a-release.md) | Releases | proposed |
 | [The Windows named pipe can be opened for reading by any local account](0016-windows-pipe-readable-by-local-accounts.md) | Releases | proposed |
-| [A dispatch of the release workflow at a `v*` tag is a release](0021-a-dispatch-at-a-tag-is-a-release.md) | Releases | proposed |
-| [Package-manager listings are sent by a workflow and start private](0045-package-manager-listings-start-private.md) | Releases | proposed |
-| [A nightly is a rolling pre-release of `main`](0055-a-nightly-is-a-rolling-pre-release-of-main.md) | Releases | proposed |
-| [Project settings are keyed by the plugin's short names, and the environment wins](0023-project-settings-named-by-the-plugin-and-the-environment-wins.md) | Plugins | proposed |
-| [A stop is asked of the plugin, and an interrupted run is not rolled back](0025-a-stop-is-asked-of-the-plugin-and-an-interrupted-run-is-not-rolled-back.md) | Runs | proposed |
 | [cloud-init's `apply` does not touch a machine](0017-cloud-init-apply-touches-no-machine.md) | Targets | proposed |
-| [Shared param kinds are checked once, strictly, for all six configuration management targets](0024-shared-param-kinds-are-checked-once-strictly.md) | Targets | proposed |
 | [Helm's plan does not detect live drift](0018-helm-plan-does-not-detect-live-drift.md) | Targets | proposed |
 | [Podman output is Quadlet units only](0019-podman-output-is-quadlet-units-only.md) | Targets | proposed |
 | [Terraform import renames colliding names](0020-terraform-import-renames-colliding-names.md) | Targets | proposed |
+| [A dispatch of the release workflow at a `v*` tag is a release](0021-a-dispatch-at-a-tag-is-a-release.md) | Releases | proposed |
 | [A secret has one place on each containers target](0022-a-secret-has-one-place-on-each-containers-target.md) | Targets | proposed |
+| [Project settings are keyed by the plugin's short names, and the environment wins](0023-project-settings-named-by-the-plugin-and-the-environment-wins.md) | Plugins | proposed |
+| [Shared param kinds are checked once, strictly, for all six configuration management targets](0024-shared-param-kinds-are-checked-once-strictly.md) | Targets | proposed |
+| [A stop is asked of the plugin, and an interrupted run is not rolled back](0025-a-stop-is-asked-of-the-plugin-and-an-interrupted-run-is-not-rolled-back.md) | Runs | proposed |
 | [An error's kind is a fixed code that is never reused](0026-error-codes-are-fixed-words-and-never-reused.md) | Core | proposed |
-| [A pipeline engine is shown the events and the report, and nothing formatted a second time](0033-annotations-come-from-events-and-the-report-only.md) | Reporting | proposed |
-| [The MCP server is a subcommand of `meridian`, read-only, speaking the protocol itself](0035-the-mcp-server-is-a-read-only-subcommand.md) | Tooling | proposed |
-| [A command's JSON result is one object, and a plan with changes exits 2 only when asked](0030-json-output-is-one-object-and-plan-exits-2-only-when-asked.md) | Core | proposed |
-| [A refusal's rule is one of a registry, and the same mistake has the same name on every target](0034-a-refusal-rule-is-one-of-a-registry.md) | Core | proposed |
-| [An apply from a saved plan applies that plan or nothing, and the file never holds a value](0038-an-apply-from-a-saved-plan-applies-that-or-nothing.md) | Orchestrator | proposed |
-| [A test is a document of cases over compile and plan, and never a script](0037-a-test-is-a-document-of-cases-over-compile-and-plan.md) | Testing | proposed |
-| [An analyzer reads the compiled files on disk, and every finding points at the document](0039-an-analyzer-reads-the-compiled-files-and-a-finding-points-at-the-document.md) | Runs | proposed |
-| [The common infrastructure types are a small core, checked once and mapped by each target per cloud](0040-common-infrastructure-types-are-a-small-core-mapped-per-cloud.md) | Targets | proposed |
+| [YAML tags other than `!!str` are refused, and `08` is text](0027-yaml-tags-are-refused-and-08-is-text.md) | Language | proposed |
 | [A key reaches a host through an agent Meridian starts](0028-a-key-reaches-a-host-through-an-agent-meridian-starts.md) | Targets | proposed |
 | [A cloud credential reaches a tool in its environment](0029-a-cloud-credential-reaches-a-tool-in-its-environment.md) | Targets | proposed |
+| [A command's JSON result is one object, and a plan with changes exits 2 only when asked](0030-json-output-is-one-object-and-plan-exits-2-only-when-asked.md) | Core | proposed |
+| [Tool-wide settings live under `spec.settings`, not in a resource](0031-tool-wide-settings-live-under-spec-settings.md) | Language | proposed |
 | [A configuration management target takes its tool's own types beside the shared types, and a colliding name is written `native/<name>`](0032-native-types-beside-the-six-and-a-prefix-for-colliding-names.md) | Targets | proposed |
+| [A pipeline engine is shown the events and the report, and nothing formatted a second time](0033-annotations-come-from-events-and-the-report-only.md) | Reporting | proposed |
+| [A refusal's rule is one of a registry, and the same mistake has the same name on every target](0034-a-refusal-rule-is-one-of-a-registry.md) | Core | proposed |
+| [The MCP server is a subcommand of `meridian`, read-only, speaking the protocol itself](0035-the-mcp-server-is-a-read-only-subcommand.md) | Tooling | proposed |
 | [A tool's published schema file is fetched over HTTPS, pinned by its hash, and the last copy stands in offline](0036-a-published-schema-file-is-fetched-over-https-pinned-by-hash-and-reused-offline.md) | Tooling | proposed |
+| [A test is a document of cases over compile and plan, and never a script](0037-a-test-is-a-document-of-cases-over-compile-and-plan.md) | Testing | proposed |
+| [An apply from a saved plan applies that plan or nothing, and the file never holds a value](0038-an-apply-from-a-saved-plan-applies-that-or-nothing.md) | Orchestrator | proposed |
+| [An analyzer reads the compiled files on disk, and every finding points at the document](0039-an-analyzer-reads-the-compiled-files-and-a-finding-points-at-the-document.md) | Runs | proposed |
+| [The common infrastructure types are a small core, checked once and mapped by each target per cloud](0040-common-infrastructure-types-are-a-small-core-mapped-per-cloud.md) | Targets | proposed |
 | [Tool schemas travel as signed OCI bundles, chosen by the types the documents use and pinned by digest](0041-tool-schemas-travel-as-signed-oci-bundles-chosen-by-the-types-the-documents-use.md) | Tooling | proposed |
 | [`adopt` is a field of the resource, and each target says how it adopts](0042-adopt-is-a-resource-field-and-a-target-says-how-it-adopts.md) | Language | proposed |
 | [`meridian retarget` writes a new file from what the old tool reports](0043-retarget-writes-a-new-file-from-what-the-old-tool-reports.md) | Core | proposed |
 | [Tool output is kept, masked, on the machine that ran it, and never in the record](0044-tool-output-is-kept-masked-on-the-machine-that-ran.md) | Runs | proposed |
+| [Package-manager listings are sent by a workflow and start private](0045-package-manager-listings-start-private.md) | Releases | proposed |
 | [A `--tool-debug` level is mapped by each target to its tool's own switch](0046-a-tool-debug-level-is-mapped-by-each-target-to-its-own-switch.md) | Runs | proposed |
 | [Credentials come from providers, and passwords only on request](0047-credentials-come-from-providers-and-passwords-only-on-request.md) | Secrets | accepted |
 | [`destroy` is an optional plugin operation, run last stage first](0048-destroy-is-an-optional-plugin-operation-run-last-stage-first.md) | Orchestrator | proposed |
@@ -86,6 +85,7 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [`meridian inspect` reads one resource through an optional plugin call](0052-inspect-reads-one-resource-through-an-optional-plugin-call.md) | Runs | proposed |
 | [The run id is carried in the data and read as `meridian.run.id`](0053-the-run-id-is-carried-in-the-data-and-read-as-meridian-run-id.md) | Language | proposed |
 | [A lab is a matrix over lifecycle cases, and sweep reads the state](0054-a-lab-is-a-matrix-over-lifecycle-cases-and-sweep-reads-the-state.md) | Testing | proposed |
+| [A nightly is a rolling pre-release of `main`](0055-a-nightly-is-a-rolling-pre-release-of-main.md) | Releases | proposed |
 | [Meridian runs a notify the tool cannot, after the stage applies](0056-meridian-runs-a-notify-the-tool-cannot-after-the-stage-applies.md) | Runs | proposed |
 | [Kubernetes applies `dependsOn` in waves and waits between them](0057-kubernetes-applies-depends-on-in-waves-and-waits-between.md) | Runs | proposed |
 | [A run appends its events, and is held to scale budgets](0058-a-run-appends-its-events-and-is-held-to-scale-budgets.md) | Runs | proposed |
@@ -109,5 +109,6 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [Hyper-V is planned by Meridian from its own cmdlets](0077-hyper-v-is-planned-by-meridian-from-its-own-cmdlets.md) | Targets | proposed |
 | [An on-premises endpoint is a kind per vendor, with a server](0078-an-on-premises-endpoint-is-a-kind-per-vendor-with-a-server.md) | Language | proposed |
 | [Every unary plugin call has a deadline, and a tool-running call is given longer](0082-every-unary-plugin-call-has-a-deadline.md) | Plugins | proposed |
+| [Nomad registers jobs in order and Meridian restarts them](0083-nomad-registers-jobs-in-order-and-meridian-restarts-them.md) | Targets | accepted |
 | [The quick start uses the sign-in the shell already has](0084-the-quick-start-uses-the-sign-in-the-shell-already-has.md) | Operations | proposed |
 | [A directory given to a command is the workflow its documents make](0085-a-directory-given-to-a-command-is-the-workflow-its-documents-make.md) | Language | proposed |

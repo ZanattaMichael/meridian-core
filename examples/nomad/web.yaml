@@ -1,0 +1,85 @@
+# A web service on Nomad: a cache, a batch job that prepares the data, and the
+# web servers in front of them.
+#
+# Every resource has the type `job`, and its params are the job's fields in
+# Nomad's JSON job specification, spelled as Nomad's API documents them. A job
+# with no `ID` is given the resource's id.
+#
+# Nomad has no ordering between jobs. Meridian registers them one at a time in
+# `dependsOn` order and waits for each: a service job until its deployment
+# succeeds, a batch job until it is placed.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: web
+spec:
+  target: nomad
+  resources:
+    - id: cache
+      type: job
+      params:
+        Datacenters: [dc1]
+        Type: service
+        TaskGroups:
+          - Name: cache
+            Count: 1
+            Tasks:
+              - Name: redis
+                Driver: docker
+                Config:
+                  image: redis:7.4
+                Resources:
+                  CPU: 200
+                  MemoryMB: 256
+
+    - id: seed
+      type: job
+      params:
+        Datacenters: [dc1]
+        Type: batch
+        TaskGroups:
+          - Name: seed
+            Tasks:
+              - Name: seed
+                Driver: docker
+                Config:
+                  image: busybox:1.37
+                  command: /bin/sh
+                  args: ["-c", "echo seeded"]
+      dependsOn:
+        - resource: cache
+      # Nomad cannot restart one job because another changed. Meridian runs
+      # `nomad job restart` on web after the stage applies, when seed changed.
+      notifies:
+        - resource: web
+          action: restart
+
+    - id: web
+      type: job
+      params:
+        Datacenters: [dc1]
+        Type: service
+        TaskGroups:
+          - Name: web
+            Count: 2
+            Networks:
+              - DynamicPorts:
+                  - Label: http
+                    To: 80
+            Tasks:
+              - Name: nginx
+                Driver: docker
+                Config:
+                  image: nginx:1.27
+                  ports: [http]
+                Templates:
+                  # Nomad itself restarts the task when this renders anew.
+                  - DestPath: local/index.html
+                    EmbeddedTmpl: "<h1>Managed by Meridian</h1>\n"
+                    ChangeMode: restart
+      dependsOn:
+        - resource: seed
+
+  outputs:
+    - name: web_deployment
+      value: ${web.LatestDeployment.Status}

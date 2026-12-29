@@ -46,3 +46,14 @@ pub fn outcome(result: &Result<Emitted, CompileError>) -> String {
 pub fn no_data() -> Data {
     Data::new()
 }
+
+/// An example document's graph as the host hands it to `emit`: each notify
+/// the target's runner performs itself (`Runner::acts`) taken out first.
+pub fn example_graph(path: &str, name: &str) -> meridian_sdk::ResourceGraph {
+    let mut graph = meridian_plugin_testkit::graph_from_file(path, name);
+    let acts = meridian_all_targets::target(name)
+        .map(|t| t.runner().acts())
+        .unwrap_or_default();
+    meridian_sdk::notify::take_meridian_run(&mut graph, &acts);
+    graph
+}

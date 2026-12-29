@@ -1,0 +1,36 @@
+{
+  "jobs": [
+    {
+      "file": "jobs/cache.json",
+      "id": "cache",
+      "job": "cache",
+      "namespace": "",
+      "region": ""
+    },
+    {
+      "file": "jobs/seed.json",
+      "id": "seed",
+      "job": "seed",
+      "namespace": "",
+      "region": ""
+    },
+    {
+      "file": "jobs/web.json",
+      "id": "web",
+      "job": "web",
+      "namespace": "",
+      "region": ""
+    }
+  ],
+  "outputs": [
+    {
+      "name": "web_deployment",
+      "parts": [
+        {
+          "job": "web",
+          "path": ".LatestDeployment.Status"
+        }
+      ]
+    }
+  ]
+}

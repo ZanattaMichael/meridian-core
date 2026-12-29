@@ -1,0 +1,16 @@
+[package]
+name = "meridian-target-nomad"
+description = "The Meridian plugin for HashiCorp Nomad: compiles a document to JSON job specifications and runs them with nomad"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+meridian-sdk = { path = "../../crates/meridian-sdk" }
+
+[dev-dependencies]
+meridian-plugin-testkit = { path = "../../crates/meridian-plugin-testkit" }
+
+[lints]
+workspace = true

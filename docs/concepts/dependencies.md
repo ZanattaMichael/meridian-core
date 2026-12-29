@@ -23,6 +23,7 @@ hands each plugin the sorted list. What the plugin writes depends on the tool:
 | nothing: Meridian runs the steps | `hyperv` | the order Meridian makes objects in; a reference such as `switch: ${lan}` orders too, and removal runs last first |
 | the stages of a build | `packer` | the order of the provisioners, and post-processors chained into a sequence; a dependency against the fixed shape of a build is refused |
 | nothing | `kubernetes` | Meridian-run: the order of the manifests, applied in waves with a wait for each wave's workloads, Jobs and CRDs ([kubernetes](../targets/kubernetes.md#ordering)) |
+| nothing | `nomad` | Meridian-run: the jobs are registered one at a time in order, each `nomad job run` waited for under `wait-timeout` ([nomad](../targets/nomad.md#ordering)) |
 | the kind of each object | `helm` | nothing written where Helm's own install order already agrees; refused where it does not, or with `ordering: releases` one release per wave ([helm](../targets/helm.md#ordered-releases)) |
 | the stages of a first boot | `cloud-init` | nothing written; each resource is placed at the step cloud-init handles it, a file that has to wait is deferred, and a dependency that points backwards through those steps is refused |
 
@@ -86,6 +87,8 @@ refused, never substituted:
   lists ([pulumi](../targets/pulumi.md#notifications)).
 - CloudFormation: Meridian-run on AWS, for the actions its page lists
   ([cloudformation](../targets/cloudformation.md#notifications)).
+- Nomad: only `restart` on a job, Meridian-run as `nomad job restart`
+  ([nomad](../targets/nomad.md#notifications)).
 - Packer: every notify is refused.
 
 ## Meridian-run notifies
