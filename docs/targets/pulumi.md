@@ -201,7 +201,7 @@ A package-prefixed name is a provider setting, given with `name` and `value`:
 
 ## Common infrastructure types
 
-`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore` and `dnsRecord` are Meridian's own types,
+`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore`, `dnsRecord` and `kubernetesCluster` are Meridian's own types,
 and this target turns each into the `aws` or `azure-native` package's own
 ([the common infrastructure types](../reference/dsl/common-infrastructure-types.md)
 has every param and mapping). They make the same resources the Terraform
@@ -223,6 +223,7 @@ location goes to its resource group's.
 | `disk` | `aws:ebs:Volume` and an `aws:ec2:VolumeAttachment` | `azure-native:compute:Disk`, listed in its vm's `dataDisks` |
 | `objectStore` | `aws:s3:BucketV2`, and `aws:s3:BucketVersioningV2` | `azure-native:storage:StorageAccount`, a `BlobContainer`, and `BlobServiceProperties` |
 | `dnsRecord` | `aws:route53:Record` and an `invoke.aws:route53:getZone` lookup | `azure-native:network:RecordSet` |
+| `kubernetesCluster` | `aws:eks:Cluster`, two `aws:iam:Role`s with their `RolePolicyAttachment`s, and an `aws:eks:NodeGroup` per pool | `azure-native:containerservice:ManagedCluster`, every pool in `agentPoolProfiles` |
 
 Compare [`examples/common/web-pulumi-aws.yaml`](../../examples/common/web-pulumi-aws.yaml)
 and [`web-pulumi-azure.yaml`](../../examples/common/web-pulumi-azure.yaml) with

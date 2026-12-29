@@ -62,6 +62,7 @@ fn the_binary_declares_its_category_and_everything_it_can_do() {
             "encryption",
             "ephemeral.<type>",
             "firewall",
+            "kubernetesCluster",
             "local",
             "module",
             "network",

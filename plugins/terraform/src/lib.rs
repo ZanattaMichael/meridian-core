@@ -262,6 +262,7 @@ impl Emitter for Terraform {
             "disk",
             "dnsRecord",
             "firewall",
+            "kubernetesCluster",
             "local",
             "module",
             "network",

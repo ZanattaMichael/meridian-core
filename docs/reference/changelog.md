@@ -5,6 +5,11 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- New common infrastructure type `kubernetesCluster`: EKS, AKS and GKE with node pools, a
+  version, a subnet and a private API, on Terraform, OpenTofu, CloudFormation, Bicep, ARM and
+  Pulumi (AWS, Azure). It promises `endpoint`, `ca`, `name` and `location`
+  ([`kubernetesCluster`](dsl/common-infrastructure-types.md#kubernetescluster); issue 438,
+  part 1).
 - Bicep and ARM: what-if's defaults on a Service Bus queue (`autoDeleteOnIdle`,
   `duplicateDetectionHistoryTimeWindow`, `maxMessageSizeInKilobytes` and the rest) and on a
   storage account's `queueServices` are no change, nor is a removed map that holds only defaults.

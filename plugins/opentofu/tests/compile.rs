@@ -94,6 +94,7 @@ fn the_plugin_describes_itself_as_infrastructure_as_code() {
             "encryption",
             "ephemeral.<type>",
             "firewall",
+            "kubernetesCluster",
             "local",
             "module",
             "network",

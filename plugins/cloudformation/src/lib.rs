@@ -227,6 +227,7 @@ impl Emitter for CloudFormation {
             "disk",
             "dnsRecord",
             "firewall",
+            "kubernetesCluster",
             "network",
             "objectStore",
             "stack",

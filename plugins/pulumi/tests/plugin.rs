@@ -95,6 +95,7 @@ fn the_binary_reports_what_the_plugin_is() {
             "dnsRecord",
             "firewall",
             "invoke.<function>",
+            "kubernetesCluster",
             "network",
             "objectStore",
             "stack",

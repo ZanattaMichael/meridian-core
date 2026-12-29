@@ -1,0 +1,50 @@
+# The cluster of cluster-aws.yaml on Azure (AKS), compiled by Terraform with
+# the azurerm provider. Sign-in is Microsoft Entra ID with Azure RBAC and no
+# local accounts; the identity that applies it is given the cluster's admin
+# role, which needs the right to assign roles.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: cluster-azure
+spec:
+  target: terraform
+  settings:
+    cloud: azure
+    location: westeurope
+    resourceGroup: platform-prod
+  resources:
+    - id: azurerm
+      type: provider
+      params:
+        source: hashicorp/azurerm
+        version: "~> 4.0"
+        features: {}
+
+    - id: net
+      type: network
+      params:
+        cidr: 10.0.0.0/16
+
+    - id: nodes
+      type: subnet
+      params:
+        network: ${net}
+        cidr: 10.0.1.0/24
+
+    - id: k8s
+      type: kubernetesCluster
+      params:
+        subnet: ${nodes}
+        version: "1.33"
+        nodePools:
+          - {name: system, size: {cpus: 2, memoryGb: 8}, count: 2}
+          - {name: work, size: {cpus: 4, memoryGb: 16}, min: 1, max: 5}
+        tags:
+          team: platform
+  outputs:
+    - name: cluster_endpoint
+      value: ${k8s.endpoint}
+    - name: cluster_ca
+      value: ${k8s.ca}
+    - name: cluster_name
+      value: ${k8s.name}

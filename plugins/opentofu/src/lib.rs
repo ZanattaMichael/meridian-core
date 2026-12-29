@@ -282,6 +282,7 @@ impl Emitter for OpenTofu {
             "encryption",
             "ephemeral.<type>",
             "firewall",
+            "kubernetesCluster",
             "local",
             "module",
             "network",

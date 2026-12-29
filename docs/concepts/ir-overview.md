@@ -77,7 +77,7 @@ The same resource compiles for any of them. `cloud-init` applies them once, on f
 | `dsc` | module and resource | `PSDscResources/Service` |
 
 The eight [common infrastructure types](../reference/dsl/common-infrastructure-types.md)
-(`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore`, `dnsRecord`) sit beside native types on `terraform` and
+(`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore`, `dnsRecord`, `kubernetesCluster`) sit beside native types on `terraform` and
 `opentofu` (AWS, Azure, Google Cloud), `pulumi` (AWS, Azure), `cloudformation`, `bicep` and `arm`.
 
 Most passthrough targets also take a **settings resource** with a fixed type name

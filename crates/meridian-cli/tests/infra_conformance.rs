@@ -1,7 +1,8 @@
 //! Conformance of the common infrastructure types: the same document through
 //! every target and cloud that maps them.
 //!
-//! The common types (`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore`, `dnsRecord`) promise that a
+//! The common types (`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore`, `dnsRecord`,
+//! `kubernetesCluster`) promise that a
 //! resource written once compiles for each infrastructure as code target
 //! that takes them, on each cloud it maps them to, "within what each cloud
 //! can do". This test writes that promise down cell by cell, the way
@@ -488,6 +489,55 @@ const CASES: &[Case] = &[
         Same,
         "    - id: mx\n      type: dnsRecord\n      params: {zone: example.com, name: \"@\", type: MX, values: [\"10 mail.example.com\"]}\n",
     ),
+    // ---- kubernetesCluster -----------------------------------------
+    case(
+        "kubernetesCluster",
+        "one pool and no subnet",
+        Varies,
+        "    - id: k8s\n      type: kubernetesCluster\n      params:\n        nodePools: [{name: system, size: {cpus: 2, memoryGb: 8}, count: 2}]\n",
+    ),
+    case(
+        "kubernetesCluster",
+        "one subnet, private, a version and tags",
+        Varies,
+        with_subnet!("    - id: k8s\n      type: kubernetesCluster\n      params:\n        subnet: ${sub}\n        private: true\n        version: \"1.33\"\n        tags: {team: web}\n        nodePools: [{name: system, size: {cpus: 2, memoryGb: 8}}]\n"),
+    ),
+    case(
+        "kubernetesCluster",
+        "two subnets and two pools, one that scales",
+        Varies,
+        with_subnet!("    - id: sub_b\n      type: subnet\n      params: {network: \"${net}\", cidr: 10.0.2.0/24}\n    - id: k8s\n      type: kubernetesCluster\n      params:\n        subnet: [\"${sub}\", \"${sub_b}\"]\n        nodePools:\n          - {name: system, size: {cpus: 2, memoryGb: 8}, count: 2}\n          - {name: work, size: {cpus: 4, memoryGb: 16}, min: 1, max: 5}\n"),
+    ),
+    case(
+        "kubernetesCluster",
+        "the API's endpoint and certificate authority as outputs",
+        Varies,
+        "    - id: k8s\n      type: kubernetesCluster\n      params:\n        nodePools: [{name: system, size: {cpus: 2, memoryGb: 8}}]\n  outputs:\n    - name: server\n      value: ${k8s.endpoint}\n    - name: ca\n      value: ${k8s.ca}\n",
+    ),
+    case(
+        "kubernetesCluster",
+        "no pools",
+        Same,
+        "    - id: k8s\n      type: kubernetesCluster\n      params: {nodePools: []}\n",
+    ),
+    case(
+        "kubernetesCluster",
+        "a pool name with an underscore",
+        Same,
+        "    - id: k8s\n      type: kubernetesCluster\n      params:\n        nodePools: [{name: sys_pool, size: {cpus: 2, memoryGb: 8}}]\n",
+    ),
+    case(
+        "kubernetesCluster",
+        "min without max",
+        Same,
+        "    - id: k8s\n      type: kubernetesCluster\n      params:\n        nodePools: [{name: system, size: {cpus: 2, memoryGb: 8}, min: 1}]\n",
+    ),
+    case(
+        "kubernetesCluster",
+        "a version that is not a minor version",
+        Same,
+        "    - id: k8s\n      type: kubernetesCluster\n      params:\n        version: \"1.33.2\"\n        nodePools: [{name: system, size: {cpus: 2, memoryGb: 8}}]\n",
+    ),
 ];
 
 fn document(column: &Column, name: &str, resources: &str) -> String {
@@ -514,7 +564,8 @@ const INTRODUCTION: &str = "\
 
 What happens to the same document on each target, and each cloud, that maps
 the [common infrastructure types](dsl/common-infrastructure-types.md)
-(`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore`, `dnsRecord`). This page is generated:
+(`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore`, `dnsRecord`,
+`kubernetesCluster`). This page is generated:
 `crates/meridian-cli/tests/infra_conformance.rs` compiles one small document
 per row for every column and writes down how each compile came out, and it
 fails when this page is out of date. So the page cannot drift from the code,

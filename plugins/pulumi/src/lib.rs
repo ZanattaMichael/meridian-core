@@ -292,6 +292,7 @@ impl Emitter for Pulumi {
             "dnsRecord",
             "firewall",
             "invoke.<function>",
+            "kubernetesCluster",
             "network",
             "objectStore",
             "stack",

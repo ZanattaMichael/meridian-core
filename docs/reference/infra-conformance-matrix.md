@@ -2,7 +2,8 @@
 
 What happens to the same document on each target, and each cloud, that maps
 the [common infrastructure types](dsl/common-infrastructure-types.md)
-(`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore`, `dnsRecord`). This page is generated:
+(`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore`, `dnsRecord`,
+`kubernetesCluster`). This page is generated:
 `crates/meridian-cli/tests/infra_conformance.rs` compiles one small document
 per row for every column and writes down how each compile came out, and it
 fails when this page is out of date. So the page cannot drift from the code,
@@ -123,4 +124,17 @@ The configuration management types have [their own matrix](conformance-matrix.md
 | a TXT record at the zone, with a ttl | yes | ok | ok | ok | ok | ok | ok | ok | ok | ok | ok | ok |
 | a CNAME with two values | yes | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` |
 | an MX record | yes | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` |
+
+## `kubernetesCluster`
+
+| Document | same | terraform (aws) | terraform (azure) | terraform (gcp) | opentofu (aws) | opentofu (azure) | opentofu (gcp) | pulumi (aws) | pulumi (azure) | cloudformation | bicep | arm |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| one pool and no subnet | no | `missing-param` | ok | ok | `missing-param` | ok | ok | `missing-param` | ok | `missing-param` | ok | ok |
+| one subnet, private, a version and tags | no | `missing-param` | ok | ok | `missing-param` | ok | ok | `missing-param` | ok | `missing-param` | ok | ok |
+| two subnets and two pools, one that scales | no | ok | `unsupported-param` | `unsupported-param` | ok | `unsupported-param` | `unsupported-param` | ok | `unsupported-param` | ok | `unsupported-param` | `unsupported-param` |
+| the API's endpoint and certificate authority as outputs | no | `missing-param` | ok | ok | `missing-param` | ok | ok | `missing-param` | `invalid-reference` | `missing-param` | `invalid-reference` | `invalid-reference` |
+| no pools | yes | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` |
+| a pool name with an underscore | yes | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` |
+| min without max | yes | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` |
+| a version that is not a minor version | yes | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` | `invalid-param` |
 
