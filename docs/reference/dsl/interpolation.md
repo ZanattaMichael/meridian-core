@@ -90,8 +90,9 @@ Everything else passes through unchanged: `{{ ansible_hostname }}`, `%{ if x }`,
 | `metadata.labels` values | yes; a [label selector](index.md#labels-and-selectors) matches the value it comes to |
 | `spec.target`, `spec.targetVersion` | yes; they must come to text |
 | `spec.targetHost.host` | yes |
+| a resource's `id` | only with `forEach`, and it must read `each`. See [repeating resources](templates.md) |
 | `when`, on anything, and a named condition | these are already expressions and are written bare. Wrapped in `${{ }}` they mean the same |
-| `apiVersion`, `kind`, `metadata.name`, a label's name, a resource's `id` and `type`, the `resource` of a `dependsOn` or `notifies` entry, a notify's `action`, an output's `name`, `targetHost.from`, `.ref` and `.output`, a param's name and any mapping key | no. These are the document's skeleton, and `validate` must be able to check them without any data |
+| `apiVersion`, `kind`, `metadata.name`, a label's name, a resource's `type` (and its `id` outside a `forEach`), the `resource` of a `dependsOn` or `notifies` entry, a notify's `action`, an output's `name`, `targetHost.from`, `.ref` and `.output`, a param's name and any mapping key | no. These are the document's skeleton, and `validate` must be able to check them without any data |
 | `runtimeWhen` | no. It is passed to the tool untouched |
 
 An interpolation in a place that does not take one is refused by `validate`:

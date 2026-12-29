@@ -696,6 +696,10 @@
             "boolean"
           ]
         },
+        "forEach": {
+          "description": "An expression giving a list or a mapping. The resource is repeated once per item, with `each.key`, `each.value` and `each.index`; its `id` must use `each`. Example: `data.sites`.",
+          "type": "string"
+        },
         "when": {
           "description": "A condition Meridian decides while compiling, from the values given with `--data`. When it is false the resource is left out of the compiled document. Example: `data.env == \"prod\" && defined(data.region)`.",
           "type": "string"

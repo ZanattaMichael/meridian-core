@@ -156,6 +156,10 @@ pub struct Resource {
     pub notifies: Vec<Notification>,
     pub when: String,
     pub runtime_when: String,
+    /// `forEach`: an expression giving a list or a mapping. The resolve
+    /// stage repeats the resource once per item, with `each` bound; empty
+    /// for a resource written once. A resolved document holds none.
+    pub for_each: String,
     /// `adopt`: the tool's own identifier of a thing that already exists,
     /// which the tool takes under management instead of creating it. Empty
     /// for a resource that is created as usual.

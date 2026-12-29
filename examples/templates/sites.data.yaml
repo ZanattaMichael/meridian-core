@@ -1,0 +1,9 @@
+sites:
+  shop:
+    ports: [80, 443]
+    tls: true
+  blog:
+    ports: [8080]
+  old:
+    ports: [81]
+    enabled: false

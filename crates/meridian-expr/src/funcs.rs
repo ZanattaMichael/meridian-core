@@ -107,6 +107,9 @@ const FUNCTIONS: &[(&str, usize, usize)] = &[
     ("joinPath", 1, usize::MAX),
     // Environment
     ("env", 1, 2),
+    // Files
+    ("file", 1, 1),
+    ("template", 1, 2),
     // Conditions
     ("matchesSelector", 2, 2),
 ];
@@ -198,6 +201,8 @@ const FUNCTION_DOCS: &[(&str, &str, &str, &str, &str)] = &[
     ("dirname", "dirname(path)", "everything before it: `'/etc/nginx'`", "", "Paths"),
     ("joinPath", "joinPath(a, b, ...)", "the parts joined with one `/` between each", "", "Paths"),
     ("env", "env('NAME'), env('NAME', fallback)", "the environment variable of the `meridian` process. Not set is an error", "", "Environment"),
+    ("file", "file('path')", "the text of a file beside the document. The path is relative to the document's directory and may not leave it", "", "Files"),
+    ("template", "template('path', vars)", "the file rendered: `${{ }}` placed, `for` and `if` blocks decided, with each key of `vars` as a name", "", "Files"),
     ("matchesSelector", "matchesSelector(labels, 'tier=web,env!=dev')", "whether a mapping of labels meets a selector, in the language of [`-l`](index.md#labels-and-selectors): `key=value`, `key!=value`, `key`, `!key`, separated by commas", "", "Selectors"),
 ];
 
@@ -1213,6 +1218,9 @@ fn dispatch(name: &str, values: &[Value], scope: &Scope) -> Result<Value, String
                 }
             }
         }
+
+        "file" => text(crate::files::read(scope, args.text(0)?, "file")?),
+        "template" => text(crate::files::template(scope, args.text(0)?, values.get(1))?),
 
         "matchesSelector" => Value::Bool(matches_selector(args.map(0)?, args.text(1)?)?),
 

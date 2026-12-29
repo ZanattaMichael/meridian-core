@@ -40,7 +40,7 @@ tool needs another spelling, the target derives it and reports your id:
 | `nomad` | the job's `ID` when the job gives none |
 | `terraform`, `opentofu`, `vsphere`, `pulumi`, `bicep`, `arm`, `docker`, `hyperv` | used as written |
 
-An id is local to its document.
+An id is local to its document. In a [`forEach`](templates.md) it is placed per item and must read `each`.
 
 ## `type`
 
