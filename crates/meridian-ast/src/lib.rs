@@ -135,6 +135,10 @@ pub struct ResourceGraph {
     /// server the target writes where its tool reads it. `None` for a cloud
     /// or a cluster, and for a document without an endpoint.
     pub endpoint: Option<meridian_ir::Endpoint>,
+    /// The cluster the document is applied to, when its endpoint is a
+    /// `cluster` with `from: infrastructure`: read from that document's
+    /// outputs at run time, so `None` until the core fills it in.
+    pub cluster: Option<Cluster>,
     /// `spec.settings`: the tool's own settings for the whole document, which
     /// the target checks as it checks params. Empty when none are set.
     pub settings: BTreeMap<String, Value>,
@@ -142,6 +146,26 @@ pub struct ResourceGraph {
     resources: Vec<Resource>,
     by_id: HashMap<String, usize>,
     edges: Vec<Edge>,
+}
+
+/// The targets that read every output a cluster endpoint needs, on every
+/// cloud they reach. Bicep, ARM and Pulumi on Azure cannot read an AKS
+/// cluster's certificate authority, and Pulumi on AWS its location.
+pub const CLUSTER_OUTPUT_TARGETS: &[&str] = &["terraform", "opentofu", "cloudformation"];
+
+/// A cluster another document of the workflow made, as its outputs say
+/// (decision 0091). It holds nothing secret: the token is minted at run
+/// time from the document's cloud credential.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Cluster {
+    /// The `https://` URL of its API.
+    pub server: String,
+    /// Its certificate authority, base64-encoded PEM.
+    pub ca: String,
+    /// Its name in its cloud.
+    pub name: String,
+    /// Its region, location or zone.
+    pub location: String,
 }
 
 /// The credential a document names for its host or its endpoint, from its
@@ -215,6 +239,50 @@ impl ResourceGraph {
         graph.endpoint = onprem_endpoint(&doc.spec.endpoint);
         graph.settings = doc.spec.settings.clone();
         Ok(graph)
+    }
+
+    /// Adds to an Infrastructure document's tree the outputs a document
+    /// applied to one of its clusters reads (decision 0091): each
+    /// `kubernetesCluster`'s endpoint, certificate authority, name and
+    /// location, under the names [`meridian_ir::cluster_outputs`] gives.
+    ///
+    /// On a target that reads all four ([`CLUSTER_OUTPUT_TARGETS`]) they are
+    /// added for every cluster, so applying the document alone keeps them.
+    /// On any other they are added only for a cluster a document of `bundle`
+    /// names, and the target refuses the one it cannot read, as it would a
+    /// declared output.
+    pub fn add_cluster_outputs(&mut self, bundle: &Bundle) {
+        let every = CLUSTER_OUTPUT_TARGETS.contains(&self.target.as_str());
+        let named: std::collections::BTreeSet<&str> = bundle
+            .documents
+            .iter()
+            .filter_map(|d| d.endpoint())
+            .filter(|e| {
+                e.r#type == meridian_ir::ENDPOINT_TYPE_CLUSTER
+                    && e.from == meridian_ir::ENDPOINT_FROM_INFRASTRUCTURE
+                    && e.r#ref == self.name
+            })
+            .map(|e| e.cluster.as_str())
+            .collect();
+        let wanted: Vec<String> = self
+            .resources
+            .iter()
+            .filter(|r| r.r#type == "kubernetesCluster")
+            .filter(|r| every || named.contains(r.id.as_str()))
+            .map(|r| r.id.clone())
+            .collect();
+        for id in &wanted {
+            for (what, name) in meridian_ir::cluster_outputs(id) {
+                if self.outputs.iter().any(|o| o.name == name) {
+                    continue;
+                }
+                self.outputs.push(Output {
+                    name,
+                    value: format!("${{{id}.{what}}}"),
+                    ..Default::default()
+                });
+            }
+        }
     }
 
     fn from_resources(
@@ -309,6 +377,7 @@ impl ResourceGraph {
             outputs: Vec::new(),
             credential: None,
             endpoint: None,
+            cluster: None,
             settings: BTreeMap::new(),
             resources: kept,
             by_id,

@@ -1219,3 +1219,67 @@ fn checking_what_a_document_declares_reads_no_value_and_runs_no_command() {
     assert!(!marker.exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_cluster_from_infrastructure_is_refused_for_a_target_that_does_not_take_one() {
+    // The fake takes cloud and on-premises credentials, not a cluster's.
+    let text = r#"apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: cluster
+spec:
+  target: fake
+  resources:
+    - id: k8s
+      type: kubernetesCluster
+      params:
+        nodePools: [{name: system, size: {cpus: 2, memoryGb: 8}}]
+---
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: app
+  labels: {tier: app}
+spec:
+  target: fake
+  credentials:
+    - {name: aws, type: aws, from: ambient, profile: ci}
+  endpoint: {type: cluster, from: infrastructure, ref: cluster, cluster: k8s, credential: aws}
+  resources:
+    - id: motd
+      type: file
+      params:
+        content: hi
+"#;
+    let registry = registry();
+    let report = run(
+        &bundle(text),
+        &registry,
+        Mode::Compile,
+        &options("cluster-endpoint-refused"),
+        &mut Quiet,
+    );
+    // It runs after the document that makes its cluster.
+    assert_eq!(names(&report), ["cluster", "app"]);
+    // Alone, it is refused before its plugin is asked.
+    let report = run_selected(
+        &bundle(text),
+        &registry,
+        Mode::Compile,
+        &options("cluster-endpoint-refused-alone"),
+        &Selector::parse("tier=app").unwrap(),
+        &mut Quiet,
+    );
+    assert_eq!(names(&report), ["app"]);
+    let app = report
+        .stages
+        .iter()
+        .find(|s| s.id == id(StageKind::Infrastructure, "app"))
+        .unwrap();
+    let why = failure(app.outcome.clone());
+    assert!(
+        why.contains("spec.endpoint names the credential \"aws\" for a cluster")
+            && why.contains("target \"fake\" does not take one"),
+        "{why}"
+    );
+}

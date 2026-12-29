@@ -144,6 +144,7 @@ impl Emitter for Fake {
             cloud_credentials: std::env::var("FAKE_SECRETS").as_deref() != Ok("none"),
             // So is an on-premises one, and the endpoint's server.
             onprem_credentials: std::env::var("FAKE_SECRETS").as_deref() != Ok("none"),
+            cluster_credentials: false,
             // FAKE_NARROW=on makes it a target whose runner can narrow its
             // tool to named endpoints and resources, as Terraform's -target
             // and Ansible's --limit do. Default: it cannot, so a narrowed

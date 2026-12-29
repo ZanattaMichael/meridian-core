@@ -365,6 +365,7 @@ impl Emitter for VSphere {
         Capabilities {
             cloud_credentials: false,
             onprem_credentials: true,
+            cluster_credentials: false,
             ..OpenTofu.capabilities()
         }
     }

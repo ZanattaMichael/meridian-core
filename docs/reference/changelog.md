@@ -5,6 +5,9 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- Pulumi: the common infrastructure types compile to Google Cloud with the `gcp` package
+  (`spec.settings.cloud: gcp`, or a document that uses `gcp:` resources or config), with the
+  Terraform `google` column's resources, sizes, images and refusals (issue 435).
 - Layered data: a [`Data` document](dsl/data.md) lists the layers, least specific first, and
   how each key merges (`replace`, `deep`, `append`, `append` with `unique`), as Datum's
   `Datum.yml` does. `compile`, `plan`, `apply`, `inspect` and `meridian test` merge its layers
@@ -21,7 +24,17 @@ and protocol numbers are on that page.
   `each.key`, `each.value` and `each.index`; `when` is decided per item. `file('path')` reads
   text beside the document and `template('path', vars)` renders it with `${{ }}`, `for` and
   `if` blocks. Paths may not leave the document's directory (issue 448 part 3, decision 0098).
-
+- New common infrastructure type `kubernetesCluster`: EKS, AKS and GKE with node pools, a
+  version, a subnet and a private API, on Terraform, OpenTofu, CloudFormation, Bicep, ARM and
+  Pulumi (AWS, Azure). It promises `endpoint`, `ca`, `name` and `location`
+  ([`kubernetesCluster`](dsl/common-infrastructure-types.md#kubernetescluster); issue 438).
+- `kubernetes` and `helm` deploy to a cluster another document makes:
+  `spec.endpoint: {type: cluster, from: infrastructure, ref, cluster, credential}` with an
+  `aws`, `azure` or `gcp` credential. Meridian reads the cluster's address and certificate
+  authority from that document's outputs and writes a kubeconfig with no token, whose user is
+  `aws eks get-token`, `kubelogin` or `gke-gcloud-auth-plugin`. New plugin capability
+  `cluster_credentials` ([credentials](dsl/credentials.md#a-cluster-another-document-makes),
+  [decision 0091](../decisions/0091-a-cluster-from-infrastructure-is-reached-as-a-cloud-identity.md)).
 - Bicep and ARM: what-if's defaults on a Service Bus queue (`autoDeleteOnIdle`,
   `duplicateDetectionHistoryTimeWindow`, `maxMessageSizeInKilobytes` and the rest) and on a
   storage account's `queueServices` are no change, nor is a removed map that holds only defaults.

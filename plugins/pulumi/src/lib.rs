@@ -292,6 +292,7 @@ impl Emitter for Pulumi {
             "dnsRecord",
             "firewall",
             "invoke.<function>",
+            "kubernetesCluster",
             "network",
             "objectStore",
             "stack",
@@ -318,6 +319,7 @@ impl Emitter for Pulumi {
             secrets: true,
             cloud_credentials: true,
             onprem_credentials: false,
+            cluster_credentials: false,
             narrow_endpoint: false,
             narrow_resource: false,
             adopt: Adoption::Import,
@@ -344,7 +346,7 @@ impl Emitter for Pulumi {
 
     fn emit(&self, graph: &ResourceGraph, _data: &Data) -> Result<Emitted, CompileError> {
         check_credential(graph)?;
-        // The common types become the aws or azure-native package's own
+        // The common types become the aws, azure-native or gcp package's own
         // resources first, so every later stage sees Pulumi types only.
         let graph = &common::lower(graph)?;
         // A secret in a param is written as a reference to a secret

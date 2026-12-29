@@ -1,5 +1,6 @@
 //! The common infrastructure resource types: `network`, `subnet`, `firewall`,
-//! `address`, `vm`, `disk`, `objectStore` and `dnsRecord`.
+//! `address`, `vm`, `disk`, `objectStore`, `dnsRecord` and
+//! `kubernetesCluster`.
 //!
 //! Most of what an infrastructure document describes is the same on every
 //! cloud: a network, a subnet in it, a firewall, a fixed address, a machine.
@@ -48,6 +49,11 @@ const COMMON_TYPES: &[(&str, &str)] = &[
     (
         "firewall",
         "A set of rules saying which traffic may reach, or leave, the machines it is attached to.",
+    ),
+    (
+        "kubernetesCluster",
+        "A managed Kubernetes cluster with its node pools: EKS on AWS, AKS on Azure, GKE on \
+         Google Cloud.",
     ),
     (
         "network",
@@ -158,6 +164,54 @@ const COMMON_PARAMS: &[(&str, &str, ParamKind, bool, &str)] = &[
          with no `out` rule lets everything out, which is every cloud's default.",
     ),
     ("firewall", "tags", ParamKind::Map, false, TAGS),
+    (
+        "kubernetesCluster",
+        "location",
+        ParamKind::String,
+        false,
+        "Refused on AWS, where the provider's or the stack's region decides. On Azure, as \
+         `location` of any type. On Google Cloud, the region (a regional cluster) or the zone \
+         (a zonal one); `spec.settings.location` unless given.",
+    ),
+    ("kubernetesCluster", "name", ParamKind::String, false, NAME),
+    (
+        "kubernetesCluster",
+        "nodePools",
+        ParamKind::List,
+        true,
+        "The machines the cluster runs workloads on, one mapping per pool: `name` (lower-case \
+         letters and digits, starting with a letter), `size` (as a vm's: `cpus` and \
+         `memoryGb`, or the cloud's own size as text), `count` (how many machines; 1 unless \
+         given) and, to let the cloud scale the pool, `min` and `max` together. The first \
+         pool is the one the cluster's own system workloads run on.",
+    ),
+    (
+        "kubernetesCluster",
+        "private",
+        ParamKind::Bool,
+        false,
+        "Whether the cluster's API is reachable only from inside its network. Off unless \
+         given.",
+    ),
+    (
+        "kubernetesCluster",
+        "subnet",
+        ParamKind::Any,
+        false,
+        "Where the nodes are placed, as a reference to a `subnet` (`${nodes}`), or a list of \
+         them. Needed on AWS, where EKS takes at least two subnets in different availability \
+         zones. Left out on Azure and Google Cloud, the cloud makes or uses its default \
+         network.",
+    ),
+    ("kubernetesCluster", "tags", ParamKind::Map, false, TAGS),
+    (
+        "kubernetesCluster",
+        "version",
+        ParamKind::String,
+        false,
+        "The Kubernetes minor version, such as `\"1.33\"` (quoted, so it is not read as a \
+         number). The cloud's default unless given.",
+    ),
     (
         "network",
         "cidr",
@@ -320,6 +374,34 @@ const COMMON_OUTPUTS: &[(&str, &str, &str)] = &[
     ("disk", "id", "The cloud's own id for the disk."),
     ("dnsRecord", "id", "The cloud's own id for the record."),
     ("firewall", "id", "The cloud's own id for the firewall."),
+    (
+        "kubernetesCluster",
+        "ca",
+        "The certificate authority the cluster's API presents, base64-encoded PEM, as a \
+         kubeconfig's `certificate-authority-data` takes it.",
+    ),
+    (
+        "kubernetesCluster",
+        "endpoint",
+        "The address of the cluster's API, as an `https://` URL.",
+    ),
+    (
+        "kubernetesCluster",
+        "id",
+        "The cloud's own id for the cluster.",
+    ),
+    (
+        "kubernetesCluster",
+        "location",
+        "Where the cluster is: the AWS region, the Azure location, or the Google Cloud \
+         region or zone.",
+    ),
+    (
+        "kubernetesCluster",
+        "name",
+        "The cluster's name in the cloud, as its sign-in tools (`aws eks get-token`, \
+         `kubelogin`, `gke-gcloud-auth-plugin`) name it.",
+    ),
     ("network", "id", "The cloud's own id for the network."),
     (
         "objectStore",
@@ -437,6 +519,41 @@ pub fn common_schema(name: &str, params: &[&str]) -> ResourceSchema {
                     ParamSchema::new("family", ParamKind::String, "The operating system.")
                         .values(&families),
                     ParamSchema::new("version", ParamKind::String, "Its release."),
+                ];
+            }
+            // Tags are any keys the author chooses.
+            (_, "tags") => param_schema.open = true,
+            ("kubernetesCluster", "nodePools") => {
+                param_schema.params = vec![
+                    ParamSchema::new(
+                        "name",
+                        ParamKind::String,
+                        "The pool's name: lower-case letters and digits, starting with a \
+                         letter, at most 12.",
+                    )
+                    .required(),
+                    ParamSchema::new(
+                        "size",
+                        ParamKind::Any,
+                        "How big each machine is: `cpus` and `memoryGb`, or the cloud's own \
+                         size as text.",
+                    )
+                    .required(),
+                    ParamSchema::new(
+                        "count",
+                        ParamKind::Integer,
+                        "How many machines; 1 unless given.",
+                    ),
+                    ParamSchema::new(
+                        "min",
+                        ParamKind::Integer,
+                        "The fewest machines the cloud scales to.",
+                    ),
+                    ParamSchema::new(
+                        "max",
+                        ParamKind::Integer,
+                        "The most machines the cloud scales to.",
+                    ),
                 ];
             }
             ("firewall", "rules") => {
@@ -661,6 +778,42 @@ fn check_shape(
                 )));
             }
         }
+        ("kubernetesCluster", "subnet") => {
+            let items = match value {
+                Value::List(items) => items.clone(),
+                other => vec![other.clone()],
+            };
+            if items.is_empty() {
+                return Err(invalid(
+                    "subnet needs at least one reference to a subnet".to_owned(),
+                ));
+            }
+            if let Some(item) = items.iter().find(|v| referenced_id(v).is_none()) {
+                return Err(invalid(format!(
+                    "subnet of a kubernetesCluster must be a reference to one resource of this \
+                     document, written ${{id}}, or a list of them, not {}",
+                    item.canonical()
+                )));
+            }
+        }
+        ("kubernetesCluster", "version") => {
+            let ok = value.as_str().is_some_and(|v| {
+                let mut parts = v.split('.');
+                parts.next() == Some("1")
+                    && parts
+                        .next()
+                        .is_some_and(|m| !m.is_empty() && m.chars().all(|c| c.is_ascii_digit()))
+                    && parts.next().is_none()
+            });
+            if !ok {
+                return Err(invalid(format!(
+                    "version must be a Kubernetes minor version as text, such as \"1.33\", \
+                     not {}",
+                    value.canonical()
+                )));
+            }
+        }
+        ("kubernetesCluster", "nodePools") => check_node_pools(value, &invalid)?,
         ("dnsRecord", "type") => {
             if !value.as_str().is_some_and(|t| DNS_TYPES.contains(&t)) {
                 return Err(invalid(format!(
@@ -875,6 +1028,201 @@ fn check_shape(
     Ok(())
 }
 
+/// The size shape a vm's `size` and a node pool's `size` share: a mapping
+/// of `cpus` and `memoryGb`, or the cloud's own size as text. `at` names the
+/// param in a refusal.
+fn check_size(
+    value: &Value,
+    at: &str,
+    invalid: &dyn Fn(String) -> CompileError,
+) -> Result<(), CompileError> {
+    match value {
+        Value::String(_) | Value::Secret(_) => Ok(()),
+        Value::Map(map) => {
+            let whole = |key: &str| match map.get(key) {
+                Some(Value::Int(i)) if *i > 0 => Ok(()),
+                Some(Value::Uint(u)) if *u > 0 => Ok(()),
+                Some(Value::Float(f)) if *f > 0.0 && key == "memoryGb" => Ok(()),
+                Some(other) => Err(invalid(format!(
+                    "{at}.{key} must be a number above zero, not {}",
+                    other.canonical()
+                ))),
+                None => Err(invalid(format!(
+                    "a size written as a mapping needs {key} (and {})",
+                    if key == "cpus" { "memoryGb" } else { "cpus" }
+                ))),
+            };
+            whole("cpus")?;
+            whole("memoryGb")?;
+            if let Some(key) = map.keys().find(|k| *k != "cpus" && *k != "memoryGb") {
+                return Err(invalid(format!(
+                    "a size written as a mapping takes cpus and memoryGb, not {key:?}; \
+                     for the cloud's own size, write it as text"
+                )));
+            }
+            Ok(())
+        }
+        other => Err(invalid(format!(
+            "{at} must be a mapping of cpus and memoryGb, or the cloud's own size as \
+             text, not {}",
+            other.describe()
+        ))),
+    }
+}
+
+/// The node pools of a `kubernetesCluster`: at least one, each a mapping of
+/// `name`, `size`, `count`, `min` and `max`, with unique names.
+fn check_node_pools(
+    value: &Value,
+    invalid: &dyn Fn(String) -> CompileError,
+) -> Result<(), CompileError> {
+    let items = value.as_list().unwrap_or_default();
+    if items.is_empty() {
+        return Err(invalid(
+            "nodePools needs at least one pool: the cluster's own system workloads run on the \
+             first"
+                .to_owned(),
+        ));
+    }
+    let mut names = std::collections::BTreeSet::new();
+    for (i, item) in items.iter().enumerate() {
+        let Some(pool) = item.as_map() else {
+            return Err(invalid(format!(
+                "nodePools[{i}] must be a mapping with name, size, count, min and max, not {}",
+                item.describe()
+            )));
+        };
+        if let Some(key) = pool
+            .keys()
+            .find(|k| !["name", "size", "count", "min", "max"].contains(&k.as_str()))
+        {
+            return Err(invalid(format!(
+                "nodePools[{i}] takes name, size, count, min and max, not {key:?}"
+            )));
+        }
+        let name = pool
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid(format!("nodePools[{i}] needs a name, as text")))?;
+        let fits = name.len() <= 12
+            && name.starts_with(|c: char| c.is_ascii_lowercase())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+        if !fits {
+            return Err(invalid(format!(
+                "nodePools[{i}].name {name:?} must be lower-case letters and digits, starting \
+                 with a letter, at most 12: the strictest of the clouds' rules (AKS), so the \
+                 document maps on every cloud"
+            )));
+        }
+        if !names.insert(name) {
+            return Err(invalid(format!(
+                "nodePools[{i}].name {name:?} is given to two pools"
+            )));
+        }
+        let Some(size) = pool.get("size") else {
+            return Err(invalid(format!("nodePools[{i}] needs a size")));
+        };
+        check_size(size, &format!("nodePools[{i}].size"), invalid)?;
+        let number = |key: &str, least: i64| -> Result<Option<u64>, CompileError> {
+            match pool.get(key) {
+                None => Ok(None),
+                Some(Value::Int(n)) if *n >= least => Ok(Some(*n as u64)),
+                Some(Value::Uint(n)) if *n as i64 >= least => Ok(Some(*n)),
+                Some(other) => Err(invalid(format!(
+                    "nodePools[{i}].{key} must be a whole number of at least {least}, not {}",
+                    other.canonical()
+                ))),
+            }
+        };
+        let count = number("count", 1)?;
+        let min = number("min", 0)?;
+        let max = number("max", 1)?;
+        match (min, max) {
+            (None, None) => {}
+            (Some(min), Some(max)) => {
+                if min > max {
+                    return Err(invalid(format!(
+                        "nodePools[{i}]: min {min} is above max {max}"
+                    )));
+                }
+                if let Some(count) = count {
+                    if count < min || count > max {
+                        return Err(invalid(format!(
+                            "nodePools[{i}]: count {count} is outside min {min} and max {max}"
+                        )));
+                    }
+                }
+            }
+            _ => {
+                return Err(invalid(format!(
+                    "nodePools[{i}]: min and max are given together, to let the cloud scale \
+                     the pool between them"
+                )))
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One node pool of a `kubernetesCluster`, as [`check_common`] read it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NodePool {
+    pub name: String,
+    /// As written: a mapping of `cpus` and `memoryGb`, or the cloud's size.
+    pub size: Value,
+    /// How many machines: `count`, else `min`, else 1.
+    pub count: u64,
+    /// `min` and `max`, when the cloud scales the pool.
+    pub scale: Option<(u64, u64)>,
+}
+
+/// Reads the node pools of a cluster that [`check_common`] accepted.
+pub fn node_pools(resource: &Resource) -> Vec<NodePool> {
+    let Some(Value::List(items)) = resource.params.get("nodePools") else {
+        return Vec::new();
+    };
+    let number = |pool: &BTreeMap<String, Value>, key: &str| match pool.get(key) {
+        Some(Value::Int(n)) => Some((*n).max(0) as u64),
+        Some(Value::Uint(n)) => Some(*n),
+        _ => None,
+    };
+    items
+        .iter()
+        .filter_map(Value::as_map)
+        .map(|pool| {
+            let scale = number(pool, "min").zip(number(pool, "max"));
+            NodePool {
+                name: pool
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                size: pool.get("size").cloned().unwrap_or(Value::Null),
+                count: number(pool, "count")
+                    .or(scale.map(|(min, _)| min.max(1)))
+                    .unwrap_or(1),
+                scale,
+            }
+        })
+        .collect()
+}
+
+/// The subnets a cluster's nodes are placed in, as ids, in the order given.
+pub fn cluster_subnets(resource: &Resource) -> Vec<String> {
+    match resource.params.get("subnet") {
+        Some(Value::List(items)) => items.iter().filter_map(referenced_id).collect(),
+        Some(one) => referenced_id(one).into_iter().collect(),
+        None => Vec::new(),
+    }
+}
+
+/// Whether a cluster's API is reachable only from inside its network.
+pub fn private_cluster(resource: &Resource) -> bool {
+    matches!(resource.params.get("private"), Some(Value::Bool(true)))
+}
+
 /// What one common resource becomes on a target.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Expansion {
@@ -909,7 +1257,7 @@ pub fn lower(
 ) -> Result<ResourceGraph, CompileError> {
     let mut out = graph.clone();
     out.resources.clear();
-    let mut reads: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    let mut reads: Reads = BTreeMap::new();
     for resource in &graph.resources {
         if !is_common_type(&resource.r#type) {
             out.resources.push(resource.clone());
@@ -920,7 +1268,10 @@ pub fn lower(
             expansion.resources.iter().any(|r| r.id == resource.id),
             "an expansion keeps the common resource's id"
         );
-        reads.insert(resource.id.clone(), expansion.outputs);
+        reads.insert(
+            resource.id.clone(),
+            (resource.r#type.clone(), expansion.outputs),
+        );
         out.edges
             .extend(expansion.order.into_iter().map(|(from, to)| Edge {
                 from,
@@ -966,10 +1317,11 @@ pub fn lower(
     Ok(out)
 }
 
-fn rewrite(
-    value: &Value,
-    reads: &BTreeMap<String, BTreeMap<String, String>>,
-) -> Result<Value, String> {
+/// What each common resource of a tree became: its type, and each output
+/// the target reads, by name.
+type Reads = BTreeMap<String, (String, BTreeMap<String, String>)>;
+
+fn rewrite(value: &Value, reads: &Reads) -> Result<Value, String> {
     Ok(match value {
         Value::String(text) => Value::String(rewrite_text(text, reads)?),
         Value::List(items) => Value::List(
@@ -987,10 +1339,7 @@ fn rewrite(
     })
 }
 
-fn rewrite_text(
-    text: &str,
-    reads: &BTreeMap<String, BTreeMap<String, String>>,
-) -> Result<String, String> {
+fn rewrite_text(text: &str, reads: &Reads) -> Result<String, String> {
     if !text.contains("${") {
         return Ok(text.to_owned());
     }
@@ -1006,17 +1355,17 @@ fn rewrite_text(
             Part::Expr(expression) => {
                 let (name, rest) = expr::head(&expression);
                 match reads.get(name) {
-                    Some(outputs) => {
+                    Some((r#type, outputs)) => {
                         let read = rest.strip_prefix('.').unwrap_or("");
                         let is_word = !read.is_empty()
                             && read.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
                         match outputs.get(read) {
                             Some(mapped) => out.push_str(mapped),
-                            None if is_word && is_common_output(read) => {
+                            None if is_word && common_outputs(r#type).contains(&read) => {
                                 return Err(format!(
                                     "${{{expression}}} reads {read:?} of {name:?}, which this \
-                                     target cannot read from what a {} becomes here (it reads: {})",
-                                    "common resource",
+                                     target cannot read from what a {type} becomes here (it \
+                                     reads: {})",
                                     outputs.keys().cloned().collect::<Vec<_>>().join(", ")
                                 ))
                             }
@@ -1029,11 +1378,6 @@ fn rewrite_text(
         }
     }
     Ok(out)
-}
-
-/// Whether a word is an output some common type promises.
-fn is_common_output(word: &str) -> bool {
-    COMMON_OUTPUTS.iter().any(|(_, o, _)| *o == word)
 }
 
 /// A helper resource of an expansion: the same place in the document as the
@@ -1455,7 +1799,10 @@ mod tests {
         let mut reads = BTreeMap::new();
         reads.insert(
             "web".to_owned(),
-            BTreeMap::from([("publicAddress".to_owned(), "${web_ip.public_ip}".to_owned())]),
+            (
+                "vm".to_owned(),
+                BTreeMap::from([("publicAddress".to_owned(), "${web_ip.public_ip}".to_owned())]),
+            ),
         );
         assert_eq!(
             rewrite_text("http://${web.publicAddress}/ $${x}", &reads).unwrap(),
@@ -1469,6 +1816,93 @@ mod tests {
         );
         let err = rewrite_text("${web.privateAddress}", &reads).unwrap_err();
         assert!(err.contains("cannot read"), "{err}");
+        // An output another common type promises is the tool's own
+        // attribute on this one.
+        assert_eq!(
+            rewrite_text("${web.endpoint}", &reads).unwrap(),
+            "${web.endpoint}"
+        );
+    }
+
+    fn cluster(params: &str) -> Resource {
+        let json: serde_json::Value = serde_json::from_str(params).expect("test params are JSON");
+        Resource {
+            id: "k8s".into(),
+            r#type: "kubernetesCluster".into(),
+            params: Value::from(json).as_map().cloned().unwrap_or_default(),
+            ..Resource::default()
+        }
+    }
+
+    #[test]
+    fn a_cluster_takes_node_pools_and_refuses_a_bad_one_with_the_reason() {
+        let ok = cluster(
+            r#"{"nodePools": [{"name": "system", "size": {"cpus": 2, "memoryGb": 8}},
+                              {"name": "work", "size": "m6i.large", "min": 0, "max": 3}],
+                "subnet": ["${a}", "${b}"], "version": "1.33"}"#,
+        );
+        check_common(&ok).unwrap();
+        let pools = node_pools(&ok);
+        assert_eq!((pools[0].count, pools[0].scale), (1, None));
+        assert_eq!((pools[1].count, pools[1].scale), (1, Some((0, 3))));
+        assert_eq!(cluster_subnets(&ok), ["a", "b"]);
+        let pool = r#"[{"name": "a", "size": "x"}]"#;
+        for (params, says) in [
+            (r#"{"nodePools": []}"#.to_owned(), "at least one pool"),
+            (
+                r#"{"nodePools": [{"name": "Sys", "size": "x"}]}"#.to_owned(),
+                "lower-case letters",
+            ),
+            (
+                r#"{"nodePools": [{"name": "thirteenchars", "size": "x"}]}"#.to_owned(),
+                "at most 12",
+            ),
+            (
+                r#"{"nodePools": [{"name": "a", "size": "x"}, {"name": "a", "size": "x"}]}"#
+                    .to_owned(),
+                "given to two pools",
+            ),
+            (
+                r#"{"nodePools": [{"name": "a"}]}"#.to_owned(),
+                "needs a size",
+            ),
+            (
+                r#"{"nodePools": [{"name": "a", "size": "x", "disk": 30}]}"#.to_owned(),
+                "not \"disk\"",
+            ),
+            (
+                r#"{"nodePools": [{"name": "a", "size": "x", "min": 1}]}"#.to_owned(),
+                "given together",
+            ),
+            (
+                r#"{"nodePools": [{"name": "a", "size": "x", "min": 3, "max": 2}]}"#.to_owned(),
+                "min 3 is above max 2",
+            ),
+            (
+                r#"{"nodePools": [{"name": "a", "size": "x", "count": 9, "min": 1, "max": 3}]}"#
+                    .to_owned(),
+                "outside min 1",
+            ),
+            (
+                r#"{"nodePools": [{"name": "a", "size": "x", "count": 0}]}"#.to_owned(),
+                "at least 1",
+            ),
+            (
+                format!(r#"{{"nodePools": {pool}, "version": "1.33.1"}}"#),
+                "minor version",
+            ),
+            (
+                format!(r#"{{"nodePools": {pool}, "subnet": "sub"}}"#),
+                "a reference to one resource",
+            ),
+            (
+                format!(r#"{{"nodePools": {pool}, "private": "yes"}}"#),
+                "true or false",
+            ),
+        ] {
+            let msg = check_common(&cluster(&params)).unwrap_err().msg;
+            assert!(msg.contains(says), "{params}: {msg}");
+        }
     }
 
     #[test]

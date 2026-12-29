@@ -1,0 +1,50 @@
+# The cluster of cluster-aws.yaml on Google Cloud (GKE), compiled by
+# Terraform with the google provider. spec.settings.location is a region, so
+# the cluster is regional and each pool's count is per zone: three zones,
+# three times the machines. Give a zone (europe-west1-b) for a zonal one.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: cluster-gcp
+spec:
+  target: terraform
+  settings:
+    cloud: gcp
+    location: europe-west1
+  resources:
+    - id: google
+      type: provider
+      params:
+        source: hashicorp/google
+        version: "~> 6.0"
+        project: example-project
+        region: europe-west1
+
+    - id: net
+      type: network
+      params:
+        cidr: 10.0.0.0/16
+
+    - id: nodes
+      type: subnet
+      params:
+        network: ${net}
+        cidr: 10.0.1.0/24
+
+    - id: k8s
+      type: kubernetesCluster
+      params:
+        subnet: ${nodes}
+        version: "1.33"
+        nodePools:
+          - {name: system, size: {cpus: 2, memoryGb: 8}, count: 1}
+          - {name: work, size: {cpus: 4, memoryGb: 16}, min: 0, max: 3}
+        tags:
+          team: platform
+  outputs:
+    - name: cluster_endpoint
+      value: ${k8s.endpoint}
+    - name: cluster_ca
+      value: ${k8s.ca}
+    - name: cluster_name
+      value: ${k8s.name}

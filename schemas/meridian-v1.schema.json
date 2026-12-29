@@ -525,9 +525,21 @@
           "type": "string"
         },
         "credential": {
-          "description": "The credential the endpoint is reached with, by the name `spec.credentials` declares it under: `aws`, `azure` or `gcp` for a cloud, `kubeconfig` for a cluster, `usernamePassword` for a vCenter, `usernamePassword` or `certificate` for a Hyper-V host.",
+          "description": "The credential the endpoint is reached with, by the name `spec.credentials` declares it under: `aws`, `azure` or `gcp` for a cloud, `kubeconfig` for a cluster, `usernamePassword` for a vCenter, `usernamePassword` or `certificate` for a Hyper-V host. A cluster with `from: infrastructure` is reached as the `aws`, `azure` or `gcp` credential of its cloud.",
           "type": "string",
           "minLength": 1
+        },
+        "from": {
+          "description": "`infrastructure` for a cluster an Infrastructure document of the workflow makes: its address and certificate authority are read from that document's outputs, and its token is minted at run time from the cloud credential.",
+          "type": "string"
+        },
+        "ref": {
+          "description": "With `from: infrastructure`: the `metadata.name` of the Infrastructure document that makes the cluster.",
+          "type": "string"
+        },
+        "cluster": {
+          "description": "With `from: infrastructure`: the id of the `kubernetesCluster` in that document.",
+          "type": "string"
         }
       }
     },
@@ -2814,6 +2826,7 @@
                     "disk",
                     "dnsRecord",
                     "firewall",
+                    "kubernetesCluster",
                     "network",
                     "objectStore",
                     "parameter",
@@ -3145,6 +3158,139 @@
                 "additionalProperties": false,
                 "required": [
                   "network"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "present"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "kubernetesCluster"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A managed Kubernetes cluster with its node pools: EKS on AWS, AKS on Azure, GKE on Google Cloud. Reads on every target: `${id.ca}`, `${id.endpoint}`, `${id.id}`, `${id.location}`, `${id.name}`.",
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "properties": {
+                  "location": {
+                    "description": "Refused on AWS, where the provider's or the stack's region decides. On Azure, as `location` of any type. On Google Cloud, the region (a regional cluster) or the zone (a zonal one); `spec.settings.location` unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "name": {
+                    "description": "The resource's name in the cloud. The resource's id unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "nodePools": {
+                    "description": "The machines the cluster runs workloads on, one mapping per pool: `name` (lower-case letters and digits, starting with a letter), `size` (as a vm's: `cpus` and `memoryGb`, or the cloud's own size as text), `count` (how many machines; 1 unless given) and, to let the cloud scale the pool, `min` and `max` together. The first pool is the one the cluster's own system workloads run on.",
+                    "type": [
+                      "array",
+                      "string"
+                    ],
+                    "items": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "name": {
+                              "description": "The pool's name: lower-case letters and digits, starting with a letter, at most 12.",
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean"
+                              ]
+                            },
+                            "size": {
+                              "description": "How big each machine is: `cpus` and `memoryGb`, or the cloud's own size as text."
+                            },
+                            "count": {
+                              "description": "How many machines; 1 unless given.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            },
+                            "min": {
+                              "description": "The fewest machines the cloud scales to.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            },
+                            "max": {
+                              "description": "The most machines the cloud scales to.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            }
+                          },
+                          "additionalProperties": false,
+                          "required": [
+                            "name",
+                            "size"
+                          ]
+                        },
+                        {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "private": {
+                    "description": "Whether the cluster's API is reachable only from inside its network. Off unless given.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
+                  "subnet": {
+                    "description": "Where the nodes are placed, as a reference to a `subnet` (`${nodes}`), or a list of them. Needed on AWS, where EKS takes at least two subnets in different availability zones. Left out on Azure and Google Cloud, the cloud makes or uses its default network."
+                  },
+                  "tags": {
+                    "description": "Labels on the resource, as a mapping of text to text.",
+                    "type": [
+                      "object",
+                      "string"
+                    ]
+                  },
+                  "version": {
+                    "description": "The Kubernetes minor version, such as `\"1.33\"` (quoted, so it is not read as a number). The cloud's default unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "nodePools"
                 ]
               },
               "state": {
@@ -3518,6 +3664,7 @@
                     "disk",
                     "dnsRecord",
                     "firewall",
+                    "kubernetesCluster",
                     "network",
                     "objectStore",
                     "subnet",
@@ -3848,6 +3995,139 @@
                 "additionalProperties": false,
                 "required": [
                   "network"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "present"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "kubernetesCluster"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A managed Kubernetes cluster with its node pools: EKS on AWS, AKS on Azure, GKE on Google Cloud. Reads on every target: `${id.ca}`, `${id.endpoint}`, `${id.id}`, `${id.location}`, `${id.name}`.",
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "properties": {
+                  "location": {
+                    "description": "Refused on AWS, where the provider's or the stack's region decides. On Azure, as `location` of any type. On Google Cloud, the region (a regional cluster) or the zone (a zonal one); `spec.settings.location` unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "name": {
+                    "description": "The resource's name in the cloud. The resource's id unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "nodePools": {
+                    "description": "The machines the cluster runs workloads on, one mapping per pool: `name` (lower-case letters and digits, starting with a letter), `size` (as a vm's: `cpus` and `memoryGb`, or the cloud's own size as text), `count` (how many machines; 1 unless given) and, to let the cloud scale the pool, `min` and `max` together. The first pool is the one the cluster's own system workloads run on.",
+                    "type": [
+                      "array",
+                      "string"
+                    ],
+                    "items": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "name": {
+                              "description": "The pool's name: lower-case letters and digits, starting with a letter, at most 12.",
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean"
+                              ]
+                            },
+                            "size": {
+                              "description": "How big each machine is: `cpus` and `memoryGb`, or the cloud's own size as text."
+                            },
+                            "count": {
+                              "description": "How many machines; 1 unless given.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            },
+                            "min": {
+                              "description": "The fewest machines the cloud scales to.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            },
+                            "max": {
+                              "description": "The most machines the cloud scales to.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            }
+                          },
+                          "additionalProperties": false,
+                          "required": [
+                            "name",
+                            "size"
+                          ]
+                        },
+                        {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "private": {
+                    "description": "Whether the cluster's API is reachable only from inside its network. Off unless given.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
+                  "subnet": {
+                    "description": "Where the nodes are placed, as a reference to a `subnet` (`${nodes}`), or a list of them. Needed on AWS, where EKS takes at least two subnets in different availability zones. Left out on Azure and Google Cloud, the cloud makes or uses its default network."
+                  },
+                  "tags": {
+                    "description": "Labels on the resource, as a mapping of text to text.",
+                    "type": [
+                      "object",
+                      "string"
+                    ]
+                  },
+                  "version": {
+                    "description": "The Kubernetes minor version, such as `\"1.33\"` (quoted, so it is not read as a number). The cloud's default unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "nodePools"
                 ]
               },
               "state": {
@@ -5538,6 +5818,7 @@
                     "disk",
                     "dnsRecord",
                     "firewall",
+                    "kubernetesCluster",
                     "network",
                     "objectStore",
                     "stack",
@@ -5872,6 +6153,139 @@
                 "additionalProperties": false,
                 "required": [
                   "network"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "present"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "kubernetesCluster"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A managed Kubernetes cluster with its node pools: EKS on AWS, AKS on Azure, GKE on Google Cloud. Reads on every target: `${id.ca}`, `${id.endpoint}`, `${id.id}`, `${id.location}`, `${id.name}`.",
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "properties": {
+                  "location": {
+                    "description": "Refused on AWS, where the provider's or the stack's region decides. On Azure, as `location` of any type. On Google Cloud, the region (a regional cluster) or the zone (a zonal one); `spec.settings.location` unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "name": {
+                    "description": "The resource's name in the cloud. The resource's id unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "nodePools": {
+                    "description": "The machines the cluster runs workloads on, one mapping per pool: `name` (lower-case letters and digits, starting with a letter), `size` (as a vm's: `cpus` and `memoryGb`, or the cloud's own size as text), `count` (how many machines; 1 unless given) and, to let the cloud scale the pool, `min` and `max` together. The first pool is the one the cluster's own system workloads run on.",
+                    "type": [
+                      "array",
+                      "string"
+                    ],
+                    "items": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "name": {
+                              "description": "The pool's name: lower-case letters and digits, starting with a letter, at most 12.",
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean"
+                              ]
+                            },
+                            "size": {
+                              "description": "How big each machine is: `cpus` and `memoryGb`, or the cloud's own size as text."
+                            },
+                            "count": {
+                              "description": "How many machines; 1 unless given.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            },
+                            "min": {
+                              "description": "The fewest machines the cloud scales to.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            },
+                            "max": {
+                              "description": "The most machines the cloud scales to.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            }
+                          },
+                          "additionalProperties": false,
+                          "required": [
+                            "name",
+                            "size"
+                          ]
+                        },
+                        {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "private": {
+                    "description": "Whether the cluster's API is reachable only from inside its network. Off unless given.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
+                  "subnet": {
+                    "description": "Where the nodes are placed, as a reference to a `subnet` (`${nodes}`), or a list of them. Needed on AWS, where EKS takes at least two subnets in different availability zones. Left out on Azure and Google Cloud, the cloud makes or uses its default network."
+                  },
+                  "tags": {
+                    "description": "Labels on the resource, as a mapping of text to text.",
+                    "type": [
+                      "object",
+                      "string"
+                    ]
+                  },
+                  "version": {
+                    "description": "The Kubernetes minor version, such as `\"1.33\"` (quoted, so it is not read as a number). The cloud's default unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "nodePools"
                 ]
               },
               "state": {
@@ -6788,6 +7202,7 @@
                     "dnsRecord",
                     "encryption",
                     "firewall",
+                    "kubernetesCluster",
                     "local",
                     "module",
                     "network",
@@ -7128,6 +7543,139 @@
                 "additionalProperties": false,
                 "required": [
                   "network"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "present"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "kubernetesCluster"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A managed Kubernetes cluster with its node pools: EKS on AWS, AKS on Azure, GKE on Google Cloud. Reads on every target: `${id.ca}`, `${id.endpoint}`, `${id.id}`, `${id.location}`, `${id.name}`.",
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "properties": {
+                  "location": {
+                    "description": "Refused on AWS, where the provider's or the stack's region decides. On Azure, as `location` of any type. On Google Cloud, the region (a regional cluster) or the zone (a zonal one); `spec.settings.location` unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "name": {
+                    "description": "The resource's name in the cloud. The resource's id unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "nodePools": {
+                    "description": "The machines the cluster runs workloads on, one mapping per pool: `name` (lower-case letters and digits, starting with a letter), `size` (as a vm's: `cpus` and `memoryGb`, or the cloud's own size as text), `count` (how many machines; 1 unless given) and, to let the cloud scale the pool, `min` and `max` together. The first pool is the one the cluster's own system workloads run on.",
+                    "type": [
+                      "array",
+                      "string"
+                    ],
+                    "items": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "name": {
+                              "description": "The pool's name: lower-case letters and digits, starting with a letter, at most 12.",
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean"
+                              ]
+                            },
+                            "size": {
+                              "description": "How big each machine is: `cpus` and `memoryGb`, or the cloud's own size as text."
+                            },
+                            "count": {
+                              "description": "How many machines; 1 unless given.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            },
+                            "min": {
+                              "description": "The fewest machines the cloud scales to.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            },
+                            "max": {
+                              "description": "The most machines the cloud scales to.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            }
+                          },
+                          "additionalProperties": false,
+                          "required": [
+                            "name",
+                            "size"
+                          ]
+                        },
+                        {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "private": {
+                    "description": "Whether the cluster's API is reachable only from inside its network. Off unless given.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
+                  "subnet": {
+                    "description": "Where the nodes are placed, as a reference to a `subnet` (`${nodes}`), or a list of them. Needed on AWS, where EKS takes at least two subnets in different availability zones. Left out on Azure and Google Cloud, the cloud makes or uses its default network."
+                  },
+                  "tags": {
+                    "description": "Labels on the resource, as a mapping of text to text.",
+                    "type": [
+                      "object",
+                      "string"
+                    ]
+                  },
+                  "version": {
+                    "description": "The Kubernetes minor version, such as `\"1.33\"` (quoted, so it is not read as a number). The cloud's default unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "nodePools"
                 ]
               },
               "state": {
@@ -8214,6 +8762,7 @@
                     "disk",
                     "dnsRecord",
                     "firewall",
+                    "kubernetesCluster",
                     "network",
                     "objectStore",
                     "stack",
@@ -8548,6 +9097,139 @@
                 "additionalProperties": false,
                 "required": [
                   "network"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "present"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "kubernetesCluster"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A managed Kubernetes cluster with its node pools: EKS on AWS, AKS on Azure, GKE on Google Cloud. Reads on every target: `${id.ca}`, `${id.endpoint}`, `${id.id}`, `${id.location}`, `${id.name}`.",
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "properties": {
+                  "location": {
+                    "description": "Refused on AWS, where the provider's or the stack's region decides. On Azure, as `location` of any type. On Google Cloud, the region (a regional cluster) or the zone (a zonal one); `spec.settings.location` unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "name": {
+                    "description": "The resource's name in the cloud. The resource's id unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "nodePools": {
+                    "description": "The machines the cluster runs workloads on, one mapping per pool: `name` (lower-case letters and digits, starting with a letter), `size` (as a vm's: `cpus` and `memoryGb`, or the cloud's own size as text), `count` (how many machines; 1 unless given) and, to let the cloud scale the pool, `min` and `max` together. The first pool is the one the cluster's own system workloads run on.",
+                    "type": [
+                      "array",
+                      "string"
+                    ],
+                    "items": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "name": {
+                              "description": "The pool's name: lower-case letters and digits, starting with a letter, at most 12.",
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean"
+                              ]
+                            },
+                            "size": {
+                              "description": "How big each machine is: `cpus` and `memoryGb`, or the cloud's own size as text."
+                            },
+                            "count": {
+                              "description": "How many machines; 1 unless given.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            },
+                            "min": {
+                              "description": "The fewest machines the cloud scales to.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            },
+                            "max": {
+                              "description": "The most machines the cloud scales to.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            }
+                          },
+                          "additionalProperties": false,
+                          "required": [
+                            "name",
+                            "size"
+                          ]
+                        },
+                        {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "private": {
+                    "description": "Whether the cluster's API is reachable only from inside its network. Off unless given.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
+                  "subnet": {
+                    "description": "Where the nodes are placed, as a reference to a `subnet` (`${nodes}`), or a list of them. Needed on AWS, where EKS takes at least two subnets in different availability zones. Left out on Azure and Google Cloud, the cloud makes or uses its default network."
+                  },
+                  "tags": {
+                    "description": "Labels on the resource, as a mapping of text to text.",
+                    "type": [
+                      "object",
+                      "string"
+                    ]
+                  },
+                  "version": {
+                    "description": "The Kubernetes minor version, such as `\"1.33\"` (quoted, so it is not read as a number). The cloud's default unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "nodePools"
                 ]
               },
               "state": {
@@ -10229,6 +10911,7 @@
                     "disk",
                     "dnsRecord",
                     "firewall",
+                    "kubernetesCluster",
                     "local",
                     "module",
                     "network",
@@ -10566,6 +11249,139 @@
                 "additionalProperties": false,
                 "required": [
                   "network"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "present"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "kubernetesCluster"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A managed Kubernetes cluster with its node pools: EKS on AWS, AKS on Azure, GKE on Google Cloud. Reads on every target: `${id.ca}`, `${id.endpoint}`, `${id.id}`, `${id.location}`, `${id.name}`.",
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "properties": {
+                  "location": {
+                    "description": "Refused on AWS, where the provider's or the stack's region decides. On Azure, as `location` of any type. On Google Cloud, the region (a regional cluster) or the zone (a zonal one); `spec.settings.location` unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "name": {
+                    "description": "The resource's name in the cloud. The resource's id unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "nodePools": {
+                    "description": "The machines the cluster runs workloads on, one mapping per pool: `name` (lower-case letters and digits, starting with a letter), `size` (as a vm's: `cpus` and `memoryGb`, or the cloud's own size as text), `count` (how many machines; 1 unless given) and, to let the cloud scale the pool, `min` and `max` together. The first pool is the one the cluster's own system workloads run on.",
+                    "type": [
+                      "array",
+                      "string"
+                    ],
+                    "items": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "name": {
+                              "description": "The pool's name: lower-case letters and digits, starting with a letter, at most 12.",
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean"
+                              ]
+                            },
+                            "size": {
+                              "description": "How big each machine is: `cpus` and `memoryGb`, or the cloud's own size as text."
+                            },
+                            "count": {
+                              "description": "How many machines; 1 unless given.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            },
+                            "min": {
+                              "description": "The fewest machines the cloud scales to.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            },
+                            "max": {
+                              "description": "The most machines the cloud scales to.",
+                              "type": [
+                                "integer",
+                                "string"
+                              ]
+                            }
+                          },
+                          "additionalProperties": false,
+                          "required": [
+                            "name",
+                            "size"
+                          ]
+                        },
+                        {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "private": {
+                    "description": "Whether the cluster's API is reachable only from inside its network. Off unless given.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
+                  "subnet": {
+                    "description": "Where the nodes are placed, as a reference to a `subnet` (`${nodes}`), or a list of them. Needed on AWS, where EKS takes at least two subnets in different availability zones. Left out on Azure and Google Cloud, the cloud makes or uses its default network."
+                  },
+                  "tags": {
+                    "description": "Labels on the resource, as a mapping of text to text.",
+                    "type": [
+                      "object",
+                      "string"
+                    ]
+                  },
+                  "version": {
+                    "description": "The Kubernetes minor version, such as `\"1.33\"` (quoted, so it is not read as a number). The cloud's default unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "nodePools"
                 ]
               },
               "state": {

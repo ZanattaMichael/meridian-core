@@ -1,7 +1,7 @@
 # The common infrastructure types
 
-Eight resource types, `network`, `subnet`, `firewall`, `address`, `vm`, `disk`,
-`objectStore` and `dnsRecord`, compile to each
+Nine resource types, `network`, `subnet`, `firewall`, `address`, `vm`, `disk`,
+`objectStore`, `dnsRecord` and `kubernetesCluster`, compile to each
 cloud's own resources on the targets below.
 
 | Type | What it is |
@@ -14,13 +14,14 @@ cloud's own resources on the targets below.
 | [`disk`](#disk) | a data disk, attached to a vm |
 | [`objectStore`](#objectstore) | a store of files reached over HTTPS |
 | [`dnsRecord`](#dnsrecord) | an A, AAAA, CNAME or TXT record in a zone the cloud already hosts |
+| [`kubernetesCluster`](#kubernetescluster) | a managed Kubernetes cluster with its node pools: EKS, AKS, GKE |
 
 The vocabulary is defined once, in the SDK. A param outside it is refused. What a cloud
 cannot express is refused at compile time with what to write instead. The
 [infra conformance matrix](../infra-conformance-matrix.md) is generated from what the
 targets do.
 
-<p align="center"><img src="../../graphics/meridian-common-types.svg" alt="One document with network, subnet, firewall, address, vm, disk, objectStore and dnsRecord on the left; four columns on the right showing what each becomes on Terraform for AWS, CloudFormation, Terraform for Azure, and Bicep and ARM" width="100%"></p>
+<p align="center"><img src="../../graphics/meridian-common-types.svg" alt="One document with network, subnet, firewall, address, vm, disk, objectStore, dnsRecord and kubernetesCluster on the left; four columns on the right showing what each becomes on Terraform for AWS, CloudFormation, Terraform for Azure, and Bicep and ARM" width="100%"></p>
 
 ## Where they compile
 
@@ -28,19 +29,20 @@ targets do.
 |---|---|---|
 | `terraform` | AWS (`aws` provider), Azure (`azurerm` provider), Google Cloud (`google` provider) | `spec.settings.cloud`, or the one cloud whose provider the document configures |
 | `opentofu` | AWS, Azure, Google Cloud | the same as `terraform`: the two read the same providers, and compile a common resource to the same blocks |
-| `pulumi` | AWS (`aws` package), Azure (`azure-native` package) | `spec.settings.cloud`, or the one cloud whose package the document already uses, in a resource type or a `config` name such as `aws:region` |
+| `pulumi` | AWS (`aws` package), Azure (`azure-native` package), Google Cloud (`gcp` package) | `spec.settings.cloud`, or the one cloud whose package the document already uses, in a resource type or a `config` name such as `aws:region` or `gcp:project` |
 | `cloudformation` | AWS | always AWS, in the stack's region |
 | `bicep` | Azure | always Azure |
 | `arm` | Azure | always Azure: the same resources as Bicep, written as an ARM template |
 
-Other targets refuse them as `unsupported-resource-type`. GCP is next (issue 151). The
+Other targets refuse them as `unsupported-resource-type`. The
 on-premises targets `vsphere` and `hyperv` refuse them for now: a `vm` there is written in the
 tool's own types (`virtual_machine`, `virtualMachine`) until issues 151 and 394 map it.
 
 Pulumi makes the Terraform column's resources with Pulumi's tokens and property names
-(`aws:ec2:Vpc` with `cidrBlock`); see the
+(`aws:ec2:Vpc` with `cidrBlock`, `gcp:compute:Network` with `autoCreateSubnetworks`); see the
 [Pulumi page](../../targets/pulumi.md#common-infrastructure-types). On Azure it uses
-`spec.settings.location`, else the resource group's location. ARM writes the same
+`spec.settings.location`, else the resource group's location. On Google Cloud it takes
+the Terraform column's sizes, image families, names, labels and refusals. ARM writes the same
 resources as the Bicep column below, except the API version is `apiVersion` and a subnet
 is named `<network>/<subnet>` instead of taking a `parent`.
 
@@ -125,11 +127,13 @@ Read as `${id.output}`; each target rewrites it to the tool's expression. A
 | `disk` | `id` |
 | `objectStore` | `id`: the bucket, or the Azure storage account |
 | `dnsRecord` | `id` |
+| `kubernetesCluster` | `id`; `endpoint`: the API's `https://` URL; `ca`: its certificate authority, base64-encoded PEM; `name`: the cluster's name; `location`: its region, location or zone |
 | `vm` | `id`; `privateAddress`: the address inside the network; `publicAddress`: the machine's address from the internet |
 
 `publicAddress` is the attached `address`. On AWS a vm in a public subnet has one
 without it. On Azure, reading `publicAddress` of a vm with no `address` is refused as
-`invalid-reference`.
+`invalid-reference`. A `kubernetesCluster` on Bicep, ARM and Pulumi on Azure gives no
+`ca`, and on Pulumi on AWS no `location`; reading them there is refused the same way.
 
 ## `network`
 
@@ -289,7 +293,8 @@ vendor's public SSM parameter as `{{resolve:ssm:...}}`:
 | `aws_ebs_volume`, gp3, in the vm's zone; an `aws_volume_attachment` (`<id>_attachment`) as `/dev/sdf`, `/dev/sdg`, ... | `AWS::EC2::Volume`, gp3, in the vm's zone; an `AWS::EC2::VolumeAttachment` (`<id>_attachment`) | `azurerm_managed_disk`, StandardSSD_LRS; an `azurerm_virtual_machine_data_disk_attachment` (`<id>_attachment`) at LUN 0, 1, ... | `Microsoft.Compute/disks`, StandardSSD_LRS, listed in the vm's `dataDisks` at LUN 0, 1, ... |
 
 Pulumi writes the same as Terraform with its own types (`aws:ebs:Volume` and
-`aws:ec2:VolumeAttachment`; `azure-native:compute:Disk` in the vm's `dataDisks`). AWS
+`aws:ec2:VolumeAttachment`; `azure-native:compute:Disk` in the vm's `dataDisks`;
+`gcp:compute:Disk` and `gcp:compute:AttachedDisk`). AWS
 names at most 11 data disks per vm (`/dev/sdf` to `/dev/sdp`); a twelfth is refused as
 `invalid-param`. On AWS a disk with neither `vm` nor `location` is refused as
 `missing-param`.
@@ -309,8 +314,8 @@ names at most 11 data disks per vm (`/dev/sdf` to `/dev/sdp`); a twelfth is refu
 
 Pulumi writes the same with `aws:s3:BucketV2` and `aws:s3:BucketVersioningV2`, or
 `azure-native:storage:StorageAccount`, `BlobContainer` and, with `versioning`,
-`BlobServiceProperties` (`<id>_versioning`). Google Cloud: `google_storage_bucket` with
-uniform bucket-level access and `tags` as labels.
+`BlobServiceProperties` (`<id>_versioning`), or `gcp:storage:Bucket`. Google Cloud:
+`google_storage_bucket` with uniform bucket-level access and `tags` as labels.
 
 ## `dnsRecord`
 
@@ -328,10 +333,57 @@ The zone is not created: it must already exist in the account, subscription or p
 |---|---|---|---|
 | `aws_route53_record`, with a `data.aws_route53_zone` lookup (`<id>_zone`) | `AWS::Route53::RecordSet` by `HostedZoneName` | `azurerm_dns_a_record`, `_aaaa_`, `_cname_` or `_txt_record` | `Microsoft.Network/dnsZones/<type>`, named `<zone>/<name>` |
 
-Pulumi writes `aws:route53:Record` with an `aws:route53:getZone` lookup, or
-`azure-native:network:RecordSet`. Google Cloud: `google_dns_record_set`, with a
+Pulumi writes `aws:route53:Record` with an `aws:route53:getZone` lookup,
+`azure-native:network:RecordSet`, or `gcp:dns:RecordSet` with a `gcp:dns:getManagedZone`
+lookup (`<id>_zone`). Google Cloud: `google_dns_record_set`, with a
 `data.google_dns_managed_zone` lookup (`<id>_zone`) that gives the domain. AWS and Google Cloud
 take TXT answers in double quotes; Meridian adds them.
+
+## `kubernetesCluster`
+
+| Param | Kind | |
+|---|---|---|
+| `nodePools` | list, required | one mapping per pool: `name` (lower-case letters and digits, starting with a letter, at most 12), `size` (as a vm's: `cpus` and `memoryGb`, or the cloud's size as text), `count` (1 unless given), and `min` with `max` to let the cloud scale it. The first pool runs the cluster's system workloads |
+| `subnet` | reference, or list of references | where the nodes are placed. AWS: required, two or more in different availability zones. Azure and Google Cloud: one; left out, the cloud's default network |
+| `version` | text | the Kubernetes minor version, quoted: `"1.33"`. The cloud's default unless given |
+| `private` | true or false | the API is reachable only from inside the network; off unless given |
+| `name`, `tags` | | as on `network` |
+| `location` | text | Azure: as on `network`. Google Cloud: a region (a regional cluster) or a zone; `spec.settings.location` unless given. Refused on AWS |
+
+| Terraform, AWS | CloudFormation | Terraform, Azure | Bicep |
+|---|---|---|---|
+| `aws_eks_cluster` with `access_config` (`API`, creator is admin); roles `<id>_cluster` and `<id>_nodes` with their policy attachments; an `aws_eks_node_group` per pool (`<id>_pool_<name>`); `data.aws_region` (`<id>_region`) | `AWS::EKS::Cluster`; `AWS::IAM::Role` `<id>_cluster` and `<id>_nodes` with managed policies; an `AWS::EKS::Nodegroup` per pool | `azurerm_kubernetes_cluster` with Entra ID and Azure RBAC, local accounts off; the first pool as `default_node_pool`, each other an `azurerm_kubernetes_cluster_node_pool`; `azurerm_role_assignment` `<id>_admin` (Azure Kubernetes Service RBAC Cluster Admin) for the identity that applies, read by `data.azurerm_client_config` `<id>_me` | `Microsoft.ContainerService/managedClusters` with Entra ID and Azure RBAC, local accounts off, every pool in `agentPoolProfiles` |
+
+- **Who can use the cluster.** On AWS the identity that applies the document is the
+  cluster's first administrator (`bootstrap_cluster_creator_admin_permissions`). On
+  Terraform on Azure it is given the admin role, which needs the right to assign roles
+  (Owner, or Role Based Access Control Administrator). Bicep, ARM and Pulumi on Azure give
+  nobody a role: add a `Microsoft.Authorization/roleAssignments` (or
+  `azure-native:authorization:RoleAssignment`) of the document's own.
+- **Nodes need a way out.** EKS nodes join the cluster over the internet unless the
+  network has VPC endpoints: place them in public subnets or behind a NAT.
+- **Google Cloud.** `google_container_cluster` (default pool removed,
+  `deletion_protection: false`, so the document can destroy it) and a
+  `google_container_node_pool` per pool. A pool's `count` is per zone: a regional cluster
+  runs three times as many machines. A `subnet` must be a common subnet of the document,
+  whose `network` names the cluster's network.
+- **Pulumi** writes the same with `aws:eks:Cluster`, `aws:eks:NodeGroup`, `aws:iam:Role`
+  and `aws:iam:RolePolicyAttachment`, or `azure-native:containerservice:ManagedCluster`.
+  Pulumi on Google Cloud refuses a `kubernetesCluster` for now.
+- **ARM** writes what Bicep writes.
+- Sizes are the [vm size tables](#sizes).
+- **Deploying to it.** A `kubernetes` or `helm` document names the cluster in
+  `spec.endpoint` (`type: cluster, from: infrastructure, ref: <document>, cluster: <id>`)
+  with the cloud credential its token is minted from. Meridian adds the outputs it reads,
+  `meridian_<id>_endpoint`, `_ca`, `_name` and `_location`, so nothing is copied; see
+  [Credentials](credentials.md#a-cluster-another-document-makes). That needs every one of
+  the four readable: Terraform and OpenTofu on each cloud, and CloudFormation.
+
+![A kubernetesCluster document hands its endpoint and certificate authority to a kubernetes or helm document; the token is minted at run time](../../graphics/meridian-cluster-handoff.svg)
+
+Examples: [`cluster-aws.yaml`](../../../examples/common/cluster-aws.yaml),
+[`cluster-azure.yaml`](../../../examples/common/cluster-azure.yaml),
+[`cluster-gcp.yaml`](../../../examples/common/cluster-gcp.yaml).
 
 ## What a common type adds
 
@@ -346,7 +398,10 @@ others are named from it:
 | `<fw>_in_<n>`, `<fw>_out_<n>`, `<fw>_out_all`, `<fw>_rule_<n>`, `<fw>_out_deny` | a firewall's rules |
 | `<disk>_attachment` | AWS, Terraform on Azure, Google Cloud: a disk's attachment to its vm |
 | `<store>_versioning`, `<store>_objects`, `<store>_blobs` | an object store's versioning, its Azure container and blob service |
-| `<record>_zone` | AWS on Terraform and Pulumi, Google Cloud: the lookup of a DNS record's zone |
+| `<record>_zone` | AWS and Google Cloud on Terraform and Pulumi: the lookup of a DNS record's zone |
+| `<cluster>_cluster`, `<cluster>_nodes`, `<cluster>_cluster_policy_<n>`, `<cluster>_nodes_policy_<n>`, `<cluster>_region` | AWS: an EKS cluster's roles, their policies, and its region |
+| `<cluster>_pool_<name>` | a cluster's node pools, except the first on Azure |
+| `<cluster>_me`, `<cluster>_admin` | Terraform on Azure: the applying identity, and its admin role on the cluster |
 
 A document that already uses one of these ids is refused as `duplicate-resource`.
 
@@ -356,7 +411,7 @@ Terraform, OpenTofu and Pulumi read these [`spec.settings`](index.md#settings) k
 
 | Key | |
 |---|---|
-| `cloud` | `aws`, `azure`, or `gcp` (Terraform and OpenTofu only). Needed only when the document configures more than one provider or none |
+| `cloud` | `aws`, `azure` or `gcp`. Needed only when the document configures more than one provider or none |
 | `location` | Azure: the location of every common resource that gives none. Google Cloud: the region of every subnet, address and object store that gives none, and zone `b` of it for a vm |
 | `resourceGroup` | Azure: the resource group every common resource is created in. Required on Azure |
 
@@ -369,8 +424,8 @@ CloudFormation needs none (the stack's region; a subnet's `location` is its zone
 | Rule | When |
 |---|---|
 | `unsupported-param` | a param outside the vocabulary; or one this cloud cannot express (the message says why and what to write) |
-| `missing-param` | a required param is not given; on Azure, a vm with no `sshKey`, or a resource with no location on Terraform; on AWS, a disk with no `vm` and no `location` |
-| `invalid-param` | a param of the wrong kind, a reference param that is not one `${id}`, a size or image of the wrong shape, a firewall rule that breaks the rules above, a size bigger than the table, a disk `sizeGb` below 1, a twelfth disk on an AWS vm, a DNS record type other than the four, a CNAME with more than one value |
+| `missing-param` | a required param is not given; on Azure, a vm with no `sshKey`, or a resource with no location on Terraform; on AWS, a disk with no `vm` and no `location`, or a cluster with fewer than two subnets |
+| `invalid-param` | a param of the wrong kind, a reference param that is not one `${id}`, a size or image of the wrong shape, a node pool that breaks the rules above, a `version` that is not a minor version, a firewall rule that breaks the rules above, a size bigger than the table, a disk `sizeGb` below 1, a twelfth disk on an AWS vm, a DNS record type other than the four, a CNAME with more than one value |
 | `invalid-reference` | a read of a promised output that this cloud cannot give, such as `publicAddress` of an Azure vm with no address |
 | `unsupported-state` | any state but `present` |
 | `missing-resource` | Terraform: the cloud cannot be told from the document; or Azure with no `resourceGroup` |
@@ -379,5 +434,5 @@ CloudFormation needs none (the stack's region; a subnet's `location` is its zone
 
 ## Why so few
 
-Each type maps one-to-one on every target. Load balancers, databases and managed Kubernetes
-wait until these have shown what works. See [decision 0040](../../decisions/0040-common-infrastructure-types-are-a-small-core-mapped-per-cloud.md).
+Each type maps to one cloud service on every target. Load balancers and databases wait
+until these have shown what works. See [decision 0040](../../decisions/0040-common-infrastructure-types-are-a-small-core-mapped-per-cloud.md).

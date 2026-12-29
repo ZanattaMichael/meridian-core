@@ -412,7 +412,7 @@ With two API versions of one type, the first is used.
 
 ## Common infrastructure types
 
-`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore` and `dnsRecord` are Meridian's own types,
+`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore`, `dnsRecord` and `kubernetesCluster` are Meridian's own types,
 and this target turns each into the same Azure resources the Bicep target
 does ([the common infrastructure types](../reference/dsl/common-infrastructure-types.md)
 has every param and mapping). They go to the deployment's resource group, at
@@ -428,6 +428,7 @@ has every param and mapping). They go to the deployment's resource group, at
 | `disk` | `Microsoft.Compute/disks` (API version `2024-03-01`), listed in its vm's `dataDisks` |
 | `objectStore` | `Microsoft.Storage/storageAccounts` (API version `2023-05-01`), its `blobServices` and a container |
 | `dnsRecord` | `Microsoft.Network/dnsZones/<type>` (API version `2018-05-01`) in the existing zone |
+| `kubernetesCluster` | `Microsoft.ContainerService/managedClusters` (API version `2024-09-01`), every pool in `agentPoolProfiles` |
 
 The mapping is the Bicep plugin's, so the two targets cannot drift apart;
 compare [`examples/common/web-arm.yaml`](../../examples/common/web-arm.yaml)

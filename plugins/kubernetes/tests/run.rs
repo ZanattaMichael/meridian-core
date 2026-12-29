@@ -513,3 +513,52 @@ fn a_job_still_running_when_the_time_is_up_is_timed_out() {
     assert_eq!(err.failures[0].cause.as_str(), "timed-out");
     assert_eq!(err.failures[0].resource, "migrate");
 }
+
+#[test]
+fn a_cluster_from_infrastructure_is_reached_with_meridians_kubeconfig_and_the_cloud_credential() {
+    let dir = scratch(TMP, "cluster-sign-in");
+    let compiled = artifact(&[
+        ("manifests.yaml", "---\napiVersion: v1\nkind: ConfigMap\n"),
+        ("kubeconfig.json", "{\"kind\": \"Config\"}"),
+        (
+            "cluster.json",
+            r#"{"context":"","namespace":"web","kubeconfig":"kubeconfig.json","signIn":true,
+                "objects":{},"outputs":[]}"#,
+        ),
+    ]);
+    let program = stand_in(
+        &dir,
+        "kubectl",
+        &format!(
+            "echo \"$@\" >> \"{d}/calls\"\n{env}echo 'configmap/x created (server dry run)'",
+            d = dir.display(),
+            env = meridian_plugin_testkit::record_cloud_env(&dir, "kubectl"),
+        ),
+    );
+    let runner = KubernetesRunner {
+        program: program.to_str().unwrap().to_owned(),
+        extra_args: Vec::new(),
+        output_wait: Duration::from_secs(5),
+        output_poll: Duration::from_millis(20),
+        wait_timeout: Duration::from_secs(5),
+    };
+    let mut context = context(&dir);
+    context.credential = Some(meridian_plugin_testkit::cloud_credential(
+        "aws",
+        &[("region", "eu-west-1")],
+        &[],
+    ));
+    runner
+        .plan(&context, &compiled, &KeptLog::default())
+        .unwrap();
+    assert_eq!(
+        calls(&dir),
+        ["apply --dry-run=server --filename manifests.yaml --namespace web --kubeconfig kubeconfig.json"]
+    );
+    assert!(dir.join("work/kubeconfig.json").exists());
+    let env = meridian_plugin_testkit::cloud_env(&dir, "kubectl");
+    assert!(
+        env.iter().any(|line| line == "AWS_REGION=eu-west-1"),
+        "{env:?}"
+    );
+}

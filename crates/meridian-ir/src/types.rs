@@ -349,7 +349,32 @@ pub struct Endpoint {
     /// The credential the endpoint is reached with, by the name
     /// `spec.credentials` declares it under.
     pub credential: String,
+    /// [`ENDPOINT_FROM_INFRASTRUCTURE`] for a cluster another document of
+    /// the workflow makes; empty otherwise.
+    pub from: String,
+    /// With `from: infrastructure`, the `metadata.name` of that
+    /// Infrastructure document.
+    pub r#ref: String,
+    /// With `from: infrastructure`, the id of its `kubernetesCluster`.
+    pub cluster: String,
     pub pos: Position,
+}
+
+/// `endpoint.from` for a cluster an Infrastructure document of the workflow
+/// makes: its address and certificate authority come from that document's
+/// outputs, and the credential is the cloud's (decision 0091).
+pub const ENDPOINT_FROM_INFRASTRUCTURE: &str = "infrastructure";
+
+/// The outputs an infrastructure target adds for each `kubernetesCluster`
+/// `id`, which a cluster endpoint with `from: infrastructure` reads:
+/// (what, output name).
+pub fn cluster_outputs(id: &str) -> [(&'static str, String); 4] {
+    [
+        ("endpoint", format!("meridian_{id}_endpoint")),
+        ("ca", format!("meridian_{id}_ca")),
+        ("name", format!("meridian_{id}_name")),
+        ("location", format!("meridian_{id}_location")),
+    ]
 }
 
 /// `spec.imports[].from`: a file another document compiles to.

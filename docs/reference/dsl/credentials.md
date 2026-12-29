@@ -221,9 +221,11 @@ spec:
 
 | Field | Required | Value |
 |---|---|---|
-| `type` | yes | `cloud`: an account, subscription or project, reached as an `aws`, `azure` or `gcp` credential. `cluster`: a Kubernetes API, reached as a `kubeconfig` credential (no target takes one yet). `vcenter`, `hyperv`: [on the premises](#reaching-an-on-premises-endpoint) |
+| `type` | yes | `cloud`: an account, subscription or project, reached as an `aws`, `azure` or `gcp` credential. `cluster`: a Kubernetes API another document makes, reached as an `aws`, `azure` or `gcp` credential ([below](#a-cluster-another-document-makes)); a `kubeconfig` credential is declared for one Meridian did not make, and no target takes it yet. `vcenter`, `hyperv`: [on the premises](#reaching-an-on-premises-endpoint) |
 | `server` | for `vcenter` and `hyperv` | the endpoint's address; refused for `cloud` and `cluster` |
 | `credential` | yes | the name of a credential in `spec.credentials`, of a type the endpoint's kind takes |
+| `from` | no | `infrastructure`, on a `cluster` only: the cluster is made by another document |
+| `ref`, `cluster` | with `from` | the Infrastructure document, and the id of its `kubernetesCluster` |
 
 - The name is written as it is, not interpolated, as for a host.
 - The type must fit: `spec.endpoint.credential: a cloud takes an aws, azure
@@ -236,6 +238,72 @@ spec:
 A cloud credential is handed to the tool differently from a host's: the
 providers take a login from their environment, so that is where it goes,
 and the plan line says so. See [below](#handing-a-credential-to-a-tool).
+
+## A cluster another document makes
+
+A `kubernetes` or `helm` document is applied to a [`kubernetesCluster`](common-infrastructure-types.md#kubernetescluster)
+by naming it, with the cloud credential the cluster's token is minted from
+([decision 0091](../../decisions/0091-a-cluster-from-infrastructure-is-reached-as-a-cloud-identity.md)):
+
+```yaml
+spec:
+  target: kubernetes
+  endpoint:
+    type: cluster
+    from: infrastructure
+    ref: cluster-aws
+    cluster: k8s
+    credential: aws
+  credentials:
+    - name: aws
+      type: aws
+      from: ambient
+      profile: ci
+```
+
+- Meridian adds the outputs `meridian_k8s_endpoint`, `meridian_k8s_ca`,
+  `meridian_k8s_name` and `meridian_k8s_location` to `cluster-aws`, reads them
+  after its apply, and defers the document while they are unknown, as for a
+  [`targetHost`](infrastructure-as-code.md). Nothing is copied. On Terraform,
+  OpenTofu and CloudFormation every cluster gets them, so applying
+  `cluster-aws` alone keeps them; on Bicep, ARM and Pulumi only a cluster a
+  loaded document names does.
+- The target writes `kubeconfig.json` beside its artifact: the cluster's
+  address and certificate authority, and a user whose token the cloud's sign-in
+  tool mints at each connection. It holds no token.
+
+| Credential | Sign-in tool the kubeconfig runs | It must be on the machine |
+|---|---|---|
+| `aws` | `aws eks get-token --cluster-name <name> --region <location>` | AWS CLI v2 |
+| `azure` with `clientSecret` or `certificate` | `kubelogin get-token --login spn --use-azurerm-env-vars` | `kubelogin` |
+| `azure` with `managedIdentity: true` | `kubelogin get-token --login msi --use-azurerm-env-vars` | `kubelogin` |
+| `azure`, ambient | `kubelogin get-token --login workloadidentity` (reads `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_FEDERATED_TOKEN_FILE`) | `kubelogin`, and a federated token in a file: AKS workload identity sets one in a pod; a GitHub Actions job signed in by OIDC (`azure/login`) has none, so write its OIDC token to a file and name it in `AZURE_FEDERATED_TOKEN_FILE` first. Untested |
+| `gcp` | `gke-gcloud-auth-plugin --use_application_default_credentials` | `gke-gcloud-auth-plugin` |
+
+- The credential reaches the sign-in tool in the environment of `kubectl` or
+  `helm`, as it reaches a cloud provider ([below](#handing-a-credential-to-a-tool)).
+  `kubelogin` never runs in `azurecli` mode.
+- `kubelogin` caches an Entra ID token for `spn` and `workloadidentity` in the
+  operating system's credential store, and cannot be told not to. Meridian
+  writes no token anywhere.
+- The identity needs a role on the cluster. Terraform and OpenTofu give the
+  identity that applies an AKS cluster *Azure Kubernetes Service RBAC Cluster
+  Admin*, and EKS makes it the first administrator; on GKE it needs a
+  Kubernetes Engine role in the project.
+- On Bicep, ARM and Pulumi with Azure the cluster's certificate authority is not
+  readable, and on Pulumi with AWS its location is not: the document is refused
+  there (`... did not produce the ca of the cluster "k8s"`). Make the cluster
+  with Terraform or OpenTofu.
+
+| Refusal | Cause |
+|---|---|
+| `spec.endpoint.ref: no Infrastructure document named "nowhere" is loaded` | `ref` names no document |
+| `spec.endpoint.cluster: "net" of Infrastructure "cluster-aws" is a network, not a kubernetesCluster` | `cluster` names another type |
+| `a cluster from infrastructure takes an aws, azure or gcp credential` | a `kubeconfig` or host credential |
+| `the output name "meridian_k8s_ca" is the one Meridian adds for the cluster "k8s"` | a declared output with that name |
+| `a document cannot be applied to a cluster it makes itself` | `ref` is the document itself |
+| `the credential "gcp": the cluster's sign-in tool takes no account to impersonate` | a `gcp` credential with `impersonate` |
+| `the cluster resource names a kubeconfig or a context, and spec.endpoint says the cluster comes from infrastructure` | `kubernetes` with both |
 
 ## Reaching an on-premises endpoint
 

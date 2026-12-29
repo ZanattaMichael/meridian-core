@@ -458,6 +458,7 @@ chart/values.yaml
 chart/templates/<id>.yaml      one per object
 kustomize/kustomization.yaml   only with an overlay
 release.json                   for Meridian's runner; Helm never reads it
+kubeconfig.json                only for a cluster from infrastructure; no token
 ```
 
 `chart/` is an ordinary chart that passes `helm lint`. `release.json` holds release
@@ -518,6 +519,17 @@ Environment variables.
 Settings can also go in `meridian.yaml` under `spec.settings.helm`; the environment wins.
 See the [plugin settings reference](../reference/plugin-settings.md#helm). Helm and kubectl
 use your kubeconfig or `KUBECONFIG`; point both at the same cluster.
+
+### A cluster another document makes
+
+A document whose `spec.endpoint` names a [`kubernetesCluster`](../reference/dsl/common-infrastructure-types.md#kubernetescluster)
+of the workflow (`type: cluster, from: infrastructure, ref: <document>, cluster: <id>`, with
+an `aws`, `azure` or `gcp` credential) is installed there instead
+([decision 0091](../decisions/0091-a-cluster-from-infrastructure-is-reached-as-a-cloud-identity.md)).
+The compile writes `kubeconfig.json`, with the cluster's address and certificate authority
+and a user whose token the cloud's sign-in tool mints at run time; it holds no token. Every
+`helm` and `kubectl` call is given `--kubeconfig kubeconfig.json` and the credential in its
+environment. See [Credentials](../reference/dsl/credentials.md#a-cluster-another-document-makes).
 
 ## Compile errors
 

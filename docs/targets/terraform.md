@@ -80,7 +80,7 @@ creates a machine with the user-data a cloud-init document compiles to.
 
 ## Common infrastructure types
 
-`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore` and `dnsRecord` are Meridian's own types,
+`network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore`, `dnsRecord` and `kubernetesCluster` are Meridian's own types,
 and this target turns each into the resources of the AWS, Azure or Google provider
 ([the common infrastructure types](../reference/dsl/common-infrastructure-types.md)
 has every param and mapping). They are mixed freely with Terraform's own
@@ -106,6 +106,7 @@ spec:
 | `disk` | `aws_ebs_volume` and an `aws_volume_attachment` | `azurerm_managed_disk` and an `azurerm_virtual_machine_data_disk_attachment` | `google_compute_disk` and a `google_compute_attached_disk` |
 | `objectStore` | `aws_s3_bucket`, and `aws_s3_bucket_versioning` | `azurerm_storage_account` and an `azurerm_storage_container` | `google_storage_bucket` |
 | `dnsRecord` | `aws_route53_record` and a `data.aws_route53_zone` lookup | `azurerm_dns_<type>_record` | `google_dns_record_set` and a `data.google_dns_managed_zone` lookup |
+| `kubernetesCluster` | `aws_eks_cluster`, two `aws_iam_role`s with their policies, and an `aws_eks_node_group` per pool | `azurerm_kubernetes_cluster`, an `azurerm_kubernetes_cluster_node_pool` per pool after the first, and an admin `azurerm_role_assignment` | `google_container_cluster` and a `google_container_node_pool` per pool |
 
 The rules and routes are separate resources rather than the inline
 `ingress`, `route` or `security_rule` blocks. Those are "attributes as blocks"

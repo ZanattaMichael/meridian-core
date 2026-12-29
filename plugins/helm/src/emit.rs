@@ -252,5 +252,8 @@ fn release(chart: &Chart) -> Value {
     if !parts.is_empty() {
         release.push(("parts", Value::List(parts)));
     }
+    if chart.release.sign_in {
+        release.push(("signIn", Value::Bool(true)));
+    }
     map(release)
 }

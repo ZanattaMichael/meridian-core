@@ -26,6 +26,8 @@ pub const COMPUTE_API: &str = "2024-03-01";
 pub const STORAGE_API: &str = "2023-05-01";
 /// The API version of the DNS resources.
 pub const DNS_API: &str = "2018-05-01";
+/// The API version of managed Kubernetes clusters.
+pub const AKS_API: &str = "2024-09-01";
 
 /// Azure sizes, smallest first: (size, processors, memory in GB). The same
 /// table the Terraform target uses on Azure, so a document picks the same
@@ -522,6 +524,7 @@ fn expand(azure: Azure, r: &Resource, graph: &ResourceGraph) -> Result<Expansion
             )],
             outputs: own_id(),
         },
+        "kubernetesCluster" => cluster(azure, r)?,
         _ => vm(azure, r, graph)?,
     })
 }
@@ -565,6 +568,115 @@ fn azure_rule(i: usize, rule: &infra::FirewallRule) -> BTreeMap<String, Value> {
             ])),
         ),
     ])
+}
+
+/// An AKS cluster with Microsoft Entra ID sign-in and Azure RBAC, so a
+/// token comes from `kubelogin` and no local account exists. Every pool is
+/// an agent pool profile of the cluster; the first is the system pool.
+/// Nobody is made the cluster's administrator: a role on it is the
+/// document's own `Microsoft.Authorization/roleAssignments`.
+fn cluster(azure: Azure, r: &Resource) -> Result<Expansion, CompileError> {
+    let id = r.id.as_str();
+    let subnets = infra::cluster_subnets(r);
+    if subnets.len() > 1 {
+        return Err(azure.refuse_param(
+            r,
+            "subnet",
+            "a cluster on Azure places its nodes in one subnet; give one reference, not a list",
+        ));
+    }
+    let mut pools = Vec::new();
+    for (i, pool) in infra::node_pools(r).iter().enumerate() {
+        let size = match asked_size(&pool.size) {
+            Some((cpus, memory)) => {
+                Value::from(closest_size(AZURE_SIZES, cpus, memory).ok_or_else(|| {
+                    azure.refuse(
+                        r,
+                        &rules::INVALID_PARAM,
+                        format!(
+                            "no size in the table has {cpus} processors and {memory} GB; write \
+                             the cloud's own size as text for a larger machine"
+                        ),
+                    )
+                })?)
+            }
+            None => pool.size.clone(),
+        };
+        let mut profile = map(vec![
+            ("name", Value::String(pool.name.clone())),
+            ("mode", Value::from(if i == 0 { "System" } else { "User" })),
+            ("osType", Value::from("Linux")),
+            ("vmSize", size),
+            ("count", Value::Uint(pool.count)),
+        ]);
+        if let Some((min, max)) = pool.scale {
+            profile.insert("enableAutoScaling".to_owned(), Value::Bool(true));
+            profile.insert("minCount".to_owned(), Value::Uint(min));
+            profile.insert("maxCount".to_owned(), Value::Uint(max));
+        }
+        if let Some(subnet) = subnets.first() {
+            profile.insert("vnetSubnetID".to_owned(), azure.id_value(subnet));
+        }
+        pools.push(Value::Map(profile));
+    }
+    let dns_prefix = match r.params.get("name") {
+        Some(Value::String(name)) => name.replace('_', "-"),
+        _ => r.id.replace('_', "-"),
+    };
+    let private = infra::private_cluster(r);
+    let mut properties = map(vec![
+        ("dnsPrefix", Value::String(dns_prefix)),
+        ("enableRBAC", Value::Bool(true)),
+        ("disableLocalAccounts", Value::Bool(true)),
+        (
+            "aadProfile",
+            Value::Map(map(vec![
+                ("managed", Value::Bool(true)),
+                ("enableAzureRBAC", Value::Bool(true)),
+            ])),
+        ),
+        (
+            "apiServerAccessProfile",
+            Value::Map(map(vec![("enablePrivateCluster", Value::Bool(private))])),
+        ),
+        ("agentPoolProfiles", Value::List(pools)),
+    ]);
+    if let Some(version) = r.params.get("version") {
+        properties.insert("kubernetesVersion".to_owned(), version.clone());
+    }
+    let body = azure.top(
+        r,
+        map(vec![
+            (
+                "identity",
+                Value::Map(map(vec![("type", Value::from("SystemAssigned"))])),
+            ),
+            ("properties", Value::Map(properties)),
+        ]),
+    );
+    let fqdn = if private { "privateFQDN" } else { "fqdn" };
+    Ok(Expansion {
+        order: Vec::new(),
+        resources: vec![azure.resource(
+            r,
+            None,
+            "Microsoft.ContainerService/managedClusters",
+            AKS_API,
+            body,
+        )],
+        // The cluster's certificate authority is only in the credentials
+        // Azure lists for it, which a deployment's outputs would keep, so
+        // `ca` is not read here.
+        outputs: outputs(&[
+            (
+                "endpoint",
+                format!("https://${{{id}.properties.{fqdn}}}:443"),
+            ),
+            ("id", azure.id(id)),
+            ("location", format!("${{{id}.location}}")),
+            ("name", format!("${{{id}.name}}")),
+        ]),
+    })
 }
 
 fn vm(azure: Azure, r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError> {

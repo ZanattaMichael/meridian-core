@@ -214,6 +214,7 @@ impl Emitter for Arm {
             "disk",
             "dnsRecord",
             "firewall",
+            "kubernetesCluster",
             "network",
             "objectStore",
             "parameter",

@@ -171,7 +171,62 @@ fn credential_line(
         {
             format!("{summary}, in the tool's environment")
         }
+        // The cloud's sign-in tool reads it there and mints the cluster's
+        // token at run time; no token is written down.
+        Some(e) if e.from == meridian_ir::ENDPOINT_FROM_INFRASTRUCTURE => format!(
+            "{summary}, cluster {} of {}, token minted at run time",
+            e.cluster, e.r#ref
+        ),
         _ => summary,
+    }
+}
+
+/// Holds a cluster value an output returned to what it can be: an `https://`
+/// address, a base64 certificate authority, a name or a location with no
+/// character a kubeconfig or a command line would read as more.
+fn check_cluster_value(what: &str, value: &str) -> Result<(), String> {
+    if value.is_empty() {
+        return Err("it is empty".to_owned());
+    }
+    match what {
+        "endpoint" => {
+            let Some(rest) = value.strip_prefix("https://") else {
+                return Err(format!("{value:?} is not an https:// address"));
+            };
+            let host = rest.split(['/', ':']).next().unwrap_or_default();
+            if host.is_empty()
+                || !rest
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-._:/[]".contains(c))
+            {
+                return Err(format!("{value:?} is not an address a kubeconfig can hold"));
+            }
+            Ok(())
+        }
+        "ca" => {
+            let ok = value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c));
+            if ok && value.len().is_multiple_of(4) {
+                Ok(())
+            } else {
+                Err("it is not base64 (a certificate authority is base64-encoded PEM)".to_owned())
+            }
+        }
+        _ => {
+            let ok = value.len() <= 253
+                && !value.starts_with('-')
+                && value
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+            if ok {
+                Ok(())
+            } else {
+                Err(format!(
+                    "{value:?} holds a character a cluster {what} has no use for"
+                ))
+            }
+        }
     }
 }
 
@@ -1178,6 +1233,9 @@ impl Run<'_> {
                     && capabilities.cloud_credentials)
                     || (meridian_ir::endpoint_takes_server(&endpoint.r#type)
                         && capabilities.onprem_credentials)
+                    || (endpoint.r#type == meridian_ir::ENDPOINT_TYPE_CLUSTER
+                        && endpoint.from == meridian_ir::ENDPOINT_FROM_INFRASTRUCTURE
+                        && capabilities.cluster_credentials)
             };
             if let Some(takers) = self.refusing_credential(document.target(), takes) {
                 return Read::Failed(format!(
@@ -1361,9 +1419,12 @@ impl Run<'_> {
         }
 
         // Resolve what the stage needs from earlier ones, then build its tree.
-        let (graph, host, inputs) = match stage {
+        let (mut graph, host, inputs) = match stage {
             Stage::Infrastructure(doc) => match ResourceGraph::build_infrastructure(doc) {
-                Ok(graph) => (graph, String::new(), Data::new()),
+                Ok(mut graph) => {
+                    graph.add_cluster_outputs(self.bundle);
+                    (graph, String::new(), Data::new())
+                }
                 Err(e) => return Err(refuse(Reason::CompileRefused, e.to_string())),
             },
             Stage::ResourceSet(doc) => {
@@ -1386,6 +1447,21 @@ impl Run<'_> {
                 }
             }
         };
+
+        // A cluster another document makes: its address and certificate
+        // authority are that document's outputs, read as a targetHost is.
+        if let Some(endpoint) = stage
+            .endpoint()
+            .filter(|e| e.from == meridian_ir::ENDPOINT_FROM_INFRASTRUCTURE)
+        {
+            match self.cluster_of(endpoint) {
+                Ok(cluster) => graph.cluster = Some(cluster),
+                Err(Halt::Failed(why)) => return Err(refuse(Reason::CompileRefused, why)),
+                Err(Halt::Deferred { waiting_on, output }) => {
+                    return Err(NotCompiled::Deferred { waiting_on, output })
+                }
+            }
+        }
 
         let credential = graph.credential.clone();
         let mut graph = to_sdk(&graph);
@@ -1844,6 +1920,64 @@ impl Run<'_> {
             .map(|o| (o.name.clone(), o.value.clone()))
             .collect();
         Ok((host.clone(), inputs))
+    }
+
+    /// The cluster a `cluster` endpoint with `from: infrastructure` names,
+    /// from the outputs Meridian added to the document that makes it
+    /// (decision 0091). Each value is what the cloud returned, about to be
+    /// written into a kubeconfig, so each is held to what it can be first.
+    pub(crate) fn cluster_of(
+        &mut self,
+        endpoint: &meridian_ir::Endpoint,
+    ) -> Result<meridian_ast::Cluster, Halt> {
+        let source = StageId {
+            kind: StageKind::Infrastructure,
+            name: endpoint.r#ref.clone(),
+        };
+        let names = meridian_ir::cluster_outputs(&endpoint.cluster);
+        if !self.outputs.contains_key(&source.name) {
+            self.read_outputs(&source);
+        }
+        let Some(outputs) = self.outputs.get(&source.name) else {
+            return Err(Halt::Deferred {
+                waiting_on: source,
+                output: names[0].1.clone(),
+            });
+        };
+        let mut values = Vec::with_capacity(names.len());
+        for (what, name) in &names {
+            let Some(output) = outputs.iter().find(|o| &o.name == name) else {
+                return Err(Halt::Failed(format!(
+                    "{source} did not produce the {what} of the cluster {:?} (output {name:?}), \
+                     which this document's endpoint needs; its target may not read it (see \
+                     the kubernetesCluster outputs for the target), or the document has not \
+                     been applied since the endpoint was added",
+                    endpoint.cluster
+                )));
+            };
+            let Value::String(value) = &output.value else {
+                return Err(Halt::Failed(format!(
+                    "output {name:?} of {source} is {}, and a cluster's {what} has to be a string",
+                    output.value.describe()
+                )));
+            };
+            if let Err(why) = check_cluster_value(what, value) {
+                return Err(Halt::Failed(format!(
+                    "output {name:?} of {source} cannot be the {what} of the cluster this \
+                     document is applied to: {why}"
+                )));
+            }
+            values.push(value.clone());
+        }
+        let [server, ca, name, location]: [String; 4] = values
+            .try_into()
+            .map_err(|_| Halt::Failed("a cluster has four outputs".to_owned()))?;
+        Ok(meridian_ast::Cluster {
+            server,
+            ca,
+            name,
+            location,
+        })
     }
 
     /// Asks an Infrastructure document's tool what its last apply produced.
@@ -2320,5 +2454,49 @@ spec:
         bundle.set_teardown("web", stored);
         let (_, kept) = teardown_for(&bundle, Stage::ResourceSet(&set));
         assert!(kept.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod cluster_tests {
+    use super::check_cluster_value;
+
+    #[test]
+    fn a_cluster_value_is_held_to_what_a_kubeconfig_can_carry() {
+        for (what, value) in [
+            ("endpoint", "https://ABC.gr7.eu-west-1.eks.amazonaws.com"),
+            (
+                "endpoint",
+                "https://web-dns-1a2b.hcp.westeurope.azmk8s.io:443",
+            ),
+            ("endpoint", "https://34.1.2.3"),
+            ("ca", "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0t"),
+            ("name", "web-cluster_1"),
+            ("location", "europe-west1-b"),
+        ] {
+            assert_eq!(check_cluster_value(what, value), Ok(()), "{what} {value}");
+        }
+        for (what, value, why) in [
+            (
+                "endpoint",
+                "http://k8s.example.com",
+                "not an https:// address",
+            ),
+            ("endpoint", "https://", "not an address"),
+            (
+                "endpoint",
+                "https://k8s.example.com\nuser: x",
+                "not an address",
+            ),
+            ("ca", "-----BEGIN CERTIFICATE-----", "not base64"),
+            ("ca", "abc", "not base64"),
+            ("name", "web --kubeconfig=/tmp/x", "a character"),
+            ("name", "--profile", "a character"),
+            ("location", "-x", "a character"),
+            ("location", "", "empty"),
+        ] {
+            let found = check_cluster_value(what, value).unwrap_err();
+            assert!(found.contains(why), "{what} {value:?}: {found}");
+        }
     }
 }

@@ -12,8 +12,8 @@ use std::fs;
 
 use meridian_sdk::tool::{write_artifact, Tool};
 use meridian_sdk::{
-    decode_value, Applied, Artifact, Change, Log, NoLog, Operations, Output, Plan, RunContext,
-    RunError, Runner, Value, Written,
+    cloud_for, decode_value, Applied, Artifact, Change, CloudHandover, Log, NoLog, Operations,
+    Output, Plan, RunContext, RunError, Runner, Value, Written,
 };
 use meridian_sdk::{settings, Setting};
 use meridian_target_kubernetes::failures::{read_errors, same_kind};
@@ -169,6 +169,12 @@ struct Release {
     /// With `ordering: releases`, each release's name and chart, in the
     /// order they are installed.
     parts: Vec<(String, String)>,
+    /// Whether `release.json` says the cluster is reached through
+    /// Meridian's kubeconfig, for a cluster from infrastructure.
+    sign_in: bool,
+    /// The document's cloud credential then, for the cloud's sign-in tool
+    /// that kubeconfig runs (decision 0091).
+    cloud: Option<std::sync::Arc<CloudHandover>>,
 }
 
 impl Release {
@@ -189,9 +195,29 @@ impl Release {
             .collect()
     }
 
-    fn read(text: &str) -> Result<Release, RunError> {
-        Release::parse(text)
-            .ok_or_else(|| RunError::new(format!("{RELEASE_PATH} is not one this plugin compiled")))
+    fn read(text: &str, context: &RunContext) -> Result<Release, RunError> {
+        let mut release = Release::parse(text).ok_or_else(|| {
+            RunError::new(format!("{RELEASE_PATH} is not one this plugin compiled"))
+        })?;
+        if release.sign_in {
+            release.cloud = cloud_for(
+                context.credential.as_ref(),
+                &meridian_sdk::cluster::CLUSTER_TAKES,
+            )?
+            .map(std::sync::Arc::new);
+        }
+        Ok(release)
+    }
+
+    /// `tool`, pointed at the release's cluster: for one from
+    /// infrastructure, Meridian's kubeconfig and the cloud credential its
+    /// sign-in tool reads. Any other release keeps the tool's own.
+    fn reach(&self, tool: Tool) -> Tool {
+        if !self.sign_in {
+            return tool;
+        }
+        let tool = tool.args(["--kubeconfig", meridian_sdk::cluster::KUBECONFIG_PATH]);
+        CloudHandover::tell_if_any(self.cloud.as_deref(), tool)
     }
 
     fn parse(text: &str) -> Option<Release> {
@@ -259,6 +285,8 @@ impl Release {
             outputs,
             chart_dir: CHART_DIR.to_owned(),
             parts: ordered,
+            sign_in: flag("signIn"),
+            cloud: None,
         };
         (!release.name.is_empty() && !release.namespace.is_empty()).then_some(release)
     }
@@ -364,12 +392,14 @@ impl HelmRunner {
 
     /// One `helm` call about the release.
     fn helm(&self, context: &RunContext, release: &Release, operation: &[&str]) -> Tool {
-        Tool::new(&self.helm)
-            .args(operation.iter().copied())
-            .args(["--namespace", &release.namespace])
-            .args(self.helm_args.iter().cloned())
-            .debug(meridian_sdk::debug::pick(DEBUG, context.debug_level))
-            .dir(&context.work_dir)
+        release.reach(
+            Tool::new(&self.helm)
+                .args(operation.iter().copied())
+                .args(["--namespace", &release.namespace])
+                .args(self.helm_args.iter().cloned())
+                .debug(meridian_sdk::debug::pick(DEBUG, context.debug_level))
+                .dir(&context.work_dir),
+        )
     }
 
     /// Renders the artifact to the manifests an apply would install, without
@@ -406,7 +436,7 @@ impl HelmRunner {
                 "the artifact has no {chart_file} and {RELEASE_PATH}; it was not compiled by this plugin"
             )));
         };
-        let release = Release::read(settings)?;
+        let release = Release::read(settings, context)?;
         write_artifact(&context.work_dir, artifact)?;
         Ok(release)
     }
@@ -613,7 +643,7 @@ impl HelmRunner {
                 "the artifact has no {RELEASE_PATH}; it was not compiled by this plugin"
             )));
         };
-        let release = Release::read(settings)?;
+        let release = Release::read(settings, context)?;
         write_artifact(&context.work_dir, artifact)?;
         Ok(release)
     }
@@ -654,10 +684,13 @@ impl HelmRunner {
         } else {
             &target.namespace
         };
-        let finished = Tool::new(&self.kubectl)
-            .args(["get", &resource, &target.name])
-            .args(["--namespace", namespace, "--output", "json"])
-            .args(self.kubectl_args.iter().cloned())
+        let finished = release
+            .reach(
+                Tool::new(&self.kubectl)
+                    .args(["get", &resource, &target.name])
+                    .args(["--namespace", namespace, "--output", "json"])
+                    .args(self.kubectl_args.iter().cloned()),
+            )
             .dir(&context.work_dir)
             .capture_stdout()
             .run_ok(
@@ -849,7 +882,7 @@ impl Runner for HelmRunner {
         let settings = fs::read_to_string(context.work_dir.join(RELEASE_PATH)).map_err(|_| {
             RunError::new("nothing has been applied for this document yet, so it has no outputs")
         })?;
-        self.read_outputs(context, &Release::read(&settings)?)
+        self.read_outputs(context, &Release::read(&settings, context)?)
     }
 
     fn inspects(&self) -> bool {
@@ -900,10 +933,13 @@ impl Runner for HelmRunner {
         } else {
             &target.namespace
         };
-        let got = Tool::new(&self.kubectl)
-            .args(["get", &applied_as])
-            .args(["--namespace", namespace, "--output", "json"])
-            .args(self.kubectl_args.iter().cloned())
+        let got = release
+            .reach(
+                Tool::new(&self.kubectl)
+                    .args(["get", &applied_as])
+                    .args(["--namespace", namespace, "--output", "json"])
+                    .args(self.kubectl_args.iter().cloned()),
+            )
             .dir(&context.work_dir)
             .capture_stdout()
             .run(&NoLog)?;

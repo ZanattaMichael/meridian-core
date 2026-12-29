@@ -124,6 +124,10 @@ pub(crate) struct Cluster {
     pub context: String,
     pub namespace: String,
     pub kubeconfig: String,
+    /// The kubeconfig is Meridian's, for a cluster from infrastructure:
+    /// the runner hands the tool the document's cloud credential, which
+    /// the cloud's sign-in tool reads.
+    pub sign_in: bool,
 }
 
 /// One piece of an output's value.
@@ -239,6 +243,51 @@ fn refuse_token_text(graph: &ResourceGraph) -> Result<(), CompileError> {
     Ok(())
 }
 
+/// For a cluster another document makes (decision 0091), the kubeconfig
+/// that reaches it: its address and certificate authority, and a user whose
+/// token the cloud's sign-in tool mints at run time. The manifests are
+/// pointed at it. `None` for any other document.
+fn cluster_kubeconfig(
+    graph: &ResourceGraph,
+    manifests: &mut Manifests,
+) -> Result<Option<String>, CompileError> {
+    let endpoint = graph.endpoint.as_ref();
+    if !meridian_sdk::cluster::is_cluster(endpoint) {
+        return Ok(None);
+    }
+    let endpoint = endpoint.expect("checked above");
+    let refuse = |rule: &Rule, msg: String| refuse_at("", &Position::default(), rule, msg);
+    let Some(credential) = &graph.credential else {
+        return Err(refuse(
+            &rules::UNSUPPORTED_CREDENTIAL,
+            "a cluster from infrastructure is reached as the cloud identity \
+             spec.endpoint.credential names, and it names none"
+                .to_owned(),
+        ));
+    };
+    meridian_sdk::check_cloud_credential(credential, &meridian_sdk::cluster::CLUSTER_TAKES)
+        .map_err(|msg| {
+            refuse(
+                &rules::UNSUPPORTED_CREDENTIAL,
+                format!("the credential {:?}: {msg}", credential.name),
+            )
+        })?;
+    if !manifests.cluster.kubeconfig.is_empty() || !manifests.cluster.context.is_empty() {
+        return Err(refuse(
+            &rules::UNSUPPORTED_PARAM,
+            "the cluster resource names a kubeconfig or a context, and spec.endpoint says \
+             the cluster comes from infrastructure; Meridian writes the kubeconfig for it, \
+             so keep only the namespace"
+                .to_owned(),
+        ));
+    }
+    let text = meridian_sdk::cluster::kubeconfig(endpoint, credential)
+        .map_err(|msg| refuse(&rules::UNSUPPORTED_CREDENTIAL, msg))?;
+    manifests.cluster.kubeconfig = meridian_sdk::cluster::KUBECONFIG_PATH.to_owned();
+    manifests.cluster.sign_in = true;
+    Ok(Some(text))
+}
+
 /// A refusal of one resource, stamped with this target.
 pub(crate) fn refuse(r: &Resource, rule: &Rule, msg: String) -> CompileError {
     CompileError {
@@ -281,6 +330,7 @@ impl Emitter for Kubernetes {
             credentials: false,
             cloud_credentials: false,
             onprem_credentials: false,
+            cluster_credentials: true,
             narrow_endpoint: false,
             narrow_resource: false,
             adopt: Adoption::Converge,
@@ -296,12 +346,15 @@ impl Emitter for Kubernetes {
         refuse_token_text(graph)?;
         let mut manifests = transform::transform(graph)?;
         manifests.secrets = graph.secrets.clone();
+        let kubeconfig = cluster_kubeconfig(graph, &mut manifests)?;
         let warnings = sort::apply_ordering(graph, &mut manifests)?;
         validate::validate(&manifests)?;
+        let mut files = emit::serialise(&manifests);
+        if let Some(text) = kubeconfig {
+            files.insert(meridian_sdk::cluster::KUBECONFIG_PATH.to_owned(), text);
+        }
         Ok(Emitted {
-            artifact: Artifact {
-                files: emit::serialise(&manifests),
-            },
+            artifact: Artifact { files },
             warnings,
         })
     }

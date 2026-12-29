@@ -174,19 +174,27 @@ message ResourceGraph {
   // (no_log on ansible).
   repeated string sensitive_imports = 12;
   // endpoint is the document's on-premises endpoint (spec.endpoint with type
-  // vcenter or hyperv): where the tool connects. Unset for a cloud or a
-  // cluster, which the credential locates. Sent only to a target whose
-  // capabilities include onprem_credentials.
+  // vcenter or hyperv), sent only to a target whose capabilities include
+  // onprem_credentials; or a cluster another document makes (type cluster),
+  // sent only to one whose capabilities include cluster_credentials. Unset
+  // for a cloud, which the credential locates.
   Endpoint endpoint = 13;
 }
 
-// Endpoint is an on-premises place a document is applied to. It holds
+// Endpoint is a place a document is applied to that is not a host. It holds
 // nothing secret.
 message Endpoint {
-  // type is vcenter or hyperv.
+  // type is vcenter, hyperv or cluster.
   string type = 1;
-  // server is a host name or an IP address, optionally with :port.
+  // server is a host name or an IP address, optionally with :port; for a
+  // cluster, the https:// URL of its API.
   string server = 2;
+  // ca is a cluster's certificate authority, base64-encoded PEM.
+  string ca = 3;
+  // cluster is a cluster's name in its cloud.
+  string cluster = 4;
+  // location is where a cluster is: its region, location or zone.
+  string location = 5;
 }
 
 // Credential is an identity a document declares, as a compile sees it: its
@@ -266,6 +274,14 @@ message Capabilities {
   // document that names an on-premises endpoint for a target that does not
   // say so. A plugin built before this field existed reports false.
   bool onprem_credentials = 10;
+  // cluster_credentials says the target takes a cluster endpoint that
+  // another document of the workflow makes (spec.endpoint with type cluster
+  // and from infrastructure): the cluster's server, certificate authority,
+  // name and location in ResourceGraph.endpoint, and the cloud credential
+  // (aws, azure or gcp) its token is minted from at run time by the cloud's
+  // own sign-in tool. A host refuses such a document for a target that does
+  // not say so. A plugin built before this field existed reports false.
+  bool cluster_credentials = 11;
 }
 
 // Adoption is how a target takes a thing that already exists under

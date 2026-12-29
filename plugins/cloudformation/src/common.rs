@@ -310,7 +310,161 @@ fn expand(
                 order: Vec::new(),
             }
         }
+        "kubernetesCluster" => cluster(r)?,
         _ => vm(r)?,
+    })
+}
+
+/// A role an EKS cluster or its nodes take, trusted by `service`, with the
+/// AWS managed policies it carries.
+fn role(r: &Resource, suffix: &str, service: &str, policies: &[&str]) -> Resource {
+    let statement = Value::Map(map(vec![
+        ("Effect", Value::from("Allow")),
+        (
+            "Principal",
+            Value::Map(map(vec![("Service", Value::from(service))])),
+        ),
+        ("Action", Value::from("sts:AssumeRole")),
+    ]));
+    helper(
+        r,
+        suffix,
+        "AWS::IAM::Role",
+        map(vec![
+            (
+                "AssumeRolePolicyDocument",
+                Value::Map(map(vec![
+                    ("Version", Value::from("2012-10-17")),
+                    ("Statement", Value::List(vec![statement])),
+                ])),
+            ),
+            (
+                "ManagedPolicyArns",
+                Value::List(
+                    policies
+                        .iter()
+                        .map(|p| {
+                            Value::String(format!("arn:${{AWS::Partition}}:iam::aws:policy/{p}"))
+                        })
+                        .collect(),
+                ),
+            ),
+            ("Tags", tags(r)),
+        ]),
+    )
+}
+
+/// The AWS managed policies an EKS cluster's role and its nodes' role carry:
+/// the same as on the Terraform target.
+pub const EKS_CLUSTER_POLICIES: &[&str] = &["AmazonEKSClusterPolicy"];
+pub const EKS_NODE_POLICIES: &[&str] = &[
+    "AmazonEKSWorkerNodePolicy",
+    "AmazonEKS_CNI_Policy",
+    "AmazonEC2ContainerRegistryReadOnly",
+];
+
+/// An EKS cluster: its role, the cluster, a role for its nodes and one
+/// managed node group per pool. The identity that deploys the stack is the
+/// cluster's first administrator.
+fn cluster(r: &Resource) -> Result<Expansion, CompileError> {
+    let id = r.id.as_str();
+    let subnets = infra::cluster_subnets(r);
+    if subnets.len() < 2 {
+        return Err(refuse(
+            r,
+            &rules::MISSING_PARAM,
+            "an EKS cluster is placed in at least two subnets in different availability zones: \
+             give subnet as a list of two or more references"
+                .to_owned(),
+        ));
+    }
+    let subnet_ids = Value::List(subnets.iter().map(|s| r#ref(s)).collect());
+    let private = infra::private_cluster(r);
+    let mut body = map(vec![
+        ("Name", cloud_name(r)),
+        ("RoleArn", attribute(&format!("{id}_cluster"), "Arn")),
+        (
+            "ResourcesVpcConfig",
+            Value::Map(map(vec![
+                ("SubnetIds", subnet_ids.clone()),
+                ("EndpointPrivateAccess", Value::Bool(true)),
+                ("EndpointPublicAccess", Value::Bool(!private)),
+            ])),
+        ),
+        (
+            "AccessConfig",
+            Value::Map(map(vec![
+                ("AuthenticationMode", Value::from("API")),
+                ("BootstrapClusterCreatorAdminPermissions", Value::Bool(true)),
+            ])),
+        ),
+        ("Tags", tags(r)),
+    ]);
+    if let Some(version) = r.params.get("version") {
+        body.insert("Version".to_owned(), version.clone());
+    }
+    let mut resources = vec![
+        role(r, "cluster", "eks.amazonaws.com", EKS_CLUSTER_POLICIES),
+        primary(r, "AWS::EKS::Cluster", body),
+        role(r, "nodes", "ec2.amazonaws.com", EKS_NODE_POLICIES),
+    ];
+    // A node group takes its tags as a mapping, not a list.
+    let mut pool_tags = match r.params.get("tags") {
+        Some(Value::Map(m)) => m.clone(),
+        _ => BTreeMap::new(),
+    };
+    pool_tags
+        .entry("Name".to_owned())
+        .or_insert_with(|| cloud_name(r));
+    for pool in infra::node_pools(r) {
+        let (min, max) = pool.scale.unwrap_or((pool.count, pool.count));
+        let size = match asked_size(&pool.size) {
+            Some((cpus, memory)) => {
+                Value::from(closest_size(AWS_SIZES, cpus, memory).ok_or_else(|| {
+                    refuse(
+                        r,
+                        &rules::INVALID_PARAM,
+                        format!(
+                            "no size in the table has {cpus} processors and {memory} GB; write \
+                             the cloud's own size as text for a larger machine"
+                        ),
+                    )
+                })?)
+            }
+            None => pool.size.clone(),
+        };
+        resources.push(helper(
+            r,
+            &format!("pool_{}", pool.name),
+            "AWS::EKS::Nodegroup",
+            map(vec![
+                ("ClusterName", r#ref(id)),
+                ("NodegroupName", Value::String(pool.name.clone())),
+                ("NodeRole", attribute(&format!("{id}_nodes"), "Arn")),
+                ("Subnets", subnet_ids.clone()),
+                ("InstanceTypes", Value::List(vec![size])),
+                (
+                    "ScalingConfig",
+                    Value::Map(map(vec![
+                        ("DesiredSize", Value::Uint(pool.count)),
+                        ("MinSize", Value::Uint(min)),
+                        ("MaxSize", Value::Uint(max)),
+                    ])),
+                ),
+                ("Tags", Value::Map(pool_tags.clone())),
+            ]),
+        ));
+    }
+    Ok(Expansion {
+        resources,
+        outputs: outputs(&[
+            ("ca", format!("${{{id}.CertificateAuthorityData}}")),
+            ("endpoint", format!("${{{id}.Endpoint}}")),
+            ("id", format!("${{{id}.Arn}}")),
+            ("location", "${AWS::Region}".to_owned()),
+            ("name", format!("${{{id}}}")),
+        ]),
+        order: Vec::new(),
     })
 }
 

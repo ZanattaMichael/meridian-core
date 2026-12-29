@@ -32,6 +32,30 @@ An optional `cluster` resource is not a manifest:
 | `namespace` | the namespace for objects that do not set their own |
 | `kubeconfig` | a kubeconfig file other than the default |
 
+### A cluster another document makes
+
+To apply the manifests to a [`kubernetesCluster`](../reference/dsl/common-infrastructure-types.md#kubernetescluster)
+of the same workflow, name it in `spec.endpoint` with a cloud credential instead of a
+kubeconfig ([decision 0091](../decisions/0091-a-cluster-from-infrastructure-is-reached-as-a-cloud-identity.md)):
+
+```yaml
+spec:
+  target: kubernetes
+  endpoint: {type: cluster, from: infrastructure, ref: cluster-aws, cluster: k8s, credential: aws}
+  credentials:
+    - {name: aws, type: aws, from: ambient, profile: ci}
+```
+
+The compile writes `kubeconfig.json` beside the manifests: the cluster's address and
+certificate authority, read from `cluster-aws`'s last apply, and a user whose token
+`aws eks get-token`, `kubelogin` or `gke-gcloud-auth-plugin` mints at each `kubectl` call. It
+holds no token. `kubectl` is given `--kubeconfig kubeconfig.json` and the credential in its
+environment. A `cluster` resource may still set `namespace`; `kubeconfig` and `context` are
+refused. Which sign-in tool each credential runs, and what it needs, is in
+[Credentials](../reference/dsl/credentials.md#a-cluster-another-document-makes).
+
+![A kubernetesCluster document hands its endpoint and certificate authority to a kubernetes or helm document; the token is minted at run time](../graphics/meridian-cluster-handoff.svg)
+
 ## References
 
 In `params`, only compile-time values:
