@@ -712,12 +712,12 @@ fn the_cloud_is_gcp_when_the_document_uses_the_gcp_package() {
 #[test]
 fn both_cloud_messages_name_the_gcp_package() {
     let err = refusal(&format!("  resources:\n{NET}"));
-    assert!(err.msg.contains("aws, azure-native or gcp"), "{}", err.msg);
-    assert!(err.msg.contains("(aws, azure or gcp)"), "{}", err.msg);
+    assert!(err.msg.contains("aws, azure-native or gcp"));
+    assert!(err.msg.contains("(aws, azure or gcp)"));
     let err = refusal(&format!("  settings:\n    cloud: oci\n  resources:\n{NET}"));
     assert_eq!(err.rule, "invalid-setting");
-    assert!(err.msg.contains("aws, azure or gcp"), "{}", err.msg);
-    assert!(err.msg.contains("gcp package"), "{}", err.msg);
+    assert!(err.msg.contains("aws, azure or gcp"));
+    assert!(err.msg.contains("gcp package"));
 }
 
 #[test]
@@ -798,17 +798,17 @@ fn what_google_cloud_has_no_place_for_is_refused() {
         ),
     ] {
         let err = refusal(&format!("{GCP}{resources}"));
-        assert_eq!(err.rule, "unsupported-param", "{err}");
-        assert!(err.msg.contains(param), "{}", err.msg);
+        assert_eq!(err.rule, "unsupported-param");
+        assert!(err.msg.contains(param));
     }
     let err = refusal(&format!(
         "  settings:\n    cloud: gcp\n    resourceGroup: rg\n  resources:\n{NET}"
     ));
-    assert_eq!(err.rule, "invalid-setting", "{err}");
+    assert_eq!(err.rule, "invalid-setting");
     let err = refusal(
         "  settings:\n    cloud: gcp\n  resources:\n    - id: d\n      type: disk\n      params: {sizeGb: 20}\n",
     );
-    assert_eq!(err.rule, "missing-param", "{err}");
+    assert_eq!(err.rule, "missing-param");
 }
 
 #[test]
