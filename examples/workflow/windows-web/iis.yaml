@@ -1,0 +1,60 @@
+# Stage 3 of windows-web: DSC configures the machine web-vm.yaml reports.
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: iis
+  labels:
+    scope: machine
+spec:
+  target: dsc
+  targetHost:
+    from: infrastructure
+    ref: web-vm
+    output: address
+  # How the configuration is run. The credential is a name the runner
+  # resolves itself; the secret is never in this file.
+  settings:
+    engine: DscV2
+    target: WinRM
+    credential: svcDeploy
+  resources:
+    - id: iis
+      type: PSDscResources/WindowsFeature
+      params:
+        Name: Web-Server
+        Ensure: Present
+
+    - id: management
+      type: PSDscResources/WindowsFeature
+      params:
+        Name: Web-Mgmt-Tools
+        Ensure: Present
+      dependsOn:
+        - resource: iis
+
+    - id: site_root
+      type: PSDesiredStateConfiguration/File
+      params:
+        DestinationPath: C:\inetpub\shop
+        Type: Directory
+        Ensure: Present
+      dependsOn:
+        - resource: iis
+
+    - id: index
+      type: PSDesiredStateConfiguration/File
+      params:
+        DestinationPath: C:\inetpub\shop\index.html
+        Contents: "<h1>Hello from DSC</h1>"
+        Ensure: Present
+      dependsOn:
+        - resource: site_root
+
+    - id: w3svc
+      type: PSDscResources/Service
+      params:
+        Name: W3SVC
+        State: Running
+        StartupType: Automatic
+      dependsOn:
+        - resource: iis

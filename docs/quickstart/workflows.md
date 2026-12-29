@@ -136,7 +136,11 @@ Puppet keeps the machine converged.
 
 ## Windows web server
 
-[`examples/workflow/windows-web.yaml`](../../examples/workflow/windows-web.yaml)
+[`examples/workflow/windows-web/`](../../examples/workflow/windows-web/): one file per stage.
+
+```
+meridian apply examples/workflow/windows-web/
+```
 
 ```mermaid
 flowchart LR
@@ -148,6 +152,10 @@ flowchart LR
   document creates the resource groups at subscription scope; the network inside
   one is a separate Bicep deployment. Both compile to what Azure Resource Manager
   deploys.
+- **Order from the documents, not the files.** `web-vm`'s address and network
+  depend on `workload_rg` in `landing-zone` (a
+  [cross-document `dependsOn`](../reference/dsl/dependson.md#across-documents)), so ARM
+  runs first whatever the files are called.
 - **The tool's own expressions pass through.** `${resourceGroup().location}` and
   `${uniqueString(resourceGroup().id)}` are Bicep's functions, not Meridian's.
   A `${...}` that does not reference a resource in the document passes to the

@@ -27,7 +27,7 @@ pub(crate) struct Trust {
 pub(crate) enum Command {
     /// Check documents for errors without loading any plugin
     Validate {
-        /// The documents to check
+        /// The documents to check: files, or directories holding them
         #[arg(required = true)]
         files: Vec<PathBuf>,
         /// Where fetched modules are kept, for a file written @module:path
@@ -1010,8 +1010,9 @@ pub(crate) enum EventFormat {
 
 #[derive(Args)]
 pub(crate) struct Workflow {
-    /// The documents that make up the workflow. May be left out only with
-    /// `apply --plan`, which takes them from the plan
+    /// The documents that make up the workflow: files, or directories
+    /// holding them. May be left out only with `apply --plan`, which takes
+    /// them from the plan
     pub(crate) files: Vec<PathBuf>,
     #[command(flatten)]
     pub(crate) state: State,
