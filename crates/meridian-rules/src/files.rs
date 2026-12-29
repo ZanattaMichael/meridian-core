@@ -83,6 +83,11 @@ pub fn check_files(
 /// Every `kind: Data` document in a stream. A stream that is not YAML or
 /// JSON is left to the hierarchy parser to report.
 pub fn data_documents(name: &str, raw: &[u8]) -> Result<Vec<DataDocument>, Error> {
+    // Every command reads every document file through here, so a file that
+    // cannot hold one is not parsed a second time.
+    if !raw.windows(4).any(|w| w == b"Data") {
+        return Ok(Vec::new());
+    }
     let Ok(values) = meridian_ir::parse_stream(name, raw) else {
         return Ok(Vec::new());
     };
