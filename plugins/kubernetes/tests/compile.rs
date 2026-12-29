@@ -288,3 +288,80 @@ fn text_that_reads_as_a_secrets_token_is_refused() {
     assert_eq!(err.rule, "reserved-name");
     assert!(err.msg.contains("choose other text"), "{err}");
 }
+
+/// The document `resources` makes, applied to a cluster another document
+/// made, reached as `kind`.
+fn on_cluster(resources: &str, kind: &str, text: &[(&str, &str)]) -> Result<Emitted, CompileError> {
+    let doc = format!(
+        "apiVersion: meridian/v1\nkind: Infrastructure\nmetadata:\n  name: app\nspec:\n  target: kubernetes\n  resources:\n{resources}"
+    );
+    let mut graph = graph_from_text("infra.yaml", &doc, "kubernetes");
+    graph.endpoint = Some(meridian_sdk::Endpoint {
+        r#type: "cluster".to_owned(),
+        server: "https://k8s.example.com".to_owned(),
+        ca: "Q0E=".to_owned(),
+        cluster: "web".to_owned(),
+        location: "eu-west-1".to_owned(),
+    });
+    graph.credential = Some(meridian_sdk::Credential {
+        name: "cloud".to_owned(),
+        kind: kind.to_owned(),
+        ambient: true,
+        text: text
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
+        ..Default::default()
+    });
+    emit(&graph)
+}
+
+#[test]
+fn a_cluster_from_infrastructure_gets_a_kubeconfig_with_no_token_and_the_cluster_json_points_at_it()
+{
+    let files = on_cluster(CONFIG, "aws", &[]).unwrap().artifact.files;
+    let kubeconfig = &files["kubeconfig.json"];
+    for part in [
+        "\"server\": \"https://k8s.example.com\"",
+        "\"certificate-authority-data\": \"Q0E=\"",
+        "\"command\": \"aws\"",
+        "\"get-token\"",
+        "\"interactiveMode\": \"Never\"",
+    ] {
+        assert!(kubeconfig.contains(part), "{part}\n{kubeconfig}");
+    }
+    assert!(!kubeconfig.contains("\"token\""), "{kubeconfig}");
+    let cluster = &files["cluster.json"];
+    assert!(
+        cluster.contains("\"kubeconfig\": \"kubeconfig.json\""),
+        "{cluster}"
+    );
+    assert!(cluster.contains("\"signIn\": true"), "{cluster}");
+
+    // Without an endpoint, nothing changes.
+    let files = compile(CONFIG).unwrap().artifact.files;
+    assert!(!files.contains_key("kubeconfig.json"));
+    assert!(!files["cluster.json"].contains("signIn"));
+}
+
+#[test]
+fn a_cluster_from_infrastructure_refuses_a_kubeconfig_of_the_authors_and_an_impersonation() {
+    let with_kubeconfig = format!(
+        "    - id: where\n      type: cluster\n      params: {{kubeconfig: /tmp/k, namespace: web}}\n{CONFIG}"
+    );
+    let err = on_cluster(&with_kubeconfig, "aws", &[]).unwrap_err();
+    assert!(err.msg.contains("names a kubeconfig or a context"), "{err}");
+    // A namespace alone is still the author's.
+    let namespace =
+        format!("    - id: where\n      type: cluster\n      params: {{namespace: web}}\n{CONFIG}");
+    assert!(on_cluster(&namespace, "aws", &[]).is_ok());
+
+    let err = on_cluster(
+        CONFIG,
+        "gcp",
+        &[("impersonate", "a@b.iam.gserviceaccount.com")],
+    )
+    .unwrap_err();
+    assert_eq!(err.rule, "unsupported-credential");
+    assert!(err.msg.contains("impersonate"), "{err}");
+}

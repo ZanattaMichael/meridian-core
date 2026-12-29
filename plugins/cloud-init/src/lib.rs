@@ -272,6 +272,7 @@ impl Emitter for CloudInit {
             credentials: false,
             cloud_credentials: false,
             onprem_credentials: false,
+            cluster_credentials: false,
             narrow_endpoint: false,
             narrow_resource: false,
             adopt: Adoption::None,

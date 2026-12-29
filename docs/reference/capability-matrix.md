@@ -49,6 +49,9 @@ compiled, with the reason. Each target's own page says how it does what it can.
   *on-premises* says it reaches an on-premises endpoint instead (`vcenter`,
   `hyperv`), named by `spec.endpoint.server`, the same way. See
   [Reaching an on-premises endpoint](dsl/credentials.md#reaching-an-on-premises-endpoint).
+  *cluster* says it is applied to a cluster another document makes, its token
+  minted at run time from the cloud credential the document names. See
+  [A cluster another document makes](dsl/credentials.md#a-cluster-another-document-makes).
 - **adopt** is what the target does with a resource's `adopt`: *import*
   compiles it into the tool's own import, so the tool takes the existing
   thing into its state; *converge* means the tool keeps no state and makes
@@ -74,9 +77,9 @@ compiled, with the reason. Each target's own page says how it does what it can.
 | [cloudformation](../targets/cloudformation.md) | infrastructure-as-code | `‹Vendor›::‹Service›::‹Type›`, `Custom::‹Name›`, `address`, `disk`, `dnsRecord`, `firewall`, `kubernetesCluster`, `network`, `objectStore`, `stack`, `subnet`, `vm` | Meridian-run | no | yes | yes | yes | yes | yes | yes | no | yes | no | yes | no | no | yes |
 | [docker](../targets/docker.md) | containerization | `config`, `network`, `project`, `secret`, `service`, `volume` | native and synthetic | no | yes | guarded | yes | yes | yes | yes | no | yes | no | no | replace | Compose files | yes |
 | [dsc](../targets/dsc.md) | configuration-management | `‹Module›/‹Resource›`, `runner` | native | yes | yes | guarded | yes | yes | no | yes | no | no | no | no | converge | PowerShell DSC configurations; DSC v3 configuration documents and DscPipelineRunner projects | yes |
-| [helm](../targets/helm.md) | container-orchestration | `‹apiVersion›/‹Kind›`, `chart`, `kustomization`, `release`, `values` | synthetic | no | yes | guarded | yes | yes | yes | yes | no | yes | no | no | no | no | yes |
+| [helm](../targets/helm.md) | container-orchestration | `‹apiVersion›/‹Kind›`, `chart`, `kustomization`, `release`, `values` | synthetic | no | yes | guarded | yes | yes | yes | yes | no | yes | no | cluster | no | no | yes |
 | [hyperv](../targets/hyperv.md) | infrastructure-as-code | `vhd`, `virtualMachine`, `vmSwitch` | no | no | yes | guarded | yes | yes | yes | no | no | no | no | no | converge | no | no |
-| [kubernetes](../targets/kubernetes.md) | container-orchestration | `‹apiVersion›/‹Kind›`, `cluster` | synthetic | no | yes | guarded | yes | yes | yes | yes | no | yes | no | no | converge | Kubernetes manifests | yes |
+| [kubernetes](../targets/kubernetes.md) | container-orchestration | `‹apiVersion›/‹Kind›`, `cluster` | synthetic | no | yes | guarded | yes | yes | yes | yes | no | yes | no | cluster | converge | Kubernetes manifests | yes |
 | [nomad](../targets/nomad.md) | container-orchestration | `job` | Meridian-run | no | yes | guarded | yes | no | yes | no | no | no | no | no | converge | no | no |
 | [opentofu](../targets/opentofu.md) | infrastructure-as-code | `‹provider›_‹type›`, `address`, `backend`, `data.‹type›`, `disk`, `dnsRecord`, `encryption`, `ephemeral.‹type›`, `firewall`, `kubernetesCluster`, `local`, `module`, `network`, `objectStore`, `provider`, `subnet`, `variable`, `vm` | synthetic | no | yes | yes | yes | yes | yes | yes | yes | yes | no | yes | import | OpenTofu configuration files; OpenTofu configuration files in the JSON syntax | yes |
 | [openvox](../targets/openvox.md) | configuration-management | `‹module›::‹type›`, `‹type›`, `cron`, `exec`, `file`, `group`, `mount`, `package`, `packageRepository`, `service`, `user` | native | no | yes | guarded | yes | yes | no | yes | no | yes | yes | no | converge | no | yes |

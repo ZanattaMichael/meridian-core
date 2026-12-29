@@ -729,3 +729,39 @@ fn text_that_reads_as_a_secrets_token_is_refused() {
     assert_eq!(err.rule, "reserved-name");
     assert!(err.msg.contains("choose other text"), "{err}");
 }
+
+#[test]
+fn a_release_to_a_cluster_from_infrastructure_carries_a_kubeconfig_with_no_token() {
+    let text = format!(
+        "apiVersion: meridian/v1\nkind: Infrastructure\nmetadata:\n  name: app\nspec:\n  target: helm\n  resources:\n{CONFIG}"
+    );
+    let mut graph = graph_from_text("app.yaml", &text, "helm");
+    graph.endpoint = Some(meridian_sdk::Endpoint {
+        r#type: "cluster".to_owned(),
+        server: "https://k8s.example.com".to_owned(),
+        ca: "Q0E=".to_owned(),
+        cluster: "web".to_owned(),
+        location: "westeurope".to_owned(),
+    });
+    let mut credential = meridian_sdk::Credential {
+        name: "cloud".to_owned(),
+        kind: "azure".to_owned(),
+        secret_fields: vec!["clientSecret".to_owned()],
+        ..Default::default()
+    };
+    graph.credential = Some(credential.clone());
+    let files = emit(&graph).unwrap().artifact.files;
+    let kubeconfig = &files["kubeconfig.json"];
+    assert!(
+        kubeconfig.contains("\"command\": \"kubelogin\""),
+        "{kubeconfig}"
+    );
+    assert!(kubeconfig.contains("\"spn\""), "{kubeconfig}");
+    assert!(!kubeconfig.contains("azurecli"), "{kubeconfig}");
+    assert!(files["release.json"].contains("\"signIn\": true"));
+
+    credential.kind = "kubeconfig".to_owned();
+    graph.credential = Some(credential);
+    let err = emit(&graph).unwrap_err();
+    assert_eq!(err.rule, "unsupported-credential");
+}

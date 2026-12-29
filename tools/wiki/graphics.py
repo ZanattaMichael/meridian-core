@@ -1004,6 +1004,77 @@ def quickstart_flow() -> str:
     return doc(W, H, "The Meridian quick start: one script installs Meridian, finds or installs terraform or OpenTofu, writes a starter project with meridian init and checks it with meridian doctor; then plan, apply and destroy one free resource, with logs kept on the machine and sent nowhere", "".join(p))
 
 
+def cluster_handoff() -> str:
+    """A kubernetesCluster hands its address and CA to a kubernetes or helm stage."""
+    W, H = 1440, 560
+    p: list[str] = []
+    p.append(heading(40, 40, "Stage 1: make the cluster", IAC))
+    p.append(rect(40, 52, 420, 250, TILE, IAC))
+    p.append(f'<rect x="40" y="52" width="420" height="5" rx="2.5" fill="{IAC}"/>')
+    p.append(text(250, 84, "kind: Infrastructure", 18, 700, WHITE, mono=True))
+    p.append(lines(62, 116, [
+        "metadata: {name: cluster-aws}",
+        "spec:",
+        "  target: terraform",
+        "  resources:",
+        "    - id: k8s",
+        "      type: kubernetesCluster",
+        "      params: {nodePools: [...]}",
+    ], 13.5, TEXT_SOFT, "start", mono=True))
+    p.append(chip(62, 258, 376, "EKS, AKS or GKE; the applying identity is admin", IAC, 30, 12.5))
+
+    p.append(heading(980, 40, "Stage 2: deploy to it", ORC))
+    p.append(rect(980, 52, 420, 250, TILE, ORC))
+    p.append(f'<rect x="980" y="52" width="420" height="5" rx="2.5" fill="{ORC}"/>')
+    p.append(text(1190, 84, "kind: Infrastructure", 18, 700, WHITE, mono=True))
+    p.append(lines(1002, 116, [
+        "spec:",
+        "  target: kubernetes   # or helm",
+        "  endpoint:",
+        "    type: cluster",
+        "    from: infrastructure",
+        "    ref: cluster-aws",
+        "    cluster: k8s",
+        "    credential: aws",
+    ], 13.5, TEXT_SOFT, "start", mono=True))
+    p.append(chip(1002, 268, 376, "kubectl / helm --kubeconfig kubeconfig.json", ORC, 26, 12.5, True))
+
+    # The hand-off: the outputs Meridian adds.
+    p.append(flow("M460 150L980 150", WHITE, delay=0, seconds=2.4, width=2.5))
+    p.append(rect(540, 100, 360, 104, WELL, WHITE, 16, 1.2))
+    p.append(text(720, 124, "outputs Meridian adds and reads back", 13, 700, WHITE))
+    p.append(lines(720, 146, [
+        "meridian_k8s_endpoint   https://...",
+        "meridian_k8s_ca         LS0tLS1CRUdJTi...",
+        "meridian_k8s_name, _location",
+    ], 12, TEXT_SOFT, mono=True))
+
+    # The kubeconfig, and where the token comes from.
+    y = 340
+    p.append(heading(40, y, "The kubeconfig Meridian writes holds no token"))
+    p.append(card(40, y + 14, 420, 150, "kubeconfig.json", None, WHITE, 16))
+    p.append(lines(62, y + 70, [
+        "server, certificate-authority-data",
+        "user.exec: the cloud's sign-in tool",
+        "token: none",
+    ], 13, TEXT_SOFT, "start", mono=True))
+    tools = [
+        ("aws", "aws eks get-token"),
+        ("azure", "kubelogin --login spn | msi | workloadidentity"),
+        ("gcp", "gke-gcloud-auth-plugin"),
+    ]
+    p.append(heading(540, y, "Minted at each connection, from the document's credential"))
+    for i, (cloud, command) in enumerate(tools):
+        cy = y + 14 + i * 50
+        p.append(chip(540, cy, 90, cloud, IAC, 30, 13, True))
+        p.append(flow(f"M630 {cy + 15}L690 {cy + 15}", IAC, delay=i * 0.5, seconds=2))
+        p.append(chip(690, cy, 420, command, LINE, 30, 12.5, True))
+    p.append(chip(1150, y + 14, 250, "never az login, never azurecli", RED, 30, 12.5))
+    p.append(chip(1150, y + 64, 250, "nothing in state, artifact or file", GREEN, 30, 12.5))
+    p.append(caption(W, H, "One meridian apply makes the cluster and deploys to it: nothing is copied, and Meridian writes no token anywhere."))
+    return doc(W, H, "Cluster hand-off: an Infrastructure document makes a kubernetesCluster; Meridian adds its endpoint, certificate authority, name and location as outputs and reads them back; a kubernetes or helm document naming the cluster in spec.endpoint gets a kubeconfig with no token, whose user runs aws eks get-token, kubelogin or gke-gcloud-auth-plugin with the document's cloud credential", "".join(p))
+
+
 GRAPHIC_FILES = {
     "meridian-architecture.svg": architecture,
     "meridian-compile-pipeline.svg": compile_pipeline,
@@ -1024,6 +1095,7 @@ GRAPHIC_FILES = {
     "meridian-retarget.svg": retarget_flow,
     "meridian-troubleshooting.svg": troubleshooting_flow,
     "meridian-quickstart.svg": quickstart_flow,
+    "meridian-cluster-handoff.svg": cluster_handoff,
 }
 
 # ---------------------------------------------------------------------------

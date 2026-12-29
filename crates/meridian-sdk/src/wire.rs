@@ -88,6 +88,9 @@ pub fn graph_to_wire(g: &ResourceGraph) -> pb::ResourceGraph {
         endpoint: g.endpoint.as_ref().map(|e| pb::Endpoint {
             r#type: e.r#type.clone(),
             server: e.server.clone(),
+            ca: e.ca.clone(),
+            cluster: e.cluster.clone(),
+            location: e.location.clone(),
         }),
         edges: g
             .edges
@@ -151,6 +154,9 @@ pub fn graph_from_wire(g: pb::ResourceGraph) -> Result<ResourceGraph, String> {
     out.endpoint = g.endpoint.map(|e| crate::Endpoint {
         r#type: e.r#type,
         server: e.server,
+        ca: e.ca,
+        cluster: e.cluster,
+        location: e.location,
     });
     if !g.settings_json.is_empty() {
         out.settings = decode_map(&g.settings_json).map_err(|e| format!("settings: {e}"))?;
@@ -294,6 +300,7 @@ pub fn capabilities_to_wire(c: Capabilities) -> pb::Capabilities {
         credentials: c.credentials,
         cloud_credentials: c.cloud_credentials,
         onprem_credentials: c.onprem_credentials,
+        cluster_credentials: c.cluster_credentials,
         narrow_endpoint: c.narrow_endpoint,
         narrow_resource: c.narrow_resource,
         adopt: adoption_to_wire(c.adopt) as i32,
@@ -376,6 +383,7 @@ pub fn capabilities_from_wire(c: Option<pb::Capabilities>) -> Capabilities {
         credentials: c.credentials,
         cloud_credentials: c.cloud_credentials,
         onprem_credentials: c.onprem_credentials,
+        cluster_credentials: c.cluster_credentials,
         narrow_endpoint: c.narrow_endpoint,
         narrow_resource: c.narrow_resource,
         adopt: adoption_from_wire(c.adopt),
@@ -1753,6 +1761,7 @@ mod tests {
             credentials: false,
             cloud_credentials: false,
             onprem_credentials: false,
+            cluster_credentials: false,
             narrow_endpoint: true,
             narrow_resource: false,
             adopt: Adoption::Import,
@@ -1781,6 +1790,7 @@ mod tests {
         let with_cloud = Capabilities {
             cloud_credentials: true,
             onprem_credentials: false,
+            cluster_credentials: false,
             ..all
         };
         assert_eq!(
@@ -1788,6 +1798,15 @@ mod tests {
             with_cloud
         );
         assert!(!capabilities_from_wire(None).cloud_credentials);
+        let with_cluster = Capabilities {
+            cluster_credentials: true,
+            ..Capabilities::default()
+        };
+        assert_eq!(
+            capabilities_from_wire(Some(capabilities_to_wire(with_cluster))),
+            with_cluster
+        );
+        assert!(!capabilities_from_wire(None).cluster_credentials);
     }
 
     #[test]
@@ -1833,6 +1852,24 @@ mod tests {
         };
         let back = changes_from_wire(vec![change_to_wire(change.clone())]).unwrap();
         assert_eq!(back, [change]);
+    }
+
+    #[test]
+    fn a_cluster_endpoint_crosses_the_wire_whole() {
+        let endpoint = crate::Endpoint {
+            r#type: "cluster".to_owned(),
+            server: "https://k8s.example.com".to_owned(),
+            ca: "Q0E=".to_owned(),
+            cluster: "web".to_owned(),
+            location: "eu-west-1".to_owned(),
+        };
+        let graph = ResourceGraph {
+            name: "app".to_owned(),
+            endpoint: Some(endpoint.clone()),
+            ..ResourceGraph::default()
+        };
+        let back = graph_from_wire(graph_to_wire(&graph)).unwrap();
+        assert_eq!(back.endpoint, Some(endpoint));
     }
 
     #[test]

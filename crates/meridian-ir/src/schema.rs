@@ -691,7 +691,30 @@ pub const ENDPOINT: Shape = Shape {
             "The credential the endpoint is reached with, by the name `spec.credentials` \
              declares it under: `aws`, `azure` or `gcp` for a cloud, `kubeconfig` for a \
              cluster, `usernamePassword` for a vCenter, `usernamePassword` or \
-             `certificate` for a Hyper-V host.",
+             `certificate` for a Hyper-V host. A cluster with `from: infrastructure` is \
+             reached as the `aws`, `azure` or `gcp` credential of its cloud.",
+        ),
+        text(
+            "from",
+            false,
+            Role::None,
+            "`infrastructure` for a cluster an Infrastructure document of the workflow \
+             makes: its address and certificate authority are read from that document's \
+             outputs, and its token is minted at run time from the cloud credential.",
+        ),
+        text(
+            "ref",
+            false,
+            Role::InfrastructureRef,
+            "With `from: infrastructure`: the `metadata.name` of the Infrastructure \
+             document that makes the cluster.",
+        ),
+        text(
+            "cluster",
+            false,
+            Role::None,
+            "With `from: infrastructure`: the id of the `kubernetesCluster` in that \
+             document.",
         ),
     ],
 };

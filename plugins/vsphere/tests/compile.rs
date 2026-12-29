@@ -66,6 +66,7 @@ fn the_plugin_describes_itself_as_infrastructure_as_code_reached_on_the_premises
             credentials: false,
             cloud_credentials: false,
             onprem_credentials: true,
+            cluster_credentials: false,
             narrow_endpoint: false,
             narrow_resource: false,
             adopt: meridian_sdk::Adoption::Import,

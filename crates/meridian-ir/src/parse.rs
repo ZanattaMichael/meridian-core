@@ -765,6 +765,9 @@ impl Decoder<'_> {
             r#type: self.string(f.get("type"), &join(path, "type")),
             server: self.string(f.get("server"), &join(path, "server")),
             credential: self.string(f.get("credential"), &join(path, "credential")),
+            from: self.string(f.get("from"), &join(path, "from")),
+            r#ref: self.string(f.get("ref"), &join(path, "ref")),
+            cluster: self.string(f.get("cluster"), &join(path, "cluster")),
             pos: self.at_or(node, doc_pos),
         })
     }

@@ -312,6 +312,7 @@ impl Emitter for OpenTofu {
             credentials: false,
             cloud_credentials: true,
             onprem_credentials: false,
+            cluster_credentials: false,
             narrow_endpoint: false,
             narrow_resource: false,
             adopt: Adoption::Import,

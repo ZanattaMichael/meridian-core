@@ -368,6 +368,14 @@ take TXT answers in double quotes; Meridian adds them.
   and `aws:iam:RolePolicyAttachment`, or `azure-native:containerservice:ManagedCluster`.
 - **ARM** writes what Bicep writes.
 - Sizes are the [vm size tables](#sizes).
+- **Deploying to it.** A `kubernetes` or `helm` document names the cluster in
+  `spec.endpoint` (`type: cluster, from: infrastructure, ref: <document>, cluster: <id>`)
+  with the cloud credential its token is minted from. Meridian adds the outputs it reads,
+  `meridian_<id>_endpoint`, `_ca`, `_name` and `_location`, so nothing is copied; see
+  [Credentials](credentials.md#a-cluster-another-document-makes). That needs every one of
+  the four readable: Terraform and OpenTofu on each cloud, and CloudFormation.
+
+![A kubernetesCluster document hands its endpoint and certificate authority to a kubernetes or helm document; the token is minted at run time](../../graphics/meridian-cluster-handoff.svg)
 
 Examples: [`cluster-aws.yaml`](../../../examples/common/cluster-aws.yaml),
 [`cluster-azure.yaml`](../../../examples/common/cluster-azure.yaml),

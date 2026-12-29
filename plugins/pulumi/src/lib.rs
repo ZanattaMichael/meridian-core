@@ -319,6 +319,7 @@ impl Emitter for Pulumi {
             secrets: true,
             cloud_credentials: true,
             onprem_credentials: false,
+            cluster_credentials: false,
             narrow_endpoint: false,
             narrow_resource: false,
             adopt: Adoption::Import,
