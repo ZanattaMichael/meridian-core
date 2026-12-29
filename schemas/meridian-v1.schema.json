@@ -790,6 +790,10 @@
               "description": "kubernetes (container-orchestration)"
             },
             {
+              "const": "nomad",
+              "description": "nomad (container-orchestration)"
+            },
+            {
               "const": "opentofu",
               "description": "opentofu (infrastructure-as-code)"
             },
@@ -1140,6 +1144,27 @@
           "if": {
             "properties": {
               "target": {
+                "const": "nomad"
+              }
+            },
+            "required": [
+              "target"
+            ]
+          },
+          "then": {
+            "properties": {
+              "resources": {
+                "items": {
+                  "$ref": "#/definitions/Resource.nomad"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "target": {
                 "const": "opentofu"
               }
             },
@@ -1476,6 +1501,10 @@
             {
               "const": "kubernetes",
               "description": "kubernetes (container-orchestration)"
+            },
+            {
+              "const": "nomad",
+              "description": "nomad (container-orchestration)"
             },
             {
               "const": "opentofu",
@@ -1820,6 +1849,27 @@
               "resources": {
                 "items": {
                   "$ref": "#/definitions/Resource.kubernetes"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "target": {
+                "const": "nomad"
+              }
+            },
+            "required": [
+              "target"
+            ]
+          },
+          "then": {
+            "properties": {
+              "resources": {
+                "items": {
+                  "$ref": "#/definitions/Resource.nomad"
                 }
               }
             }
@@ -6525,6 +6575,173 @@
                   "pattern": "^.+\\/.+$"
                 }
               ]
+            }
+          }
+        }
+      ]
+    },
+    "Resource.nomad": {
+      "description": "A resource of the nomad target.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/Resource"
+        },
+        {
+          "properties": {
+            "type": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "job"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "job"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A Nomad job, its fields as Nomad's JSON job specification spells them.",
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "properties": {
+                  "Affinities": {
+                    "description": "The job's `Affinities`.",
+                    "type": [
+                      "array",
+                      "string"
+                    ]
+                  },
+                  "AllAtOnce": {
+                    "description": "The job's `AllAtOnce`."
+                  },
+                  "Constraints": {
+                    "description": "The job's `Constraints`.",
+                    "type": [
+                      "array",
+                      "string"
+                    ]
+                  },
+                  "ConsulNamespace": {
+                    "description": "The job's `ConsulNamespace`."
+                  },
+                  "Datacenters": {
+                    "description": "The job's `Datacenters`."
+                  },
+                  "ID": {
+                    "description": "The job's `ID`."
+                  },
+                  "Meta": {
+                    "description": "The job's `Meta`."
+                  },
+                  "Migrate": {
+                    "description": "The job's `Migrate`.",
+                    "type": [
+                      "object",
+                      "string"
+                    ]
+                  },
+                  "Multiregion": {
+                    "description": "The job's `Multiregion`.",
+                    "type": [
+                      "object",
+                      "string"
+                    ]
+                  },
+                  "Name": {
+                    "description": "The job's `Name`."
+                  },
+                  "Namespace": {
+                    "description": "The job's `Namespace`."
+                  },
+                  "NodePool": {
+                    "description": "The job's `NodePool`."
+                  },
+                  "ParameterizedJob": {
+                    "description": "The job's `ParameterizedJob`.",
+                    "type": [
+                      "object",
+                      "string"
+                    ]
+                  },
+                  "Periodic": {
+                    "description": "The job's `Periodic`.",
+                    "type": [
+                      "object",
+                      "string"
+                    ]
+                  },
+                  "Priority": {
+                    "description": "The job's `Priority`."
+                  },
+                  "Region": {
+                    "description": "The job's `Region`."
+                  },
+                  "Reschedule": {
+                    "description": "The job's `Reschedule`.",
+                    "type": [
+                      "object",
+                      "string"
+                    ]
+                  },
+                  "Spreads": {
+                    "description": "The job's `Spreads`.",
+                    "type": [
+                      "array",
+                      "string"
+                    ]
+                  },
+                  "TaskGroups": {
+                    "description": "The job's `TaskGroups`.",
+                    "type": [
+                      "array",
+                      "string"
+                    ]
+                  },
+                  "Type": {
+                    "description": "The job's `Type`."
+                  },
+                  "UI": {
+                    "description": "The job's `UI`.",
+                    "type": [
+                      "object",
+                      "string"
+                    ]
+                  },
+                  "Update": {
+                    "description": "The job's `Update`.",
+                    "type": [
+                      "object",
+                      "string"
+                    ]
+                  },
+                  "VaultNamespace": {
+                    "description": "The job's `VaultNamespace`."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "TaskGroups"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "present"
+                ]
+              }
             }
           }
         }

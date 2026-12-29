@@ -27,7 +27,7 @@ use std::fs;
 use meridian_plugin_testkit::{graph_from_file, graph_from_text, repo_root};
 use meridian_sdk::{Category, CompileError, Edge, EdgeKind, Emitted, Position, Resource};
 
-use support::{emitter, emitters, no_data, outcome, SHARED_DIALECT};
+use support::{emitter, emitters, example_graph, no_data, outcome, SHARED_DIALECT};
 
 const PATH: &str = "docs/reference/conformance-matrix.md";
 
@@ -1208,7 +1208,7 @@ fn every_target_has_an_example_of_its_own() {
 fn every_example_compiles_to_the_same_files_twice() {
     for (path, name) in examples() {
         let target = emitter(&name);
-        let graph = graph_from_file(&path, &name);
+        let graph = example_graph(&path, &name);
         let first = target
             .emit(&graph, &no_data())
             .unwrap_or_else(|e| panic!("{path}: {e}"));
@@ -1306,7 +1306,7 @@ fn runtime_when_is_never_dropped() {
     const PROBE: &str = "meridian_conformance_probe";
     for (path, name) in examples() {
         let target = emitter(&name);
-        let graph = graph_from_file(&path, &name);
+        let graph = example_graph(&path, &name);
         for index in 0..graph.resources.len() {
             let mut graph = graph.clone();
             graph.resources[index].runtime_when = PROBE.to_owned();
@@ -1349,7 +1349,7 @@ fn notifies_is_refused_by_every_target_that_declares_no_notify() {
             continue;
         }
         without_notify += 1;
-        let graph = graph_from_file(&path, &name);
+        let graph = example_graph(&path, &name);
         let mut said_why = false;
         for from in &graph.resources {
             for to in &graph.resources {
@@ -1385,7 +1385,7 @@ fn notifies_is_refused_by_every_target_that_declares_no_notify() {
 fn an_unknown_type_is_refused_by_every_target_under_one_rule() {
     for (path, name) in examples() {
         let target = emitter(&name);
-        let mut graph = graph_from_file(&path, &name);
+        let mut graph = example_graph(&path, &name);
         graph.resources.push(Resource {
             id: "conformance_probe".to_owned(),
             r#type: "Meridian Conformance Probe!".to_owned(),
@@ -1480,7 +1480,7 @@ fn text_given_as_a_literal_is_never_a_reference_on_any_target() {
             if example_target != name {
                 continue;
             }
-            let graph = graph_from_file(&path, &name);
+            let graph = example_graph(&path, &name);
             for index in 0..graph.resources.len() {
                 let texts: Vec<String> = graph.resources[index]
                     .params

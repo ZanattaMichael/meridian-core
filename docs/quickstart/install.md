@@ -144,6 +144,7 @@ meridian-target-dsc
 meridian-target-helm
 meridian-target-hyperv
 meridian-target-kubernetes
+meridian-target-nomad
 meridian-target-opentofu
 meridian-target-openvox
 meridian-target-packer
@@ -234,6 +235,7 @@ Compiling needs only Meridian. Planning and applying need the tool installed:
 | `podman` | `podman` 4.4 or later on a Linux host with systemd |
 | `kubernetes` | `kubectl` |
 | `helm` | `helm`; `kustomize` when a document has an overlay; `kubectl` when an output reads from the cluster |
+| `nomad` | `nomad` with `job plan -json-output` (CI tests 2.1.1), and an agent to reach |
 
 Two targets can run `tofu`:
 

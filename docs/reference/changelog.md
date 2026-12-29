@@ -27,6 +27,12 @@ and protocol numbers are on that page.
   field, additive) and read the server in `ResourceGraph.endpoint`
   ([on-premises endpoints](dsl/credentials.md#reaching-an-on-premises-endpoint),
   [decision 0078](../decisions/0078-an-on-premises-endpoint-is-a-kind-per-vendor-with-a-server.md)).
+- New target `nomad` (container orchestration): a `job` resource compiles to Nomad's JSON job
+  specification, every field name checked; plan with `nomad job plan`, apply with
+  `nomad job run -check-index`, jobs registered one at a time in `dependsOn` order and waited for
+  (`wait-timeout`), `restart` notifies run as `nomad job restart`, outputs read from
+  `nomad job status -json` ([nomad](../targets/nomad.md),
+  [decision 0083](../decisions/0083-nomad-registers-jobs-in-order-and-meridian-restarts-them.md)).
 - Terraform and OpenTofu: a data source named as its provider, such as `data.http` or
   `data.external`, is accepted; it was refused as not a Terraform type
   ([Terraform](../targets/terraform.md#what-a-document-looks-like)).

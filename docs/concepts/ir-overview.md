@@ -71,6 +71,7 @@ The same resource compiles for any of them. `cloud-init` applies them once, on f
 | `hyperv` | the Hyper-V object, named after its cmdlet noun | `vmSwitch`, `vhd`, `virtualMachine` |
 | `kubernetes` | API version and kind | `apps/v1/Deployment` |
 | `helm` | API version and kind, the same as `kubernetes` | `apps/v1/Deployment` |
+| `nomad` | `job`, its params Nomad's JSON job specification | `job` |
 | `docker` | an element of a Compose file | `service` |
 | `podman` | a kind of Quadlet unit | `container` |
 | `dsc` | module and resource | `PSDscResources/Service` |
@@ -85,7 +86,7 @@ Most passthrough targets also take a **settings resource** with a fixed type nam
 - `dsc` uses `spec.settings` instead.
 - `helm` has four: `values`, `chart`, `release` and `kustomization`.
 - `arm` also has `parameter`, a template parameter.
-- `packer` and `hyperv` have none.
+- `packer`, `hyperv` and `nomad` have none.
 - `terraform`, `opentofu` and `vsphere` have none; their `provider` and `backend` resources, and
   `opentofu`'s and `vsphere`'s `encryption`, `variable` and `local`, become configuration blocks.
   `vsphere` adds a `provider` named `vsphere` when the document has none.

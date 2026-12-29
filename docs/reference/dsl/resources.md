@@ -37,6 +37,7 @@ tool needs another spelling, the target derives it and reports your id:
 |---|---|
 | `cloudformation` | a logical id of letters and digits: `web_vm` is written `WebVm` |
 | `kubernetes` | the object's name when `metadata.name` is not given, with underscores as hyphens: `web_config` is `web-config` |
+| `nomad` | the job's `ID` when the job gives none |
 | `terraform`, `opentofu`, `vsphere`, `pulumi`, `bicep`, `arm`, `docker`, `hyperv` | used as written |
 
 An id is local to its document.
@@ -98,7 +99,7 @@ Every other flavour refuses `state`:
 |---|---|
 | `dsc` | a DSC resource carries its desired state in its own properties (`Ensure`, `_exist`); set it in `params` |
 | `terraform`, `opentofu`, `vsphere`, `pulumi`, `cloudformation`, `docker`, `podman`, `helm` | the tool removes what the document no longer declares; remove the resource |
-| `bicep`, `arm`, `kubernetes` | the tool never deletes; remove the resource from the document and delete it with the tool |
+| `bicep`, `arm`, `kubernetes`, `nomad` | the tool never deletes; remove the resource from the document and delete it with the tool |
 | `packer` | a build only creates images; remove the resource |
 
 ## `params`
@@ -150,7 +151,7 @@ By target (the `adopt` column of the [capability matrix](../capability-matrix.md
 | Target says | What happens | Targets |
 |---|---|---|
 | `import` | Compiled into the tool's import; the first plan reports `adopt` and the apply records it in state | Terraform, OpenTofu, Pulumi |
-| `converge` | Accepted with a warning and changes nothing: the tool converges either way | Ansible, Puppet, OpenVox, Chef, Salt, DSC, Kubernetes, Bicep, ARM |
+| `converge` | Accepted with a warning and changes nothing: the tool converges either way | Ansible, Puppet, OpenVox, Chef, Salt, DSC, Kubernetes, Nomad, Bicep, ARM |
 | `replace` | Removed and made again from the document; the plan reports `adopt`. The author writes `adopt: replace` | Docker (Podman next) |
 | no | Refused before the plugin is asked | the rest |
 

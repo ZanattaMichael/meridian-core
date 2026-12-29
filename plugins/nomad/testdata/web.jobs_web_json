@@ -1,0 +1,44 @@
+{
+  "Job": {
+    "Datacenters": [
+      "dc1"
+    ],
+    "ID": "web",
+    "TaskGroups": [
+      {
+        "Count": 2,
+        "Name": "web",
+        "Networks": [
+          {
+            "DynamicPorts": [
+              {
+                "Label": "http",
+                "To": 80
+              }
+            ]
+          }
+        ],
+        "Tasks": [
+          {
+            "Config": {
+              "image": "nginx:1.27",
+              "ports": [
+                "http"
+              ]
+            },
+            "Driver": "docker",
+            "Name": "nginx",
+            "Templates": [
+              {
+                "ChangeMode": "restart",
+                "DestPath": "local/index.html",
+                "EmbeddedTmpl": "<h1>Managed by Meridian</h1>\n"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "Type": "service"
+  }
+}
