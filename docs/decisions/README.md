@@ -38,7 +38,7 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [Packer sits under infrastructure as code](0005-packer-is-infrastructure-as-code.md) | Categories | proposed |
 | [cloud-init sits under configuration management](0006-cloud-init-is-configuration-management.md) | Categories | proposed |
 | [Containerization accepts both document kinds](0007-containerization-accepts-both-kinds.md) | Categories | proposed |
-| [`compile`, `plan` and `apply` do not run compile rules](0008-compile-rules-are-a-separate-command.md) | Compile rules | proposed |
+| [`compile`, `plan` and `apply` do not run compile rules](0008-compile-rules-are-a-separate-command.md) | Compile rules | superseded by 0096 |
 | [`no-override` allows restating a value and `final` does not](0009-no-override-allows-restating.md) | Compile rules | proposed |
 | [Group and layer paths are case-sensitive](0010-group-paths-are-case-sensitive.md) | Compile rules | proposed |
 | [There is no central module index](0011-no-central-module-index.md) | Modules | proposed |
@@ -113,3 +113,4 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [The quick start uses the sign-in the shell already has](0084-the-quick-start-uses-the-sign-in-the-shell-already-has.md) | Operations | proposed |
 | [A directory given to a command is the workflow its documents make](0085-a-directory-given-to-a-command-is-the-workflow-its-documents-make.md) | Language | proposed |
 | [A cluster from infrastructure is reached as a cloud identity](0091-a-cluster-from-infrastructure-is-reached-as-a-cloud-identity.md) | Language | proposed |
+| [A Data document lays out the layers and how each key merges](0096-a-data-document-lays-out-the-layers-and-how-each-key-merges.md) | Language | proposed |

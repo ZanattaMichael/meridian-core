@@ -495,6 +495,23 @@ spec:
     assert_eq!(value["documents"][0]["secrets"][0]["state"], "missing");
     assert_eq!(value["unanswered"], Value::from(1));
 
+    let layered = repo_root().join("examples/data");
+    let explained = meridian(
+        &layered,
+        &[
+            "explain",
+            "data.nginx.port",
+            "layered-site",
+            "--data",
+            "layered-site.data.yaml",
+        ],
+    );
+    assert!(explained.status.success(), "{}", stderr(&explained));
+    let value = object(&explained, "explain");
+    assert_eq!(value["value"], Value::from(443));
+    assert_eq!(value["merge"], "deep");
+    assert_eq!(value["layers"][0]["layer"], "common");
+
     let rules = repo_root().join("examples/compile-rules");
     let web01 = [
         "rules",

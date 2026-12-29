@@ -32,6 +32,7 @@ meridian lab      run <file> [--filter AXIS=VALUE] [--junit FILE] [--keep] | lis
 meridian lab      sweep [--older-than DURATION] [--by-tag --provider NAME... [--region NAME... | --all-regions] [--project ID]... [--run RUN]...]
 meridian lab      fault <file> --environment TEST [--case NAME] [--keep]
 meridian test     [<files>...] [--case TEXT] [--junit FILE] [--keep]
+meridian explain  <key> [<files>...] [--data FILE] [--set KEY=VALUE]
 meridian rules check --hierarchy FILE [--rules FILE] [--require-rules] [--data FILE] [--set KEY=VALUE]
 meridian fmt      <paths>... [--check] [--keep-order]
 meridian lint     <paths>... [--data FILE] [--set KEY=VALUE] [--state-dir DIR] [--fix] [--strict] [--json]
@@ -577,6 +578,21 @@ Languages are `supported`, `deprecated since …` or `removed in …`; `lockfile
 [`meridian.lock`](modules.md#the-lockfile). `--version` prints the first line
 ([compatibility](compatibility.md)).
 
+### `explain`
+
+Shows the value the layered data gives a key and what each layer that sets it holds, least
+specific first, loading no plugin. The layers are those of the [`Data` document](dsl/data.md)
+among the files; with none, the `--data` files and `--set`.
+
+```
+$ meridian explain data.nginx.port examples/data/layered-site --set env=prod --set node=web07
+data.nginx.port = 443    merge: deep
+  common       data/common.yaml            80
+  environment  data/environment/prod.yaml  443
+```
+
+A key no layer sets is an error.
+
 ### `rules check`
 
 Checks a hierarchy's layers against its [compile rules](compile-rules.md), loading no
@@ -588,7 +604,8 @@ error: compile rules: 1 violation; nothing was compiled
   - [meridian/protect-variables] layer "node/web01.yaml" (team) changes "variables.Region", which layer "common.yaml" (organization) set
 ```
 
-Rules come from `rules.yaml` beside the hierarchy, or `--rules`. `--require-rules` makes a
+`--hierarchy` takes a `hierarchy.yaml` or a [`Data` document](dsl/data.md). Rules come from
+`rules.yaml` beside the hierarchy, or `--rules`. `--require-rules` makes a
 missing file an error. `--data` and `--set` are checked as `(command line)` layers
 ([details](compile-rules.md#running-the-check)).
 

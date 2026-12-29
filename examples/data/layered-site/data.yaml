@@ -1,0 +1,28 @@
+# The layers of this site's data and how each key merges, as Datum.yml
+# does for Datum (decision 0096). Least specific first: a later layer wins.
+#
+#   meridian compile examples/data/layered-site --set env=prod --set node=web07
+#   meridian explain data.nginx.port examples/data/layered-site \
+#     --set env=prod --set node=web07
+apiVersion: meridian/v1
+kind: Data
+metadata:
+  name: site
+spec:
+  layers:
+    - name: common
+      path: data/common.yaml
+    - name: environment
+      path: data/environment/%{env}.yaml
+    # Most machines have no file of their own.
+    - name: node
+      path: data/node/%{node}.yaml
+      optional: true
+  merge:
+    default: replace
+    keys:
+      nginx:
+        strategy: deep
+      packages:
+        strategy: append
+        unique: true

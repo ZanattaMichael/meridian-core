@@ -1322,7 +1322,7 @@ fn an_unknown_strategy_in_a_rule_is_an_error_not_a_rule_nothing_can_meet() {
     match enforce(&r, &h, &Scope::new(), &loader(&layers), &[]) {
         Err(Refusal::Error(e)) => assert_eq!(
             e.to_string(),
-            "rule \"m\": allow: unknown merge strategy \"deep\" (expected one of: first-found, deep-merge, unique-array-merge)"
+            "rule \"m\": allow: unknown merge strategy \"deep\" (expected one of: first-found, deep-merge, unique-array-merge, append)"
         ),
         other => panic!("{other:?}"),
     }

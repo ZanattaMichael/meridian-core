@@ -218,34 +218,7 @@ fn run_case(
     bundle
         .validate()
         .map_err(|e| format!("the documents are not valid: {e}"))?;
-    let mut data = Data::new();
-    let mut data_files = file.data.clone();
-    data_files.extend(case.data.iter().cloned());
-    for path in (runner.resolve)(&data_files)? {
-        let shown = path.display().to_string();
-        let raw =
-            std::fs::read(&path).map_err(|e| format!("reading the data file {shown}: {e}"))?;
-        match meridian_ir::parse_value(&shown, &raw) {
-            Ok(Value::Map(map)) => data.extend(map),
-            Ok(Value::Null) => {}
-            Ok(other) => {
-                return Err(format!(
-                    "the data file {shown} must hold a mapping of names to values, and it holds {}",
-                    other.describe()
-                ))
-            }
-            Err(e) => return Err(e.to_string()),
-        }
-    }
-    let reserved = meridian_ir::RESERVED_DATA_KEY;
-    if data.contains_key(reserved) {
-        return Err(format!(
-            "a data file sets {reserved}, which is Meridian's own key: meridian test gives each \
-             case its run id"
-        ));
-    }
-    merge_into(&mut data, &file.set);
-    merge_into(&mut data, &case.set);
+    let mut data = case_values(file, case, runner, &documents)?;
     let selector = match case.select.as_deref().or(file.select.as_deref()) {
         Some(text) => Selector::parse(text).map_err(|e| format!("select: {e}"))?,
         None => Selector::all(),
@@ -931,34 +904,8 @@ fn case_data(
     runner: &Runner<'_>,
     run_id: &str,
 ) -> Result<Data, String> {
-    let mut data = Data::new();
-    let mut data_files = file.data.clone();
-    data_files.extend(case.data.iter().cloned());
-    for path in (runner.resolve)(&data_files)? {
-        let shown = path.display().to_string();
-        let raw =
-            std::fs::read(&path).map_err(|e| format!("reading the data file {shown}: {e}"))?;
-        match meridian_ir::parse_value(&shown, &raw) {
-            Ok(Value::Map(map)) => data.extend(map),
-            Ok(Value::Null) => {}
-            Ok(other) => {
-                return Err(format!(
-                    "the data file {shown} must hold a mapping of names to values, and it holds {}",
-                    other.describe()
-                ))
-            }
-            Err(e) => return Err(e.to_string()),
-        }
-    }
-    let reserved = meridian_ir::RESERVED_DATA_KEY;
-    if data.contains_key(reserved) {
-        return Err(format!(
-            "a data file sets {reserved}, which is Meridian's own key: meridian test gives each \
-             case its run id"
-        ));
-    }
-    merge_into(&mut data, &file.set);
-    merge_into(&mut data, &case.set);
+    let documents = (runner.resolve)(&file.documents)?;
+    let mut data = case_values(file, case, runner, &documents)?;
     meridian_ir::set_run_id(&mut data, run_id);
     Ok(data)
 }
@@ -1367,4 +1314,114 @@ fn fault_run(
     }
     ran.phase("destroy", started, failures);
     Ok(ran)
+}
+
+/// The data a case runs with, before its run id: the file's and the case's
+/// data files read in order, then the file's and the case's `set` merged
+/// over them. When the documents hold a `Data` document, its layers come
+/// first and its compile rules are checked over all of it (decision 0096).
+fn case_values(
+    file: &TestFile,
+    case: &Case,
+    runner: &Runner<'_>,
+    documents: &[PathBuf],
+) -> Result<Data, String> {
+    let mut data_files = file.data.clone();
+    data_files.extend(case.data.iter().cloned());
+    let data_files = (runner.resolve)(&data_files)?;
+    let mut set = file.set.clone();
+    merge_into(&mut set, &case.set);
+    let reserved = meridian_ir::RESERVED_DATA_KEY;
+    let refuse = |what: &str| {
+        format!(
+            "{what} sets {reserved}, which is Meridian's own key: meridian test gives each \
+             case its run id"
+        )
+    };
+    let mut layers = Vec::new();
+    // A layer path reads a top-level text, number or true/false value of the
+    // data files, then of the case's set, as %{KEY}.
+    let mut scope = meridian_resolve::Scope::new();
+    for path in &data_files {
+        let shown = path.display().to_string();
+        let raw = std::fs::read(path).map_err(|e| format!("reading the data file {shown}: {e}"))?;
+        let values = match meridian_ir::parse_value(&shown, &raw) {
+            Ok(Value::Map(map)) => map,
+            Ok(Value::Null) => Data::new(),
+            Ok(other) => {
+                return Err(format!(
+                    "the data file {shown} must hold a mapping of names to values, and it holds {}",
+                    other.describe()
+                ))
+            }
+            Err(e) => return Err(e.to_string()),
+        };
+        if values.contains_key(reserved) {
+            return Err(refuse("a data file"));
+        }
+        for (key, value) in &values {
+            if let Some(text) = scope_text(value) {
+                scope.insert(key.clone(), text);
+            }
+        }
+        layers.push(meridian_rules::Layer::command_line(shown, values));
+    }
+    let mut found = Vec::new();
+    for path in documents {
+        let shown = path.display().to_string();
+        let Ok(raw) = std::fs::read(path) else {
+            continue;
+        };
+        for document in meridian_rules::data_documents(&shown, &raw).map_err(|e| e.to_string())? {
+            found.push((path.clone(), document));
+        }
+    }
+    if found.len() > 1 {
+        return Err(format!(
+            "the documents hold {} Data documents; give one",
+            found.len()
+        ));
+    }
+    let Some((path, document)) = found.pop() else {
+        let mut data = Data::new();
+        for layer in layers {
+            data.extend(layer.data);
+        }
+        merge_into(&mut data, &set);
+        return Ok(data);
+    };
+    for (key, value) in &set {
+        if let Some(text) = scope_text(value) {
+            scope.insert(key.clone(), text);
+        }
+    }
+    if !set.is_empty() {
+        layers.push(meridian_rules::Layer::set("set", set));
+    }
+    let root = match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    let files = meridian_rules::Files {
+        hierarchy: path.clone(),
+        ..meridian_rules::Files::default()
+    };
+    let checked = meridian_rules::check_data(&files, &document, &root, &scope, &layers)
+        .map_err(|refusal| refusal.to_string())?;
+    if let Some(layer) = checked.loaded.layers.iter().find(|layer| {
+        layer.origin == meridian_rules::Origin::Hierarchy && layer.data.contains_key(reserved)
+    }) {
+        return Err(refuse(&format!("the data layer {:?}", layer.path)));
+    }
+    Ok(checked.loaded.resolved.data)
+}
+
+/// A data value as a layer path reads it: text as it is, a number or
+/// true/false as written; anything else is not readable there.
+fn scope_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Int(_) | Value::Float(_) | Value::Bool(_) => Some(value.canonical()),
+        _ => None,
+    }
 }

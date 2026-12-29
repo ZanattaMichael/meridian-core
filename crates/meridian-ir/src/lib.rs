@@ -24,7 +24,7 @@ pub use condition::{prune, Condition, Data};
 pub use error::{Error, ErrorList, Position};
 pub use meridian_value::{canonical_map, PlacedEscape, Value};
 pub use migrate::{migrate, Decisions, MigrateError, Migrated, Step, STEPS};
-pub use parse::{parse, parse_file, parse_stream, parse_value};
+pub use parse::{parse, parse_file, parse_stream, parse_value, DATA_KIND};
 pub use resolve::{
     check_run_id, resolve, resolve_for, resolve_with, resolved_labels, set_run_id, Removed,
     Resolution, Secrets, RESERVED_DATA_KEY,

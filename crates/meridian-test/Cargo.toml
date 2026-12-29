@@ -13,6 +13,8 @@ meridian-expr = { path = "../meridian-expr" }
 meridian-ir = { path = "../meridian-ir" }
 meridian-orchestrator = { path = "../meridian-orchestrator" }
 meridian-plugin-host = { path = "../meridian-plugin-host" }
+meridian-resolve = { path = "../meridian-resolve" }
+meridian-rules = { path = "../meridian-rules" }
 meridian-sdk = { path = "../meridian-sdk" }
 meridian-value = { path = "../meridian-value" }
 serde_json = { workspace = true }

@@ -1,0 +1,4 @@
+# The environment and the machine examples/data/layered-site is compiled
+# for. The Data document's layer paths read them as %{env} and %{node}.
+env: prod
+node: web07

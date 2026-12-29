@@ -5,6 +5,13 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- Layered data: a [`Data` document](dsl/data.md) lists the layers, least specific first, and
+  how each key merges (`replace`, `deep`, `append`, `append` with `unique`), as Datum's
+  `Datum.yml` does. `compile`, `plan`, `apply`, `inspect` and `meridian test` merge its layers
+  under `--data` and `--set` and check the compile rules beside it.
+  [`meridian explain KEY`](cli.md#explain) shows each layer's value. `--hierarchy` on
+  `rules check` takes a Data document. Without one, data merges as before (issue 448 part 1,
+  decision 0096).
 - New common infrastructure type `kubernetesCluster`: EKS, AKS and GKE with node pools, a
   version, a subnet and a private API, on Terraform, OpenTofu, CloudFormation, Bicep, ARM and
   Pulumi (AWS, Azure). It promises `endpoint`, `ca`, `name` and `location`

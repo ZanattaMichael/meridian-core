@@ -47,7 +47,7 @@ impl MergePlan for meridian_resolve::Hierarchy {
         match strategy_of(self, &path[0]) {
             Strategy::FirstFound => MergeKind::Replace,
             Strategy::DeepMerge => MergeKind::Deep,
-            Strategy::UniqueArrayMerge => MergeKind::Append,
+            Strategy::UniqueArrayMerge | Strategy::Append => MergeKind::Append,
         }
     }
 
@@ -61,6 +61,7 @@ impl MergePlan for meridian_resolve::Hierarchy {
             Strategy::FirstFound,
             Strategy::DeepMerge,
             Strategy::UniqueArrayMerge,
+            Strategy::Append,
         ]
         .iter()
         .map(|s| s.as_str().to_owned())
