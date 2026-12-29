@@ -113,3 +113,4 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [The quick start uses the sign-in the shell already has](0084-the-quick-start-uses-the-sign-in-the-shell-already-has.md) | Operations | proposed |
 | [A directory given to a command is the workflow its documents make](0085-a-directory-given-to-a-command-is-the-workflow-its-documents-make.md) | Language | proposed |
 | [A Data document lays out the layers and how each key merges](0096-a-data-document-lays-out-the-layers-and-how-each-key-merges.md) | Language | proposed |
+| [Merge rules reach any path](0097-merge-rules-reach-any-path.md) | Language | proposed |

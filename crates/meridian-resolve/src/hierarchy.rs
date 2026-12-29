@@ -19,8 +19,16 @@ pub enum Strategy {
     /// the first occurrence in priority order.
     UniqueArrayMerge,
     /// Concatenates arrays from every layer in priority order, lowest
-    /// first, keeping repeats.
+    /// first, keeping repeats. Mappings merge key by key; anything else is
+    /// replaced.
     Append,
+    /// As `Append`, with the nearer layer's items first.
+    Prepend,
+    /// Lists of mappings: items with the same value of the rule's key field
+    /// are merged, the others added. Mappings merge key by key.
+    MergeByKey,
+    /// A key set in more than one layer is an error naming both.
+    Forbid,
 }
 
 impl Strategy {
@@ -30,6 +38,9 @@ impl Strategy {
             Strategy::DeepMerge => "deep-merge",
             Strategy::UniqueArrayMerge => "unique-array-merge",
             Strategy::Append => "append",
+            Strategy::Prepend => "prepend",
+            Strategy::MergeByKey => "merge-by-key",
+            Strategy::Forbid => "forbid",
         }
     }
 
@@ -39,8 +50,11 @@ impl Strategy {
             "deep-merge" => Ok(Strategy::DeepMerge),
             "unique-array-merge" => Ok(Strategy::UniqueArrayMerge),
             "append" => Ok(Strategy::Append),
+            "prepend" => Ok(Strategy::Prepend),
+            "merge-by-key" => Ok(Strategy::MergeByKey),
+            "forbid" => Ok(Strategy::Forbid),
             other => Err(format!(
-                "unknown merge strategy {other:?} (expected \"first-found\", \"deep-merge\", \"unique-array-merge\" or \"append\")"
+                "unknown merge strategy {other:?} (expected \"first-found\", \"deep-merge\", \"unique-array-merge\", \"append\", \"prepend\", \"merge-by-key\" or \"forbid\")"
             )),
         }
     }
@@ -61,13 +75,35 @@ pub struct KeyRule {
     /// Without it, object elements are deduplicated by their whole canonical
     /// value, which is rarely what an author wants. Empty when unset.
     pub dedup_key: String,
+    /// Repeated list items are removed, the first kept.
+    pub unique: bool,
+    /// A list of mappings is ordered by this field after merging. Empty when
+    /// unset.
+    pub sort_by: String,
+    /// A nearer `null` deletes the key instead of setting it.
+    pub nulls_remove: bool,
+    /// Once a layer sets the key, a nearer layer may not change it. Applies
+    /// to the key itself, not to what is beneath it.
+    pub is_final: bool,
+}
+
+/// The rule that governs one path once inheritance is applied: the most
+/// specific rule for the path, or else its parent's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Effective {
+    pub strategy: Strategy,
+    pub key: String,
+    pub unique: bool,
+    pub sort_by: String,
+    pub nulls_remove: bool,
+    pub is_final: bool,
 }
 
 impl KeyRule {
     pub fn new(strategy: Strategy) -> Self {
         KeyRule {
             strategy: Some(strategy),
-            dedup_key: String::new(),
+            ..KeyRule::default()
         }
     }
 
@@ -102,6 +138,9 @@ pub struct Hierarchy {
     pub paths: Vec<String>,
     pub default: KeyRule,
     pub keys: BTreeMap<String, KeyRule>,
+    /// Rules for paths inside a key, outermost segment first; `*` matches
+    /// any one segment. Written only by a `Data` document.
+    pub patterns: Vec<(Vec<String>, KeyRule)>,
     pub strictness: Strictness,
 }
 
@@ -178,13 +217,69 @@ impl Hierarchy {
         Ok(h)
     }
 
-    /// The merge rule governing a top-level key.
-    pub(crate) fn rule_for(&self, key: &str) -> (Strategy, &str) {
-        let default = self.default.strategy.unwrap_or_default();
-        match self.keys.get(key) {
-            Some(rule) => (rule.strategy.unwrap_or(default), &rule.dedup_key),
-            None => (default, &self.default.dedup_key),
+    /// The rule written for exactly this path: a top-level key's own, or the
+    /// most specific pattern of the same length. Between two patterns, the
+    /// first segment where they differ decides: a name beats `*`.
+    pub fn rule_at(&self, path: &[String]) -> Option<&KeyRule> {
+        if path.len() == 1 {
+            if let Some(rule) = self.keys.get(&path[0]) {
+                return Some(rule);
+            }
         }
+        let mut best: Option<&(Vec<String>, KeyRule)> = None;
+        for candidate in &self.patterns {
+            let (pattern, _) = candidate;
+            if pattern.len() != path.len()
+                || !pattern.iter().zip(path).all(|(p, s)| p == "*" || p == s)
+            {
+                continue;
+            }
+            best = match best {
+                None => Some(candidate),
+                Some(current) => {
+                    let more_specific = pattern
+                        .iter()
+                        .zip(&current.0)
+                        .find(|(a, b)| a != b)
+                        .is_some_and(|(a, _)| a != "*");
+                    Some(if more_specific { candidate } else { current })
+                }
+            };
+        }
+        best.map(|(_, rule)| rule)
+    }
+
+    /// The rule that governs `path`: the default, then each enclosing path's
+    /// own rule in turn, the innermost last. `final` belongs to the path that
+    /// names it only.
+    pub fn effective(&self, path: &[String]) -> Effective {
+        let default = self.default.strategy.unwrap_or_default();
+        let mut eff = Effective {
+            strategy: default,
+            key: self.default.dedup_key.clone(),
+            unique: self.default.unique,
+            sort_by: self.default.sort_by.clone(),
+            nulls_remove: self.default.nulls_remove,
+            is_final: false,
+        };
+        for end in 1..=path.len() {
+            if let Some(rule) = self.rule_at(&path[..end]).filter(|r| r.strategy.is_none()) {
+                // A rule that only sets `final` keeps the strategy above it.
+                eff.is_final = rule.is_final && end == path.len();
+            } else if let Some(rule) = self.rule_at(&path[..end]) {
+                eff = Effective {
+                    strategy: rule.strategy.unwrap_or(default),
+                    key: rule.dedup_key.clone(),
+                    unique: rule.unique,
+                    sort_by: rule.sort_by.clone(),
+                    nulls_remove: rule.nulls_remove,
+                    is_final: rule.is_final && end == path.len(),
+                };
+            } else {
+                eff.is_final = false;
+            }
+        }
+        eff
     }
 
     /// Reports configuration errors in the hierarchy itself, independently of

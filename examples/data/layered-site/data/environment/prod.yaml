@@ -1,3 +1,4 @@
+allowFrom: [192.0.2.0/24]
 nginx:
   port: 443
 packages: [certbot]

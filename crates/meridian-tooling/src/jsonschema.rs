@@ -99,11 +99,13 @@ fn data_document() -> Value {
     let strategy = json!({
         "type": "object",
         "properties": {
-            "strategy": { "enum": ["replace", "deep", "append"] },
+            "strategy": { "enum": ["replace", "deep", "append", "prepend", "mergeByKey", "forbid"] },
             "unique": { "type": "boolean" },
-            "key": { "type": "string" }
+            "key": { "type": "string" },
+            "sortBy": { "type": "string" },
+            "nulls": { "enum": ["keep", "remove"] },
+            "final": { "type": "boolean" }
         },
-        "required": ["strategy"],
         "additionalProperties": false
     });
     json!({
@@ -143,7 +145,7 @@ fn data_document() -> Value {
                     "merge": {
                         "type": "object",
                         "properties": {
-                            "default": { "enum": ["replace", "deep", "append"] },
+                            "default": { "enum": ["replace", "deep", "append", "prepend", "forbid"] },
                             "keys": { "type": "object", "additionalProperties": strategy }
                         },
                         "additionalProperties": false

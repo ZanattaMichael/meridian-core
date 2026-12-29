@@ -9,7 +9,9 @@ use std::path::Path;
 
 use meridian_ir::Value;
 
-use crate::hierarchy::{fields, string, Hierarchy, KeyRule, Scope, Strategy, Strictness};
+use crate::hierarchy::{
+    fields, string, Effective, Hierarchy, KeyRule, Scope, Strategy, Strictness,
+};
 use crate::resolve::{Data, Error, FsLoader, Kind, LoadError, Loader};
 
 pub use meridian_ir::DATA_KIND;
@@ -177,6 +179,11 @@ impl DataDocument {
         )?;
         if let Some(v) = merge.get("default").filter(|v| **v != Value::Null) {
             let text = string(v, "spec.merge.default")?;
+            if text == "mergeByKey" {
+                return Err(
+                    "spec.merge.default: mergeByKey needs a key, so it is given per key".to_owned(),
+                );
+            }
             hierarchy.default = rule(
                 &Value::Map(BTreeMap::from([(
                     "strategy".to_owned(),
@@ -194,13 +201,17 @@ impl DataDocument {
             })?;
             for (key, value) in map {
                 let at = format!("spec.merge.keys.{key}");
-                if key.contains(['.', '*']) {
-                    return Err(format!(
-                        "{at}: a rule for a key inside a mapping is not supported yet; give a \
-                         top-level key, and `deep` to merge what is beneath it"
-                    ));
+                let path: Vec<String> = key.split('.').map(str::to_owned).collect();
+                if path.iter().any(String::is_empty) {
+                    return Err(format!("{at}: a key path has an empty part between dots"));
                 }
-                hierarchy.keys.insert(key.clone(), rule(value, &at)?);
+                let rule = rule(value, &at)?;
+                match path.as_slice() {
+                    [one] if one != "*" => {
+                        hierarchy.keys.insert(one.clone(), rule);
+                    }
+                    _ => hierarchy.patterns.push((path, rule)),
+                }
             }
         }
         let rules = match spec.get("rules") {
@@ -272,53 +283,119 @@ impl DataDocument {
     }
 }
 
-/// One `spec.merge` rule: `strategy` (`replace`, `deep` or `append`), with
-/// `unique` and `key` for `append`.
+/// One `spec.merge` rule: `strategy` (`replace`, `deep`, `append`,
+/// `prepend`, `mergeByKey` or `forbid`), with `unique`, `key`, `sortBy`,
+/// `nulls` and `final`.
 fn rule(value: &Value, at: &str) -> Result<KeyRule, String> {
-    let map = fields(value, at, &["strategy", "unique", "key"])?;
-    let strategy = match map.get("strategy") {
-        Some(v) => string(v, &format!("{at}.strategy"))?,
-        None => return Err(format!("{at}.strategy: missing required field")),
-    };
-    let unique = match map.get("unique") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(other) => {
-            return Err(format!(
-                "{at}.unique: expected true or false, found {}",
+    let map = fields(
+        value,
+        at,
+        &["strategy", "unique", "key", "sortBy", "nulls", "final"],
+    )?;
+    let flag = |name: &str| -> Result<bool, String> {
+        match map.get(name) {
+            None | Some(Value::Null) => Ok(false),
+            Some(Value::Bool(b)) => Ok(*b),
+            Some(other) => Err(format!(
+                "{at}.{name}: expected true or false, found {}",
                 other.describe()
-            ))
+            )),
         }
     };
-    let key = match map.get("key") {
-        None | Some(Value::Null) => String::new(),
-        Some(v) => string(v, &format!("{at}.key"))?,
+    let text = |name: &str| -> Result<String, String> {
+        match map.get(name) {
+            None | Some(Value::Null) => Ok(String::new()),
+            Some(v) => string(v, &format!("{at}.{name}")),
+        }
     };
-    if strategy != "append" && (unique || !key.is_empty()) {
-        return Err(format!("{at}: unique and key go with strategy append"));
+    let strategy = text("strategy")?;
+    let unique = flag("unique")?;
+    let key = text("key")?;
+    let sort_by = text("sortBy")?;
+    let is_final = flag("final")?;
+    let nulls_remove = match text("nulls")?.as_str() {
+        "" | "keep" => false,
+        "remove" => true,
+        other => return Err(format!("{at}.nulls: {other:?} (expected keep or remove)")),
+    };
+    if strategy.is_empty() && !is_final {
+        return Err(format!("{at}.strategy: missing required field"));
     }
-    if !key.is_empty() && !unique {
+    let lists = ["append", "prepend", "mergeByKey"];
+    if (unique || !sort_by.is_empty()) && !lists.contains(&strategy.as_str()) {
         return Err(format!(
-            "{at}.key: names what makes two items one, so it goes with unique: true"
+            "{at}: unique and sortBy go with strategy append, prepend or mergeByKey"
+        ));
+    }
+    if strategy == "mergeByKey" && key.is_empty() {
+        return Err(format!(
+            "{at}.key: mergeByKey needs the field that makes two items one"
+        ));
+    }
+    if !key.is_empty() && strategy != "mergeByKey" && !unique {
+        return Err(format!(
+            "{at}.key: names what makes two items one, so it goes with unique: true or \
+             mergeByKey"
         ));
     }
     let strategy = match strategy.as_str() {
-        "replace" => Strategy::FirstFound,
-        "deep" => Strategy::DeepMerge,
-        "append" if unique => Strategy::UniqueArrayMerge,
-        "append" => Strategy::Append,
-        "prepend" | "mergeByKey" | "forbid" => {
-            return Err(format!(
-                "{at}.strategy: {strategy} is not supported yet (expected replace, deep or append)"
-            ))
-        }
+        "" => None,
+        "replace" => Some(Strategy::FirstFound),
+        "deep" => Some(Strategy::DeepMerge),
+        "append" => Some(Strategy::Append),
+        "prepend" => Some(Strategy::Prepend),
+        "mergeByKey" => Some(Strategy::MergeByKey),
+        "forbid" => Some(Strategy::Forbid),
         other => {
             return Err(format!(
-                "{at}.strategy: unknown strategy {other:?} (expected replace, deep or append)"
+                "{at}.strategy: unknown strategy {other:?} (expected replace, deep, append, \
+                 prepend, mergeByKey or forbid)"
             ))
         }
     };
-    Ok(KeyRule::new(strategy).with_dedup_key(&key))
+    Ok(KeyRule {
+        strategy,
+        dedup_key: key,
+        unique,
+        sort_by,
+        nulls_remove,
+        is_final,
+    })
+}
+
+/// A strategy as a `Data` document writes it.
+pub fn strategy_name(strategy: Strategy) -> &'static str {
+    match strategy {
+        Strategy::FirstFound => "replace",
+        Strategy::DeepMerge => "deep",
+        Strategy::UniqueArrayMerge => "append, unique",
+        Strategy::Append => "append",
+        Strategy::Prepend => "prepend",
+        Strategy::MergeByKey => "mergeByKey",
+        Strategy::Forbid => "forbid",
+    }
+}
+
+/// The rule a key path merges by, as `meridian explain` shows it:
+/// `append, unique, sortBy: priority, final`.
+pub fn describe(rule: &Effective) -> String {
+    let mut parts = vec![strategy_name(rule.strategy).to_owned()];
+    if rule.unique && rule.strategy != Strategy::UniqueArrayMerge {
+        parts.push("unique".to_owned());
+    }
+    if !rule.key.is_empty() {
+        parts.push(format!("key: {}", rule.key));
+    }
+    if !rule.sort_by.is_empty() {
+        parts.push(format!("sortBy: {}", rule.sort_by));
+    }
+    if rule.nulls_remove {
+        parts.push("nulls: remove".to_owned());
+    }
+    if rule.is_final {
+        parts.push("final".to_owned());
+    }
+    parts.join(", ")
 }
 
 /// Serves a data document's layers: inline values from memory, files from
@@ -350,5 +427,12 @@ impl Loader for DataLoader {
             ))),
             other => other,
         }
+    }
+
+    fn label(&self, path: &str) -> String {
+        self.names
+            .get(path)
+            .cloned()
+            .unwrap_or_else(|| format!("{path:?}"))
     }
 }

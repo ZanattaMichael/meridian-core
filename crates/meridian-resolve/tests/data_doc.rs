@@ -43,7 +43,8 @@ fn the_strategies_map_onto_the_engine() {
     assert_eq!(h.default.strategy, Some(Strategy::DeepMerge));
     assert_eq!(h.keys["a"].strategy, Some(Strategy::FirstFound));
     assert_eq!(h.keys["b"].strategy, Some(Strategy::Append));
-    assert_eq!(h.keys["c"].strategy, Some(Strategy::UniqueArrayMerge));
+    assert_eq!(h.keys["c"].strategy, Some(Strategy::Append));
+    assert!(h.keys["c"].unique);
     assert_eq!(h.keys["d"].dedup_key, "name");
     assert_eq!(h.strictness, Strictness::Lenient);
 }
@@ -114,9 +115,14 @@ fn mistakes_are_refused_with_where_they_are() {
         ("spec: {layers: [{path: a.yaml}]}", "spec.layers[0].name: missing required field"),
         ("spec: {layers: [{name: 'a b', path: a.yaml}]}", "must be letters, digits, - and _"),
         ("spec: {layers: [{name: a, values: {x: 1}, optional: true}]}", "a values layer is always there"),
-        ("spec: {layers: [{name: a, path: a.yaml}], merge: {keys: {x: {strategy: deep, unique: true}}}}", "unique and key go with strategy append"),
-        ("spec: {layers: [{name: a, path: a.yaml}], merge: {keys: {x: {strategy: append, key: id}}}}", "goes with unique: true"),
+        ("spec: {layers: [{name: a, path: a.yaml}], merge: {keys: {x: {strategy: deep, unique: true}}}}", "unique and sortBy go with strategy append, prepend or mergeByKey"),
+        ("spec: {layers: [{name: a, path: a.yaml}], merge: {keys: {x: {strategy: append, key: id}}}}", "goes with unique: true or mergeByKey"),
         ("spec: {layers: [{name: a, path: a.yaml}], merge: {default: sideways}}", "unknown strategy \"sideways\""),
+        ("spec: {layers: [{name: a, path: a.yaml}], merge: {default: mergeByKey}}", "mergeByKey needs a key, so it is given per key"),
+        ("spec: {layers: [{name: a, path: a.yaml}], merge: {keys: {x: {strategy: mergeByKey}}}}", "mergeByKey needs the field"),
+        ("spec: {layers: [{name: a, path: a.yaml}], merge: {keys: {x: {strategy: append, nulls: drop}}}}", "expected keep or remove"),
+        ("spec: {layers: [{name: a, path: a.yaml}], merge: {keys: {'a..b': {strategy: deep}}}}", "empty part between dots"),
+        ("spec: {layers: [{name: a, path: a.yaml}], merge: {keys: {x: {unique: true}}}}", "strategy: missing required field"),
         ("spec: {layers: [{name: a, path: a.yaml}, {name: b, path: a.yaml}]}", ""),
     ];
     for (spec, expected) in cases {
@@ -139,4 +145,198 @@ fn mistakes_are_refused_with_where_they_are() {
         .unwrap_err()
         .to_string();
     assert!(e.contains("apiVersion: expected meridian/v1"), "{e}");
+}
+
+/// Resolves inline layers with `merge` as the document's `spec.merge`.
+fn merged(layers: &[&str], merge: &str) -> Result<Data, String> {
+    let layers: Vec<String> = layers
+        .iter()
+        .enumerate()
+        .map(|(i, values)| format!("    - {{name: l{i}, values: {values}}}\n"))
+        .collect();
+    let d = doc(&format!(
+        "spec:\n  layers:\n{}  merge:\n{merge}",
+        layers.concat()
+    ))?;
+    let loader = d
+        .loader(Path::new("."), &Scope::new())
+        .map_err(|e| e.to_string())?;
+    resolve(&d.hierarchy, &Scope::new(), &loader)
+        .map(|r| r.data)
+        .map_err(|e| e.to_string())
+}
+
+#[test]
+fn prepend_puts_the_nearer_layer_first() {
+    let data = merged(
+        &["{path: [/usr/bin, /bin]}", "{path: [/opt/bin, /bin]}"],
+        "    keys: {path: {strategy: prepend, unique: true}}\n",
+    )
+    .unwrap();
+    assert_eq!(data["path"], v("[/opt/bin, /bin, /usr/bin]"));
+}
+
+#[test]
+fn merge_by_key_merges_matching_items_and_keeps_the_rest() {
+    let data = merged(
+        &[
+            "{users: [{name: ann, shell: /bin/sh, groups: [a]}, {name: bob, shell: /bin/sh}]}",
+            "{users: [{name: ann, shell: /bin/bash}, {name: cy, shell: /bin/zsh}]}",
+        ],
+        "    keys: {users: {strategy: mergeByKey, key: name}}\n",
+    )
+    .unwrap();
+    assert_eq!(
+        data["users"],
+        v(
+            "[{name: ann, shell: /bin/bash, groups: [a]}, {name: bob, shell: /bin/sh}, \
+           {name: cy, shell: /bin/zsh}]"
+        )
+    );
+}
+
+#[test]
+fn sort_by_orders_the_merged_list() {
+    let data = merged(
+        &[
+            "{rules: [{name: ssh, priority: 200}]}",
+            "{rules: [{name: web, priority: 100}, {name: ssh, priority: 200}]}",
+        ],
+        "    keys: {rules: {strategy: append, unique: true, key: name, sortBy: priority}}\n",
+    )
+    .unwrap();
+    assert_eq!(
+        data["rules"],
+        v("[{name: web, priority: 100}, {name: ssh, priority: 200}]")
+    );
+}
+
+#[test]
+fn key_paths_and_wildcards_set_a_rule_below_the_top() {
+    let data = merged(
+        &[
+            "{services: {web: {ports: [80], env: {A: 1}}, db: {ports: [5432]}}}",
+            "{services: {web: {ports: [443], env: {B: 2}}, db: {ports: [5433]}}}",
+        ],
+        "    default: deep\n    keys:\n      'services.*.ports': {strategy: append}\n      \
+         'services.db.ports': {strategy: replace}\n",
+    )
+    .unwrap();
+    assert_eq!(
+        data["services"],
+        v("{web: {ports: [80, 443], env: {A: 1, B: 2}}, db: {ports: [5433]}}")
+    );
+}
+
+#[test]
+fn directives_override_the_strategy_for_one_value() {
+    let data = merged(
+        &[
+            "{packages: [curl, vim], ntp: {servers: [a, b], drift: x}, motd: hi}",
+            "{packages: {$replace: [nginx]}, ntp: {servers: {$prepend: [z]}, drift: {$unset: true}}, \
+             motd: {$unset: true}}",
+        ],
+        "    default: deep\n    keys: {packages: {strategy: append}}\n",
+    )
+    .unwrap();
+    assert_eq!(data["packages"], v("[nginx]"));
+    assert_eq!(data["ntp"], v("{servers: [z, a, b]}"));
+    assert!(!data.contains_key("motd"));
+}
+
+#[test]
+fn nulls_remove_drops_keys_a_layer_sets_to_null() {
+    let data = merged(
+        &["{site: {a: 1, b: 2}}", "{site: {b: null}}"],
+        "    default: deep\n    keys: {site: {strategy: deep, nulls: remove}}\n",
+    )
+    .unwrap();
+    assert_eq!(data["site"], v("{a: 1}"));
+}
+
+#[test]
+fn forbid_and_final_refuse_a_second_layer() {
+    let e = merged(
+        &["{owner: ann}", "{owner: bob}"],
+        "    keys: {owner: {strategy: forbid}}\n",
+    )
+    .unwrap_err();
+    assert!(
+        e.contains("owner is set by layer l0 and by layer l1"),
+        "{e}"
+    );
+    let e = merged(
+        &["{tls: {version: '1.3'}}", "{tls: {version: '1.2'}}"],
+        "    default: deep\n    keys: {'tls.version': {final: true}}\n",
+    )
+    .unwrap_err();
+    assert!(
+        e.contains("tls.version is final: layer l1 changes what layer l0 set"),
+        "{e}"
+    );
+    // The same value again is no change.
+    merged(
+        &["{tls: {version: '1.3'}}", "{tls: {version: '1.3'}}"],
+        "    default: deep\n    keys: {'tls.version': {final: true}}\n",
+    )
+    .unwrap();
+}
+
+#[test]
+fn one_file_and_a_repository_merge_the_same() {
+    // The owner's rule: one self-contained file and a tree of files are
+    // both first-class. The same layers inline and on disk give one result.
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("data-doc-both-ways");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("a.yaml"), "users: [{name: ann, uid: 1}]\n").unwrap();
+    fs::write(dir.join("b.yaml"), "users: [{name: ann, shell: sh}]\n").unwrap();
+    let merge = "  merge: {keys: {users: {strategy: mergeByKey, key: name}}}\n";
+    let files = doc(&format!(
+        "spec:\n  layers: [{{name: a, path: a.yaml}}, {{name: b, path: b.yaml}}]\n{merge}"
+    ))
+    .unwrap();
+    let loader = files.loader(&dir, &Scope::new()).unwrap();
+    let from_files = resolve(&files.hierarchy, &Scope::new(), &loader)
+        .unwrap()
+        .data;
+    let inline = merged(
+        &[
+            "{users: [{name: ann, uid: 1}]}",
+            "{users: [{name: ann, shell: sh}]}",
+        ],
+        "    keys: {users: {strategy: mergeByKey, key: name}}\n",
+    )
+    .unwrap();
+    assert_eq!(from_files, inline);
+    assert_eq!(inline["users"], v("[{name: ann, uid: 1, shell: sh}]"));
+}
+
+#[test]
+fn explain_describes_the_rule_of_a_path() {
+    let d = doc("spec:
+  layers: [{name: a, path: a.yaml}]
+  merge:
+    default: deep
+    keys:
+      rules: {strategy: append, unique: true, key: name, sortBy: priority}
+      'tls.version': {final: true}
+      'nginx.tls.minimum': {final: true}
+      nginx: {strategy: replace}
+")
+    .unwrap();
+    let path = |p: &str| p.split('.').map(str::to_owned).collect::<Vec<_>>();
+    assert_eq!(
+        describe(&d.hierarchy.effective(&path("rules"))),
+        "append, unique, key: name, sortBy: priority"
+    );
+    assert_eq!(
+        describe(&d.hierarchy.effective(&path("tls.version"))),
+        "deep, final"
+    );
+    assert_eq!(describe(&d.hierarchy.effective(&path("tls"))), "deep");
+    assert_eq!(
+        describe(&d.hierarchy.effective(&path("nginx.tls.minimum"))),
+        "replace, final"
+    );
 }

@@ -17,14 +17,22 @@ spec:
         nginx:
           port: 80
           workers: 2
+        users:
+          - {name: deploy, uid: 1001, shell: /bin/sh}
     - name: production
       values:
         nginx:
           port: 443
+        users:
+          - {name: deploy, shell: /bin/bash}
   merge:
     keys:
       nginx:
         strategy: deep
+      # Items with the same name merge key by key (decision 0097).
+      users:
+        strategy: mergeByKey
+        key: name
 ---
 apiVersion: meridian/v1
 kind: ResourceSet
@@ -43,3 +51,8 @@ spec:
         content: |
           listen ${{ data.nginx.port }};
           worker_processes ${{ data.nginx.workers }};
+    - id: deploy_user
+      type: file
+      params:
+        path: /etc/${{ data.project }}/deploy.txt
+        content: "${{ data.users[0].name }}:${{ data.users[0].uid }}:${{ data.users[0].shell }}"
