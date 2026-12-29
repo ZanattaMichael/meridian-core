@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://github.com/ZanattaMichael/meridian-core/schemas/output/bug-report.schema.json",
   "title": "bug-report",
-  "description": "The archive that was written, and what is in it.",
+  "description": "The archive that was written, and what is in it; with --show, what it would hold, and nothing written.",
   "type": "object",
   "properties": {
     "command": {
@@ -20,7 +20,7 @@
     },
     "out": {
       "type": "string",
-      "description": "The archive written"
+      "description": "The archive written; absent with --show"
     },
     "files": {
       "type": "array",
@@ -32,16 +32,72 @@
     "bytes": {
       "type": "integer",
       "minimum": 0,
-      "description": "The archive's size"
+      "description": "The archive's size; absent with --show"
+    },
+    "shown": {
+      "type": "array",
+      "description": "With --show: each file the archive would hold, in full",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "text": {
+            "type": "string",
+            "description": "Its content, as text"
+          }
+        },
+        "required": [
+          "name",
+          "bytes",
+          "text"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
     "command",
     "ok",
     "run",
-    "out",
-    "files",
-    "bytes"
+    "files"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "required": [
+        "out",
+        "bytes"
+      ],
+      "not": {
+        "required": [
+          "shown"
+        ]
+      }
+    },
+    {
+      "required": [
+        "shown"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "out"
+            ]
+          },
+          {
+            "required": [
+              "bytes"
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

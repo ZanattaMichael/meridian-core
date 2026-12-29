@@ -5,6 +5,14 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- Quick start: `quickstart.sh` (a release file) installs Meridian, uses `terraform` or `tofu` or
+  installs OpenTofu, and runs two new commands. [`meridian init`](cli.md#init) writes a starter
+  project with one resource that costs nothing on AWS, Azure, Google Cloud or this machine,
+  reached with the sign-in the shell already has. [`meridian doctor`](cli.md#doctor) checks each
+  target's plugin and tool, the cloud sign-in and the state directory, read-only (issue 218,
+  part 1). Both say that logs stay on the machine. `meridian bug-report --show` prints what the
+  archive would hold and writes nothing; the archive writes the home directory `~`
+  ([quick start](../quickstart/quickstart.md)).
 - A plugin that hangs no longer hangs `meridian`: `emit` and `import` have a 120 s deadline,
   `export_schemas` 900 s, `outputs` 60 s, `identifiers` and `inspect` 600 s. Past it the call
   fails with one line naming the call, the target and the seconds waited; a failed `outputs`

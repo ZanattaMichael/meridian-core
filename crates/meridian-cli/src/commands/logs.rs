@@ -185,11 +185,14 @@ fn line_json(line: &Line) -> Json {
 
 /// Writes one archive of a run: its record and events, the tool output this
 /// machine kept, and the versions of meridian and of the plugins the run
-/// used. Everything in it is as it was kept, masked; nothing is sent.
+/// used. Everything in it is as it was kept, masked, with the home
+/// directory written `~`; nothing is sent. With `show`, what it would hold
+/// is printed and nothing is written.
 pub(crate) fn bug_report(
     state: &State,
     run: Option<&str>,
     out: Option<&Path>,
+    show: bool,
 ) -> Result<(), Failure> {
     let backend = backend(state)?;
     let record = find_run(backend.as_ref(), run)?;
@@ -222,6 +225,49 @@ pub(crate) fn bug_report(
         plugins_of(&state.plugins, &record).into_bytes(),
     ));
 
+    let home = ["HOME", "USERPROFILE"]
+        .iter()
+        .find_map(|name| std::env::var(name).ok().filter(|h| !h.trim().is_empty()));
+    if let Some(home) = home.filter(|h| h.len() > 1) {
+        for (_, content) in &mut files {
+            *content = without_home(content, &home);
+        }
+    }
+
+    if show {
+        if json_output() {
+            let shown: Vec<Json> = files
+                .iter()
+                .map(|(name, content)| {
+                    json!({ "name": name, "bytes": content.len(), "text": String::from_utf8_lossy(content) })
+                })
+                .collect();
+            let names: Vec<String> = files.iter().map(|(name, _)| name.clone()).collect();
+            emit(
+                true,
+                body([
+                    ("run", id.into()),
+                    ("files", names.into()),
+                    ("shown", shown.into()),
+                ]),
+            );
+        } else {
+            for (name, content) in &files {
+                outln!("==> {name} ({} bytes)", content.len());
+                let text = String::from_utf8_lossy(content);
+                out!("{text}");
+                if !text.is_empty() && !text.ends_with('\n') {
+                    outln!("");
+                }
+            }
+            outln!(
+                "== {} would go in the bug report for run {id}; nothing was written or sent",
+                count(files.len(), "file")
+            );
+        }
+        return Ok(());
+    }
+
     let path = out.map_or_else(
         || PathBuf::from(format!("{root}.tar.gz")),
         Path::to_path_buf,
@@ -243,14 +289,60 @@ pub(crate) fn bug_report(
             ]),
         );
     } else {
+        for (name, content) in &files {
+            outln!("  {name} ({} bytes)", content.len());
+        }
         outln!(
             "wrote {} ({}, {} bytes) for run {id}; nothing was sent anywhere",
             path.display(),
             count(names.len(), "file"),
             archive.len()
         );
+        outln!(
+            "Read it first with `meridian bug-report --show`; to share it, attach it to an issue at \
+             https://github.com/ZanattaMichael/meridian-core/issues"
+        );
     }
     Ok(())
+}
+
+/// `content` with each occurrence of the home directory written `~`, so that
+/// a report does not carry the user's name in its paths. A Windows path is
+/// also found as JSON writes it, each `\` doubled.
+fn without_home(content: &[u8], home: &str) -> Vec<u8> {
+    let home = home.trim_end_matches(['/', '\\']);
+    if home.is_empty() {
+        return content.to_vec();
+    }
+    let escaped = home.replace('\\', "\\\\");
+    let content = replace_bytes(content, escaped.as_bytes());
+    replace_bytes(&content, home.as_bytes())
+}
+
+/// `content` with `home` written `~` wherever it is a whole path prefix:
+/// followed by a separator, a quote, a blank or the end, so `/home/ana` is
+/// not found inside `/home/anabel`.
+fn replace_bytes(content: &[u8], home: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(content.len());
+    let mut at = 0;
+    while at < content.len() {
+        let ends_well = |end: usize| {
+            content.get(end).is_none_or(|b| {
+                matches!(
+                    b,
+                    b'/' | b'\\' | b'"' | b'\'' | b' ' | b'\n' | b'\r' | b'\t'
+                )
+            })
+        };
+        if content[at..].starts_with(home) && ends_well(at + home.len()) {
+            out.push(b'~');
+            at += home.len();
+        } else {
+            out.push(content[at]);
+            at += 1;
+        }
+    }
+    out
 }
 
 /// The plugins of the targets the run used, as `meridian plugins --output
@@ -306,4 +398,28 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         options.mode(0o600);
     }
     options.open(path)?.write_all(bytes)
+}
+
+#[cfg(test)]
+mod home_tests {
+    use super::without_home;
+
+    #[test]
+    fn the_home_directory_is_written_as_a_tilde_raw_and_as_json_escapes_it() {
+        let windows = r#"{"binary":"C:\\Users\\ana\\bin\\x.exe"} C:\Users\ana\log"#;
+        assert_eq!(
+            String::from_utf8(without_home(windows.as_bytes(), r"C:\Users\ana")).unwrap(),
+            r#"{"binary":"~\\bin\\x.exe"} ~\log"#
+        );
+        let unix = "/home/ana/x and /home/ana/y, not /home/anabel/z; \"/home/ana\"";
+        assert_eq!(
+            String::from_utf8(without_home(unix.as_bytes(), "/home/ana/")).unwrap(),
+            "~/x and ~/y, not /home/anabel/z; \"~\""
+        );
+        // A short home rewrites only whole path prefixes.
+        assert_eq!(
+            String::from_utf8(without_home(b"/u/x /usr/bin /u", "/u")).unwrap(),
+            "~/x /usr/bin ~"
+        );
+    }
 }

@@ -305,9 +305,30 @@ fn run() -> ExitCode {
                 },
             },
         ),
-        Command::BugReport { run, out, state } => {
-            bug_report(&state, run.as_deref(), out.as_deref())
-        }
+        Command::BugReport {
+            run,
+            out,
+            show,
+            state,
+        } => bug_report(&state, run.as_deref(), out.as_deref(), show),
+        Command::Init {
+            dir,
+            cloud,
+            region,
+            project,
+            subscription,
+            tool,
+            force,
+        } => init(&Starter {
+            dir,
+            cloud,
+            region,
+            project,
+            subscription,
+            tool,
+            force,
+        }),
+        Command::Doctor { files, state } => doctor(&files, &state),
         Command::Report {
             run,
             format,

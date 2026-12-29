@@ -10,7 +10,9 @@ Use these in order:
 | 2 | `meridian logs` | what the tool printed, [kept on this machine](../reference/state.md#runsidlogs) |
 | 3 | `meridian inspect RESOURCE <files> --step NAME` | the failed resource as it is now, beside what the document declares |
 | 4 | `meridian apply … --tool-debug --tool-debug-step NAME --resume=RUN` | the same step again, [more verbose](../reference/cli.md#asking-a-tool-for-more-output), from where it failed |
-| 5 | `meridian bug-report` | one archive of the run, to attach to an issue |
+| 5 | `meridian bug-report --show`, then `meridian bug-report` | everything the archive would hold, then the archive, to attach to an issue |
+
+Before a run, [`meridian doctor`](../reference/cli.md#doctor) checks each target's plugin and tool, the cloud sign-in and the state directory, and changes nothing.
 
 ## `meridian diagnose`
 

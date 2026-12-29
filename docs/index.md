@@ -18,6 +18,7 @@ Latest release: **0.2.0**. [What changed, and how to upgrade from 0.1.0](referen
 
 | Start here | |
 |---|---|
+| [Quick start](quickstart/quickstart.md) | install, make one free resource on AWS, Azure, Google Cloud or this machine, remove it |
 | [Install](quickstart/install.md) | releases, building from source, what each target needs |
 | [Windows](quickstart/windows.md) | what differs on Windows |
 | [Your first ResourceSet](quickstart/first-resourceset.md) | one document from validate to apply |

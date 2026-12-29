@@ -281,6 +281,10 @@ pub(crate) enum Command {
         /// The file to write. Defaults to meridian-bug-report-<RUN>.tar.gz
         #[arg(short, long, value_name = "FILE")]
         out: Option<PathBuf>,
+        /// Print everything the file would hold, and write nothing: to read
+        /// it before attaching it anywhere
+        #[arg(long)]
+        show: bool,
         #[command(flatten)]
         state: State,
     },
@@ -407,6 +411,47 @@ pub(crate) enum Command {
         #[command(flatten)]
         plugins: PluginDirs,
     },
+    /// Write a small starter project to try Meridian with: one resource that
+    /// costs nothing, on AWS, Azure, Google Cloud, or this machine. It signs
+    /// in to nothing and runs no tool
+    Init {
+        /// The directory to write the project into
+        #[arg(default_value = "meridian-quickstart")]
+        dir: PathBuf,
+        /// Where the starter resource is made
+        #[arg(long, value_name = "CLOUD")]
+        cloud: StarterCloud,
+        /// The AWS region, Azure location or Google Cloud region. Defaults
+        /// to AWS_REGION, then us-east-1; eastus; us-central1
+        #[arg(long, value_name = "REGION")]
+        region: Option<String>,
+        /// The Google Cloud project. Defaults to GOOGLE_CLOUD_PROJECT, then
+        /// CLOUDSDK_CORE_PROJECT, then gcloud's configured project
+        #[arg(long, value_name = "PROJECT")]
+        project: Option<String>,
+        /// The Azure subscription id. Defaults to ARM_SUBSCRIPTION_ID, then
+        /// AZURE_SUBSCRIPTION_ID, then the Azure CLI's current subscription
+        #[arg(long, value_name = "ID")]
+        subscription: Option<String>,
+        /// The terraform or tofu program the project runs. Defaults to
+        /// terraform on PATH, then tofu on PATH
+        #[arg(long, value_name = "PROGRAM")]
+        tool: Option<PathBuf>,
+        /// Overwrite the project's files when they exist
+        #[arg(long)]
+        force: bool,
+    },
+    /// Check that everything the documents need is here: each target's
+    /// plugin and tool, each cloud sign-in, and the state directory. It
+    /// changes nothing, fetches no token and runs no plan; exits 1 when a
+    /// check fails
+    Doctor {
+        /// The documents. With none, site.yaml in the current directory, or
+        /// only the checks no document is needed for
+        files: Vec<PathBuf>,
+        #[command(flatten)]
+        state: State,
+    },
     /// Show every version this build carries: core, language, SDK and
     /// plugin protocol
     Version,
@@ -511,6 +556,8 @@ impl Command {
             Command::Migrate { .. } => "migrate".to_owned(),
             Command::Retarget { .. } => "retarget".to_owned(),
             Command::Version => "version".to_owned(),
+            Command::Init { .. } => "init".to_owned(),
+            Command::Doctor { .. } => "doctor".to_owned(),
             Command::Secret {
                 command: SecretCommand::Check { .. },
             } => "secret check".to_owned(),
@@ -930,6 +977,19 @@ pub(crate) struct State {
     /// once. The backend program reads it as MERIDIAN_BACKEND_<KEY>
     #[arg(long, value_name = "KEY=VALUE")]
     pub(crate) backend_config: Vec<String>,
+}
+
+/// Where `meridian init` puts its starter resource.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]
+pub(crate) enum StarterCloud {
+    /// An empty S3 bucket
+    Aws,
+    /// An empty resource group
+    Azure,
+    /// An empty Cloud Storage bucket
+    Gcp,
+    /// A file on this machine; needs no cloud account
+    Local,
 }
 
 /// What an apply does when a stage fails.
