@@ -215,6 +215,7 @@ fn check_cluster_value(what: &str, value: &str) -> Result<(), String> {
         }
         _ => {
             let ok = value.len() <= 253
+                && !value.starts_with('-')
                 && value
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
@@ -2490,6 +2491,8 @@ mod cluster_tests {
             ("ca", "-----BEGIN CERTIFICATE-----", "not base64"),
             ("ca", "abc", "not base64"),
             ("name", "web --kubeconfig=/tmp/x", "a character"),
+            ("name", "--profile", "a character"),
+            ("location", "-x", "a character"),
             ("location", "", "empty"),
         ] {
             let found = check_cluster_value(what, value).unwrap_err();

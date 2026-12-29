@@ -264,7 +264,10 @@ spec:
 - Meridian adds the outputs `meridian_k8s_endpoint`, `meridian_k8s_ca`,
   `meridian_k8s_name` and `meridian_k8s_location` to `cluster-aws`, reads them
   after its apply, and defers the document while they are unknown, as for a
-  [`targetHost`](infrastructure-as-code.md). Nothing is copied.
+  [`targetHost`](infrastructure-as-code.md). Nothing is copied. On Terraform,
+  OpenTofu and CloudFormation every cluster gets them, so applying
+  `cluster-aws` alone keeps them; on Bicep, ARM and Pulumi only a cluster a
+  loaded document names does.
 - The target writes `kubeconfig.json` beside its artifact: the cluster's
   address and certificate authority, and a user whose token the cloud's sign-in
   tool mints at each connection. It holds no token.
@@ -274,7 +277,7 @@ spec:
 | `aws` | `aws eks get-token --cluster-name <name> --region <location>` | AWS CLI v2 |
 | `azure` with `clientSecret` or `certificate` | `kubelogin get-token --login spn --use-azurerm-env-vars` | `kubelogin` |
 | `azure` with `managedIdentity: true` | `kubelogin get-token --login msi --use-azurerm-env-vars` | `kubelogin` |
-| `azure`, ambient | `kubelogin get-token --login workloadidentity` (reads `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_FEDERATED_TOKEN_FILE`) | `kubelogin` |
+| `azure`, ambient | `kubelogin get-token --login workloadidentity` (reads `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_FEDERATED_TOKEN_FILE`) | `kubelogin`, and a federated token in a file: AKS workload identity sets one in a pod; a GitHub Actions job signed in by OIDC (`azure/login`) has none, so write its OIDC token to a file and name it in `AZURE_FEDERATED_TOKEN_FILE` first. Untested |
 | `gcp` | `gke-gcloud-auth-plugin --use_application_default_credentials` | `gke-gcloud-auth-plugin` |
 
 - The credential reaches the sign-in tool in the environment of `kubectl` or

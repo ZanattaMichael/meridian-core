@@ -148,6 +148,11 @@ pub struct ResourceGraph {
     edges: Vec<Edge>,
 }
 
+/// The targets that read every output a cluster endpoint needs, on every
+/// cloud they reach. Bicep, ARM and Pulumi on Azure cannot read an AKS
+/// cluster's certificate authority, and Pulumi on AWS its location.
+pub const CLUSTER_OUTPUT_TARGETS: &[&str] = &["terraform", "opentofu", "cloudformation"];
+
 /// A cluster another document of the workflow made, as its outputs say
 /// (decision 0091). It holds nothing secret: the token is minted at run
 /// time from the document's cloud credential.
@@ -236,15 +241,19 @@ impl ResourceGraph {
         Ok(graph)
     }
 
-    /// Adds to an Infrastructure document's tree the outputs a later
-    /// document applied to one of its clusters reads (decision 0091): for
-    /// each `kubernetesCluster` a document of `bundle` names in a `cluster`
-    /// endpoint with `from: infrastructure`, its endpoint, certificate
-    /// authority, name and location, under the names
-    /// [`meridian_ir::cluster_outputs`] gives. A target that cannot read one
-    /// of them refuses the document, as it would a declared output.
+    /// Adds to an Infrastructure document's tree the outputs a document
+    /// applied to one of its clusters reads (decision 0091): each
+    /// `kubernetesCluster`'s endpoint, certificate authority, name and
+    /// location, under the names [`meridian_ir::cluster_outputs`] gives.
+    ///
+    /// On a target that reads all four ([`CLUSTER_OUTPUT_TARGETS`]) they are
+    /// added for every cluster, so applying the document alone keeps them.
+    /// On any other they are added only for a cluster a document of `bundle`
+    /// names, and the target refuses the one it cannot read, as it would a
+    /// declared output.
     pub fn add_cluster_outputs(&mut self, bundle: &Bundle) {
-        let wanted: std::collections::BTreeSet<&str> = bundle
+        let every = CLUSTER_OUTPUT_TARGETS.contains(&self.target.as_str());
+        let named: std::collections::BTreeSet<&str> = bundle
             .documents
             .iter()
             .filter_map(|d| d.endpoint())
@@ -255,7 +264,14 @@ impl ResourceGraph {
             })
             .map(|e| e.cluster.as_str())
             .collect();
-        for id in wanted {
+        let wanted: Vec<String> = self
+            .resources
+            .iter()
+            .filter(|r| r.r#type == "kubernetesCluster")
+            .filter(|r| every || named.contains(r.id.as_str()))
+            .map(|r| r.id.clone())
+            .collect();
+        for id in &wanted {
             for (what, name) in meridian_ir::cluster_outputs(id) {
                 if self.outputs.iter().any(|o| o.name == name) {
                     continue;

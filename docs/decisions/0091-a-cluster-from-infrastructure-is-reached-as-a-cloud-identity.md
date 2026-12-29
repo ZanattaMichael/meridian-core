@@ -30,15 +30,17 @@ is one.
   `ref` must be an Infrastructure document of the workflow, `cluster` one of its
   `kubernetesCluster` resources, and the credential a cloud one. `from` is refused on any other
   endpoint type. The document runs after the one it names (`needs`), and a narrowed run keeps it.
-- **Meridian adds the outputs it reads.** For each cluster a document names, the cluster's
-  document gets the outputs `meridian_<id>_endpoint`, `meridian_<id>_ca`, `meridian_<id>_name`
-  and `meridian_<id>_location`. A declared output of one of those names is refused. A target
-  that cannot read one refuses the document as it would a declared output: Bicep, ARM and
-  Pulumi on Azure cannot read the AKS certificate authority, Pulumi on AWS cannot read the
-  location, so on those the hand-off needs Terraform or OpenTofu.
+- **Meridian adds the outputs it reads**: `meridian_<id>_endpoint`, `meridian_<id>_ca`,
+  `meridian_<id>_name` and `meridian_<id>_location`. On Terraform, OpenTofu and
+  CloudFormation, which read all four, every `kubernetesCluster` gets them, so applying the
+  cluster's document alone keeps them. On Bicep, ARM and Pulumi, only a cluster a loaded
+  document names gets them, and the target refuses the one it cannot read (the AKS
+  certificate authority; the location on Pulumi with AWS): there the hand-off needs Terraform
+  or OpenTofu. A declared output of one of those names is refused.
 - **The core reads them as it reads a `targetHost`**: from the last apply, deferring the
   document while they are unknown. Each is checked before a tool sees it: an `https://`
-  address, a base64 certificate authority, a name and a location of plain characters.
+  address, a base64 certificate authority, a name and a location of plain characters that
+  does not start with `-`.
 - **Capability `cluster_credentials`** (proto field 11). The server, certificate authority,
   name and location reach the target in `ResourceGraph.endpoint`. `kubernetes` and `helm`
   declare it; the core refuses the document for any other target.
@@ -51,7 +53,7 @@ is one.
   | `aws` | `aws eks get-token --cluster-name <name> --region <location>` |
   | `azure`, `clientSecret` or `certificate` | `kubelogin get-token --login spn --use-azurerm-env-vars` |
   | `azure`, `managedIdentity: true` | `kubelogin get-token --login msi --use-azurerm-env-vars` |
-  | `azure`, ambient | `kubelogin get-token --login workloadidentity` |
+  | `azure`, ambient | `kubelogin get-token --login workloadidentity` (needs `AZURE_FEDERATED_TOKEN_FILE`) |
   | `gcp` | `gke-gcloud-auth-plugin --use_application_default_credentials` |
 
   `kubelogin` is never run in `azurecli` mode: the token would be whoever is signed in to the

@@ -115,6 +115,13 @@ impl Bundle {
         for rs in self.documents.iter().filter_map(Document::as_resource_set) {
             self.validate_target_host(rs, &mut errs);
         }
+        for infra in self
+            .documents
+            .iter()
+            .filter_map(Document::as_infrastructure)
+        {
+            validate_cluster_output_names(infra, &mut errs);
+        }
         for doc in &self.documents {
             self.validate_cluster_endpoint(doc, &mut errs);
             self.validate_imports(doc, &mut errs);
@@ -511,23 +518,7 @@ impl Bundle {
             .iter()
             .find(|r| r.id == endpoint.cluster)
         {
-            Some(r) if r.r#type == "kubernetesCluster" => {
-                for (_, name) in crate::cluster_outputs(&endpoint.cluster) {
-                    if let Some(o) = infra.spec.outputs.iter().find(|o| o.name == name) {
-                        errs.push(Error::new(
-                            o.pos.clone(),
-                            "spec.outputs",
-                            format!(
-                                "the output name {name:?} is the one Meridian adds for the \
-                                 cluster {:?}, which document {:?} is applied to; name \
-                                 this output something else",
-                                endpoint.cluster,
-                                doc.name()
-                            ),
-                        ));
-                    }
-                }
-            }
+            Some(r) if r.r#type == "kubernetesCluster" => {}
             Some(r) => errs.push(fail(
                 "spec.endpoint.cluster",
                 format!(
@@ -1479,4 +1470,29 @@ fn dependency_cycle(resources: &[Resource]) -> Option<(usize, Vec<String>)> {
         }
     }
     None
+}
+
+/// The output names Meridian adds for each `kubernetesCluster` (decision
+/// 0091) are its own: a declared output of one of those names is refused.
+fn validate_cluster_output_names(infra: &Infrastructure, errs: &mut ErrorList) {
+    for r in infra
+        .spec
+        .resources
+        .iter()
+        .filter(|r| r.r#type == "kubernetesCluster")
+    {
+        for (_, name) in crate::cluster_outputs(&r.id) {
+            if let Some(o) = infra.spec.outputs.iter().find(|o| o.name == name) {
+                errs.push(Error::new(
+                    o.pos.clone(),
+                    "spec.outputs",
+                    format!(
+                        "the output name {name:?} is the one Meridian adds for the cluster \
+                         {:?}; name this output something else",
+                        r.id
+                    ),
+                ));
+            }
+        }
+    }
 }

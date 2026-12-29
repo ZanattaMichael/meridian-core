@@ -350,7 +350,12 @@ fn a_cluster_from_infrastructure_refuses_a_kubeconfig_of_the_authors_and_an_impe
         "    - id: where\n      type: cluster\n      params: {{kubeconfig: /tmp/k, namespace: web}}\n{CONFIG}"
     );
     let err = on_cluster(&with_kubeconfig, "aws", &[]).unwrap_err();
-    assert!(err.msg.contains("names a kubeconfig or a context"), "{err}");
+    assert!(
+        err.msg
+            .contains("says the cluster comes from infrastructure; Meridian writes"),
+        "{err}"
+    );
+    assert!(!err.msg.contains("  "), "{err}");
     // A namespace alone is still the author's.
     let namespace =
         format!("    - id: where\n      type: cluster\n      params: {{namespace: web}}\n{CONFIG}");
@@ -364,4 +369,24 @@ fn a_cluster_from_infrastructure_refuses_a_kubeconfig_of_the_authors_and_an_impe
     .unwrap_err();
     assert_eq!(err.rule, "unsupported-credential");
     assert!(err.msg.contains("impersonate"), "{err}");
+}
+
+#[test]
+fn a_cluster_from_infrastructure_without_a_credential_is_refused_in_one_sentence() {
+    let doc = format!(
+        "apiVersion: meridian/v1\nkind: Infrastructure\nmetadata:\n  name: app\nspec:\n  target: kubernetes\n  resources:\n{CONFIG}"
+    );
+    let mut graph = graph_from_text("infra.yaml", &doc, "kubernetes");
+    graph.endpoint = Some(meridian_sdk::Endpoint {
+        r#type: "cluster".to_owned(),
+        server: "https://k8s.example.com".to_owned(),
+        ca: "Q0E=".to_owned(),
+        ..Default::default()
+    });
+    let err = emit(&graph).unwrap_err();
+    assert!(
+        err.msg
+            .contains("the cloud identity spec.endpoint.credential names, and it names none"),
+        "{err}"
+    );
 }

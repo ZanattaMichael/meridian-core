@@ -260,7 +260,8 @@ fn cluster_kubeconfig(
     let Some(credential) = &graph.credential else {
         return Err(refuse(
             &rules::UNSUPPORTED_CREDENTIAL,
-            "a cluster from infrastructure is reached as the cloud identity              spec.endpoint.credential names, and it names none"
+            "a cluster from infrastructure is reached as the cloud identity \
+             spec.endpoint.credential names, and it names none"
                 .to_owned(),
         ));
     };
@@ -274,7 +275,9 @@ fn cluster_kubeconfig(
     if !manifests.cluster.kubeconfig.is_empty() || !manifests.cluster.context.is_empty() {
         return Err(refuse(
             &rules::UNSUPPORTED_PARAM,
-            "the cluster resource names a kubeconfig or a context, and spec.endpoint says              the cluster comes from infrastructure; Meridian writes the kubeconfig for it,              so keep only the namespace"
+            "the cluster resource names a kubeconfig or a context, and spec.endpoint says \
+             the cluster comes from infrastructure; Meridian writes the kubeconfig for it, \
+             so keep only the namespace"
                 .to_owned(),
         ));
     }
