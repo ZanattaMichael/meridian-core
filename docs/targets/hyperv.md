@@ -8,6 +8,9 @@ host, and plans and applies it with Hyper-V's own PowerShell cmdlets. Hyper-V
 has no plan of its own: Meridian reads the host and builds one
 ([decision 0077](../decisions/0077-hyper-v-is-planned-by-meridian-from-its-own-cmdlets.md)).
 
+> **Experimental.** Not yet tested on a real Hyper-V host: its tests run the script against
+> stand-in Hyper-V cmdlets only. Every compile warns so. Review the plan before you apply it.
+
 ## What it does and does not support
 
 | | |

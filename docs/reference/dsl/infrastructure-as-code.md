@@ -26,12 +26,14 @@ API.
 
 ## Virtual machines on your own hosts
 
-Two targets make machines on premises; `packer` makes the images they start from.
+Two targets make machines on premises; `packer` makes the images they start from. Both are
+experimental: neither has run against a real vCenter or Hyper-V host yet, and every compile warns so.
 
 | | `vsphere` | `hyperv` |
 |---|---|---|
 | Applied to | a vCenter Server | one Hyper-V host, this machine or the `host` setting |
 | Runs | `tofu` with the hashicorp/vsphere provider | `pwsh` and Hyper-V's cmdlets |
+| Tested against | vcsim, VMware's simulator | stand-in Hyper-V cmdlets |
 | Who plans | OpenTofu | Meridian, against what the host reports |
 | Types | the provider's: `virtual_machine`, `folder`, `tag`, `distributed_virtual_switch`, ... | `vmSwitch`, `vhd`, `virtualMachine` |
 | Endpoint and login | `spec.endpoint` of type `vcenter`, a `usernamePassword` credential with `allowPassword: true`, or `from: ambient` | none yet: the identity Meridian runs as |

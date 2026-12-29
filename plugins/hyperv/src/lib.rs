@@ -38,7 +38,7 @@ use std::collections::BTreeMap;
 use meridian_sdk::rules::Rule;
 use meridian_sdk::{
     Adoption, Artifact, Capabilities, Category, CompileError, Data, Emitted, Emitter, ParamKind,
-    ParamSchema, Position, Resource, ResourceGraph, ResourceSchema, Value,
+    ParamSchema, Position, Resource, ResourceGraph, ResourceSchema, Value, Warning,
 };
 
 pub use emit::{DESIRED_PATH, SCRIPT_PATH};
@@ -46,6 +46,10 @@ pub use runner::{settings, HypervRunner, ADDRESS_WAIT_VARIABLE, HOST_VARIABLE, P
 
 /// The target name a document selects with `spec.target`.
 pub const NAME: &str = "hyperv";
+
+/// The warning every compile carries until the target has run on a real
+/// Hyper-V host: its tests run the script against stand-in cmdlets only.
+pub const EXPERIMENTAL: &str = "experimental: tested against stand-in Hyper-V cmdlets only, not yet on a real Hyper-V host; review the plan before you apply it";
 
 /// The PowerShell script the artifact carries, as shipped.
 pub const SCRIPT: &str = include_str!("meridian-hyperv.ps1");
@@ -218,7 +222,12 @@ impl Emitter for Hyperv {
 
     fn emit(&self, graph: &ResourceGraph, _data: &Data) -> Result<Emitted, CompileError> {
         let mut host = transform::transform(graph)?;
-        let warnings = sort::apply_ordering(graph, &mut host)?;
+        let mut warnings = vec![Warning {
+            target: NAME.to_owned(),
+            resource: String::new(),
+            msg: EXPERIMENTAL.to_owned(),
+        }];
+        warnings.extend(sort::apply_ordering(graph, &mut host)?);
         validate::validate(&host)?;
         Ok(Emitted {
             artifact: Artifact {

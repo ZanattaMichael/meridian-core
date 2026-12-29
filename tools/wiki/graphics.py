@@ -524,7 +524,7 @@ def plugin_categories() -> str:
         p.append(text(590, y + 24, label, 16, 700, colour, "start"))
         p.append(text(590, y + 45, members, 13, 400, TEXT_SOFT, "start", mono=True))
     # The on-premises virtualization targets, on the infrastructure row's title line.
-    p.append(text(1140, 76, "on premises: vsphere, hyperv", 13, 600, IAC, "end", mono=True))
+    p.append(text(1140, 76, "on premises, experimental: vsphere, hyperv", 13, 600, IAC, "end", mono=True))
     # Infrastructure reaches three categories; ResourceSet one, plus docker; Workflow the pipelines.
     p.append(flow("M360 102C460 102 460 80 560 80", IAC, delay=0, seconds=2.4))
     p.append(flow("M360 102C460 102 460 150 560 150", IAC, delay=0.6, seconds=2.4))
@@ -869,8 +869,8 @@ def virtualization_flow() -> str:
     W, H = 1440, 560
     p: list[str] = []
     p.append(heading(40, 44, "One Infrastructure document"))
-    p.append(card(40, 60, 260, 120, "target: vsphere", ["endpoint: vcenter + server", "type: virtual_machine"], IAC, 17, 12.5))
-    p.append(card(40, 290, 260, 120, "target: hyperv", ["host setting, or this machine", "type: virtualMachine"], IAC, 17, 12.5))
+    p.append(card(40, 60, 260, 120, "target: vsphere", ["endpoint: vcenter + server", "type: virtual_machine", "experimental: vcsim only"], IAC, 17, 12.5))
+    p.append(card(40, 290, 260, 120, "target: hyperv", ["host setting, or this machine", "type: virtualMachine", "experimental: mock cmdlets"], IAC, 17, 12.5))
     p.append(heading(360, 44, "Compiled to"))
     p.append(card(360, 60, 260, 120, "main.tofu.json", ["hashicorp/vsphere types,", "vsphere_ added; the server", "in the provider block"], IAC, 16, 12.5))
     p.append(card(360, 290, 260, 120, "hyperv.json", ["the desired state, beside", "meridian-hyperv.ps1, the same", "script for every document"], IAC, 16, 12.5))

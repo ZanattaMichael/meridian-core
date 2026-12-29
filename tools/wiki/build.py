@@ -272,6 +272,10 @@ def svg_document(width: int, height: int, label: str, body: str) -> str:
     )
 
 
+# Targets not yet tested against the real thing; the map labels them.
+EXPERIMENTAL_TARGETS = {"vsphere", "hyperv"}
+
+
 def plugin_map_svg() -> str:
     """One document, the core, and every plugin under its category."""
     groups = grouped_targets() or [("Plugins", OTHER_COLOUR, [])]
@@ -319,7 +323,11 @@ def plugin_map_svg() -> str:
         for name in members:
             parts.append(box(left + 14, y, col_w - 28, tile_h, "#16224F", "#2B3A78", 12))
             parts.append(logo_at(name, left + 24, y + 8, 48, colour))
-            parts.append(text(left + 86, y + 39, name, 19, 600, "#FFFFFF", "start"))
+            if name in EXPERIMENTAL_TARGETS:
+                parts.append(text(left + 86, y + 31, name, 19, 600, "#FFFFFF", "start"))
+                parts.append(text(left + 86, y + 51, "experimental", 13, 600, "#FFC857", "start"))
+            else:
+                parts.append(text(left + 86, y + 39, name, 19, 600, "#FFFFFF", "start"))
             y += tile_h + tile_gap
     parts.append(text(mid, height - 26,
                       "Each plugin compiles the document into its tool's own files, then drives that tool.",

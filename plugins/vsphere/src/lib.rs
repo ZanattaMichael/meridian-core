@@ -43,7 +43,7 @@ use std::collections::BTreeMap;
 use meridian_sdk::rules::{self, Rule};
 use meridian_sdk::{
     Capabilities, Category, CloudHandover, CompileError, Credential, Data, Emitted, Emitter,
-    HeldCredential, Position, Resource, ResourceGraph, RunError, Value,
+    HeldCredential, Position, Resource, ResourceGraph, RunError, Value, Warning,
 };
 use meridian_target_opentofu::{OpenTofu, OpenTofuRunner};
 
@@ -70,6 +70,10 @@ pub const PASSWORD_VARIABLE: &str = "VSPHERE_PASSWORD";
 
 /// The provider argument the endpoint's server is written to.
 pub const SERVER_ARGUMENT: &str = "vsphere_server";
+
+/// The warning every compile carries until the target has run against a
+/// real vCenter: its tests run against vcsim, VMware's simulator, only.
+pub const EXPERIMENTAL: &str = "experimental: tested against VMware's vCenter simulator (vcsim) only, not yet against a real vCenter; review the plan before you apply it";
 
 /// The id the provider block is given when the document declares none.
 const PROVIDER_ID: &str = "vsphere_provider";
@@ -376,6 +380,14 @@ impl Emitter for VSphere {
         for warning in &mut emitted.warnings {
             warning.target = NAME.to_owned();
         }
+        emitted.warnings.insert(
+            0,
+            Warning {
+                target: NAME.to_owned(),
+                resource: String::new(),
+                msg: EXPERIMENTAL.to_owned(),
+            },
+        );
         Ok(emitted)
     }
 }

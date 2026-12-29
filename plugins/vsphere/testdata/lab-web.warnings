@@ -1,0 +1,1 @@
+vsphere: experimental: tested against VMware's vCenter simulator (vcsim) only, not yet against a real vCenter; review the plan before you apply it

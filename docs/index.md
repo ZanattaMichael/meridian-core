@@ -26,7 +26,7 @@ Latest release: **0.2.0**. [What changed, and how to upgrade from 0.1.0](referen
 | [Worked workflows](quickstart/workflows.md) | eight workflows across every target |
 | [Deploying a platform across tools](operations/deploying-a-platform.md) | Bicep, AKS, Kubernetes, DSC and Ansible in one workflow, run from Meridian's container image |
 | [Importing existing configuration](operations/importing.md) | `meridian import` |
-| [Virtual machines on your own hosts](reference/dsl/infrastructure-as-code.md#virtual-machines-on-your-own-hosts) | vSphere and Hyper-V compared |
+| [Virtual machines on your own hosts](reference/dsl/infrastructure-as-code.md#virtual-machines-on-your-own-hosts) | vSphere and Hyper-V compared; both experimental |
 | [Adopting what exists](reference/dsl/resources.md#adopting-what-exists) | `adopt` an existing thing instead of creating another |
 | [Moving a document to another tool](operations/retargeting.md) | `meridian retarget` |
 | [Destroying what was applied](operations/destroying.md) | `meridian destroy` |
@@ -94,7 +94,7 @@ Latest release: **0.2.0**. [What changed, and how to upgrade from 0.1.0](referen
 | Targets | |
 |---|---|
 | Configuration management | [ansible](targets/ansible.md), [puppet](targets/puppet.md), [openvox](targets/openvox.md), [chef](targets/chef.md), [dsc](targets/dsc.md), [salt](targets/salt.md), [cloud-init](targets/cloud-init.md) |
-| Infrastructure as code | [terraform](targets/terraform.md), [opentofu](targets/opentofu.md), [cloudformation](targets/cloudformation.md), [bicep](targets/bicep.md), [arm](targets/arm.md), [pulumi](targets/pulumi.md), [packer](targets/packer.md), [vsphere](targets/vsphere.md), [hyperv](targets/hyperv.md) |
+| Infrastructure as code | [terraform](targets/terraform.md), [opentofu](targets/opentofu.md), [cloudformation](targets/cloudformation.md), [bicep](targets/bicep.md), [arm](targets/arm.md), [pulumi](targets/pulumi.md), [packer](targets/packer.md), [vsphere](targets/vsphere.md) and [hyperv](targets/hyperv.md) (both experimental) |
 | Containers | [docker](targets/docker.md), [podman](targets/podman.md), [kubernetes](targets/kubernetes.md), [helm](targets/helm.md) (with Kustomize), [nomad](targets/nomad.md) |
 
 | Contributing | |

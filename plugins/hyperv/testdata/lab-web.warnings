@@ -1,0 +1,1 @@
+hyperv: experimental: tested against stand-in Hyper-V cmdlets only, not yet on a real Hyper-V host; review the plan before you apply it
