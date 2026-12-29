@@ -240,7 +240,8 @@ is run by the examples test.
 
 ## Examples
 
-Every `.yaml` under `examples/` is validated and compiled with the real binaries. Workflows
+Every `.yaml` under `examples/` is validated and compiled with the real binaries, and so is
+each directory under `examples/workflow/`, given to the command as the directory. Workflows
 under `examples/workflow/` also:
 
 - report deferred ResourceSets, then compile them with a host filled in;

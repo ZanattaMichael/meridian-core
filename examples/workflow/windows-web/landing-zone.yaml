@@ -1,0 +1,59 @@
+# A Windows web server on Azure, one file per stage. Run the directory:
+#
+#   meridian apply examples/workflow/windows-web/
+#
+#   1. landing-zone.yaml: an ARM template creates the resource groups, at
+#      subscription scope.
+#   2. web-vm.yaml: Bicep creates the network and the address inside one of
+#      them.
+#   3. iis.yaml: DSC, through DscPipelineRunner, turns the machine into a web
+#      server.
+#
+# ARM and Bicep both compile to what Azure Resource Manager deploys. They are
+# two documents because they deploy at two scopes: a template is deployed to
+# one scope, and a resource group cannot be created from inside itself.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: landing-zone
+  labels:
+    scope: subscription
+spec:
+  target: arm
+  resources:
+    - id: deployment
+      type: deployment
+      params:
+        scope: subscription
+        location: australiaeast
+
+    - id: owner
+      type: parameter
+      params:
+        type: string
+        defaultValue: web-team
+
+    - id: network_rg
+      type: Microsoft.Resources/resourceGroups
+      params:
+        apiVersion: "2024-03-01"
+        name: web-network
+        location: australiaeast
+        tags:
+          owner: ${owner}
+
+    - id: workload_rg
+      type: Microsoft.Resources/resourceGroups
+      params:
+        apiVersion: "2024-03-01"
+        name: web-prod
+        location: australiaeast
+        tags:
+          owner: ${owner}
+          network: ${network_rg.name}
+      dependsOn:
+        - resource: network_rg
+
+  outputs:
+    - name: workload_rg
+      value: ${workload_rg.name}
