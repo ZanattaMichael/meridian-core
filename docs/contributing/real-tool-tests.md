@@ -44,7 +44,7 @@ MERIDIAN_TEST_REAL_ANSIBLE=1 cargo test -p meridian-target-ansible --test real -
 | `openvox` | `openvox.yml` | `puppet` from the OpenVox gem | `MERIDIAN_TEST_REAL_OPENVOX=1` |
 | `packer` | `packer.yml` | `packer` | none: `-- --ignored` alone runs them |
 | `podman` | `podman.yml` | Podman and systemd | `MERIDIAN_TEST_REAL_PODMAN=system` |
-| `pulumi` | `pulumi.yml` | `pulumi` with a local backend | `MERIDIAN_TEST_REAL_PULUMI=1` |
+| `pulumi` | `pulumi.yml` | `pulumi` with a local backend; the `gcp` provider previews the Google Cloud common types with a made-up access token (`GOOGLE_OAUTH_ACCESS_TOKEN`) | `MERIDIAN_TEST_REAL_PULUMI=1` |
 | `puppet` | `puppet.yml` | `puppet` from the gem, applying on the machine itself; Bolt has only met a stand-in | `MERIDIAN_TEST_REAL_PUPPET=1` |
 | `salt` | `salt.yml` | `salt-call` and `salt-ssh` | `MERIDIAN_TEST_REAL_SALT_CALL=<program>` |
 | `terraform` | `terraform.yml` | `terraform`, and the same tests again with `tofu` | `MERIDIAN_TEST_REAL_TERRAFORM=1` |

@@ -91,6 +91,12 @@ const COLUMNS: &[Column] = &[
         preamble: "",
     },
     Column {
+        title: "pulumi (gcp)",
+        target: "pulumi",
+        settings: "  settings:\n    cloud: gcp\n    location: europe-west1\n",
+        preamble: "",
+    },
+    Column {
         title: "cloudformation",
         target: "cloudformation",
         settings: "",

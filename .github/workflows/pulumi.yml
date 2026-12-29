@@ -66,13 +66,18 @@ jobs:
       # that request shares the runner's address with everyone else's and is
       # turned away once the shared allowance is spent, so the token is given
       # here and the provider is fetched once, before the tests need it.
-      - name: Install the random provider
+      - name: Install the random and gcp providers
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: pulumi plugin install resource random
+        run: |
+          pulumi plugin install resource random
+          pulumi plugin install resource gcp
 
       - name: Test against pulumi
         env:
           MERIDIAN_TEST_REAL_PULUMI: '1'
           GITHUB_TOKEN: ${{ github.token }}
+          # Made up: the Google Cloud test only previews resources that do
+          # not exist, which sends nothing to the cloud.
+          GOOGLE_OAUTH_ACCESS_TOKEN: not-a-real-token
         run: cargo test -p meridian-target-pulumi --locked --test real -- --ignored --nocapture

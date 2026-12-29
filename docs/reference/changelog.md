@@ -5,6 +5,9 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- Pulumi: the common infrastructure types compile to Google Cloud with the `gcp` package
+  (`spec.settings.cloud: gcp`, or a document that uses `gcp:` resources or config), with the
+  Terraform `google` column's resources, sizes, images and refusals (issue 435).
 - Layered data: a [`Data` document](dsl/data.md) lists the layers, least specific first, and
   how each key merges (`replace`, `deep`, `append`, `append` with `unique`), as Datum's
   `Datum.yml` does. `compile`, `plan`, `apply`, `inspect` and `meridian test` merge its layers

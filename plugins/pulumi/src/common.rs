@@ -1,6 +1,7 @@
 //! Stage zero: the common infrastructure types (`network`, `subnet`,
-//! `firewall`, `address`, `vm`) become resources of Pulumi's `aws` or
-//! `azure-native` package, before the rest of the compile sees the document.
+//! `firewall`, `address`, `vm`, `disk`, `objectStore`, `dnsRecord`) become
+//! resources of Pulumi's `aws`, `azure-native` or `gcp` package, before the
+//! rest of the compile sees the document.
 //!
 //! The vocabulary and its checks are the SDK's ([`meridian_sdk::infra`]);
 //! this module holds only the Pulumi mapping for each cloud. Which cloud a
@@ -23,7 +24,7 @@ pub const SETTINGS_KEYS: [&str; 3] = ["cloud", "location", "resourceGroup"];
 
 /// The clouds the common types map to on this target, and the package of
 /// each.
-pub const CLOUDS: &[(&str, &str)] = &[("aws", "aws"), ("azure", "azure-native")];
+pub const CLOUDS: &[(&str, &str)] = &[("aws", "aws"), ("azure", "azure-native"), ("gcp", "gcp")];
 
 /// AWS sizes, smallest first. The same table the Terraform and
 /// CloudFormation targets use, so a document picks the same machine.
@@ -136,12 +137,9 @@ fn cloud(graph: &ResourceGraph, first: &Resource) -> Result<&'static str, Compil
         return match CLOUDS.iter().find(|(c, _)| value.as_str() == Some(c)) {
             Some((c, _)) => Ok(c),
             None => Err(setting_error(format!(
-                "spec.settings.cloud must be one of {}, not {}",
-                CLOUDS
-                    .iter()
-                    .map(|(c, _)| *c)
-                    .collect::<Vec<_>>()
-                    .join(", "),
+                "spec.settings.cloud must be {} (the {} package), not {}",
+                list(CLOUDS.iter().map(|(c, _)| *c), "or"),
+                list(CLOUDS.iter().map(|(_, p)| *p), "and"),
                 value.canonical()
             ))),
         };
@@ -158,16 +156,27 @@ fn cloud(graph: &ResourceGraph, first: &Resource) -> Result<&'static str, Compil
             first,
             &rules::MISSING_RESOURCE,
             format!(
-                "a {} is mapped to one cloud's resources, and this document {}. Say which in \
-                 spec.settings.cloud (aws, azure)",
+                "a {} is mapped to one cloud's resources, and this document {} the {} \
+                 packages. Say which in spec.settings.cloud ({})",
                 first.r#type,
                 if n == 0 {
-                    "uses neither the aws nor the azure-native package"
+                    "uses none of"
                 } else {
-                    "uses both the aws and the azure-native package"
-                }
+                    "uses more than one of"
+                },
+                list(CLOUDS.iter().map(|(_, p)| *p), "or"),
+                list(CLOUDS.iter().map(|(c, _)| *c), "or"),
             ),
         )),
+    }
+}
+
+/// `a, b or c`.
+fn list<'a>(items: impl Iterator<Item = &'a str>, last: &str) -> String {
+    let items: Vec<&str> = items.collect();
+    match items.split_last() {
+        Some((tail, head)) if !head.is_empty() => format!("{} {last} {tail}", head.join(", ")),
+        _ => items.join(""),
     }
 }
 
@@ -250,6 +259,7 @@ pub(crate) fn lower(graph: &ResourceGraph) -> Result<ResourceGraph, CompileError
         };
         match cloud {
             "aws" => aws(r, graph, &mut state),
+            "gcp" => gcp(r, graph),
             _ => azure(r, graph),
         }
     })
@@ -1447,6 +1457,492 @@ fn azure_vm(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileErr
         reads.push(("publicAddress", format!("${{{address}.ipAddress}}")));
     }
     Ok(expansion(vec![nic, machine], &reads))
+}
+
+// ---- Google Cloud ----
+
+/// Google Cloud machine types, smallest first. The same table the Terraform
+/// target uses, so a document picks the same machine.
+pub const GCP_SIZES: &[(&str, u32, f64)] = &[
+    ("e2-micro", 2, 1.0),
+    ("e2-small", 2, 2.0),
+    ("e2-medium", 2, 4.0),
+    ("e2-standard-2", 2, 8.0),
+    ("e2-standard-4", 4, 16.0),
+    ("e2-standard-8", 8, 32.0),
+    ("e2-standard-16", 16, 64.0),
+    ("e2-standard-32", 32, 128.0),
+];
+
+/// The public image family of each image, as `<project>/<family>`: the
+/// newest image of the family is used. The same as the Terraform target's.
+pub const GCP_IMAGES: &[(&str, &str, &str)] = &[
+    ("debian", "11", "debian-cloud/debian-11"),
+    ("debian", "12", "debian-cloud/debian-12"),
+    ("ubuntu", "22.04", "ubuntu-os-cloud/ubuntu-2204-lts"),
+    ("ubuntu", "24.04", "ubuntu-os-cloud/ubuntu-2404-lts-amd64"),
+];
+
+/// A param the document gives, or nothing.
+fn given(r: &Resource, name: &str) -> Option<Value> {
+    r.params.get(name).cloned()
+}
+
+/// A Google Cloud name: lower case letters, digits and hyphens, so an
+/// underscore of the id becomes a hyphen. A name given as text is used as
+/// written, and the cloud says if it is not one.
+fn gcp_name(r: &Resource) -> Value {
+    match r.params.get("name") {
+        Some(_) => cloud_name(r),
+        None => Value::String(r.id.replace('_', "-")),
+    }
+}
+
+/// The name as text with hyphens for underscores, for the names Meridian
+/// derives more names from (a firewall's rules) or that must be text.
+fn gcp_name_text(r: &Resource) -> String {
+    match cloud_name(r) {
+        Value::String(n) => n.replace('_', "-"),
+        _ => r.id.replace('_', "-"),
+    }
+}
+
+fn gcp_labels(r: &Resource, body: &mut BTreeMap<String, Value>) {
+    if let Some(tags) = given(r, "tags") {
+        body.insert("labels".to_owned(), tags);
+    }
+}
+
+/// The network tag a firewall's rules apply to, and that a vm the firewall
+/// protects carries.
+fn gcp_target_tag(id: &str) -> Value {
+    Value::String(format!("meridian-{}", id.replace('_', "-")))
+}
+
+/// The region a regional resource is in: its `location`, or
+/// `spec.settings.location`.
+fn gcp_region(r: &Resource, graph: &ResourceGraph) -> Result<Value, CompileError> {
+    if let Some(location) = given(r, "location") {
+        return Ok(location);
+    }
+    text_setting(graph, "location")?.ok_or_else(|| {
+        refuse(
+            r,
+            &rules::MISSING_PARAM,
+            format!(
+                "a {} on Google Cloud is in a region: give the param location, or \
+                 spec.settings.location for the whole document",
+                r.r#type
+            ),
+        )
+    })
+}
+
+/// The zone of a vm or a disk with no vm: its `location`, or zone `b` of
+/// the region in `spec.settings.location`.
+fn gcp_zone(r: &Resource, graph: &ResourceGraph, why: &str) -> Result<Value, CompileError> {
+    if let Some(zone) = given(r, "location") {
+        return Ok(zone);
+    }
+    match text_setting(graph, "location")? {
+        Some(Value::String(region)) => Ok(Value::String(format!("{region}-b"))),
+        _ => Err(refuse(r, &rules::MISSING_PARAM, why.to_owned())),
+    }
+}
+
+fn gcp(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError> {
+    if graph.settings.contains_key("resourceGroup") {
+        return Err(setting_error(
+            "spec.settings.resourceGroup is Azure's; on Google Cloud the gcp provider's \
+             project (gcp:project) decides where resources go"
+                .to_owned(),
+        ));
+    }
+    let id = r.id.as_str();
+    let own_id = || vec![("id", format!("${{{id}.id}}"))];
+    Ok(match r.r#type.as_str() {
+        "network" => {
+            if r.params.contains_key("location") {
+                return Err(refuse_param(
+                    r,
+                    "location",
+                    "a Google Cloud network is global; give its subnets a region",
+                ));
+            }
+            if infra::authored_tags(r) {
+                return Err(refuse_param(
+                    r,
+                    "tags",
+                    "a Google Cloud network carries no labels",
+                ));
+            }
+            let mut body = map(vec![
+                ("name", gcp_name(r)),
+                ("autoCreateSubnetworks", Value::Bool(false)),
+            ]);
+            // No range of its own: the cidr is kept as the description, so
+            // the document's value is visible.
+            if let Some(cidr) = given(r, "cidr") {
+                body.insert("description".to_owned(), cidr);
+            }
+            expansion(vec![primary(r, "gcp:compute:Network", body)], &own_id())
+        }
+        "subnet" => {
+            if matches!(r.params.get("public"), Some(Value::Bool(true))) {
+                return Err(refuse_param(
+                    r,
+                    "public",
+                    "a Google Cloud subnet gives no machine a public address of its own; attach \
+                     an address resource to the vm instead",
+                ));
+            }
+            if infra::authored_tags(r) {
+                return Err(refuse_param(
+                    r,
+                    "tags",
+                    "a Google Cloud subnet carries no labels",
+                ));
+            }
+            let network = ref_param(r, "network").unwrap_or_default();
+            expansion(
+                vec![primary(
+                    r,
+                    "gcp:compute:Subnetwork",
+                    map(vec![
+                        ("name", gcp_name(r)),
+                        ("network", reference(&network, "id")),
+                        ("ipCidrRange", param(r, "cidr")),
+                        ("region", gcp_region(r, graph)?),
+                    ]),
+                )],
+                &own_id(),
+            )
+        }
+        "firewall" => gcp_firewall(r)?,
+        "address" => {
+            let mut body = map(vec![
+                ("name", gcp_name(r)),
+                ("region", gcp_region(r, graph)?),
+            ]);
+            gcp_labels(r, &mut body);
+            expansion(
+                vec![primary(r, "gcp:compute:Address", body)],
+                &[
+                    ("address", format!("${{{id}.address}}")),
+                    ("id", format!("${{{id}.id}}")),
+                ],
+            )
+        }
+        "disk" => gcp_disk(r, graph)?,
+        "kubernetesCluster" => {
+            return Err(refuse(
+                r,
+                &rules::UNSUPPORTED_RESOURCE_TYPE,
+                "a kubernetesCluster on Google Cloud is not yet made by this target; \
+                 use terraform or opentofu for GKE"
+                    .to_owned(),
+            ))
+        }
+        "dnsRecord" => {
+            let (kind, values) = infra::dns_record(r);
+            let rrdatas = if kind == "TXT" {
+                infra::quoted_txt(&values)
+            } else {
+                values
+            };
+            let zone = format!("{id}_zone");
+            expansion(
+                vec![
+                    helper(
+                        r,
+                        "zone",
+                        "invoke.gcp:dns:getManagedZone",
+                        map(vec![("name", param(r, "zone"))]),
+                    ),
+                    primary(
+                        r,
+                        "gcp:dns:RecordSet",
+                        map(vec![
+                            ("managedZone", reference(&zone, "name")),
+                            (
+                                "name",
+                                infra::dns_full_name(r, &format!("${{{zone}.dnsName}}")),
+                            ),
+                            ("type", Value::String(kind)),
+                            ("ttl", Value::Uint(infra::dns_ttl(r))),
+                            ("rrdatas", Value::List(rrdatas)),
+                        ]),
+                    ),
+                ],
+                &own_id(),
+            )
+        }
+        "objectStore" => {
+            let mut body = map(vec![
+                ("name", gcp_name(r)),
+                ("location", gcp_region(r, graph)?),
+                ("uniformBucketLevelAccess", Value::Bool(true)),
+            ]);
+            if infra::versioning(r) {
+                body.insert(
+                    "versioning".to_owned(),
+                    Value::Map(map(vec![("enabled", Value::Bool(true))])),
+                );
+            }
+            gcp_labels(r, &mut body);
+            expansion(vec![primary(r, "gcp:storage:Bucket", body)], &own_id())
+        }
+        _ => gcp_vm(r, graph)?,
+    })
+}
+
+/// A Google Cloud firewall rule is one direction and one source or
+/// destination, so each rule of the common firewall is a rule of its own,
+/// applied to the machines that carry the firewall's network tag. The first
+/// stands for the firewall.
+fn gcp_firewall(r: &Resource) -> Result<Expansion, CompileError> {
+    if r.params.contains_key("location") {
+        return Err(refuse_param(
+            r,
+            "location",
+            "a Google Cloud firewall rule is global, like its network",
+        ));
+    }
+    if infra::authored_tags(r) {
+        return Err(refuse_param(
+            r,
+            "tags",
+            "a Google Cloud firewall rule carries no labels",
+        ));
+    }
+    let rules = firewall_rules(r);
+    if rules.is_empty() {
+        return Err(refuse(
+            r,
+            &rules::MISSING_PARAM,
+            "a firewall on Google Cloud is its rules: give at least one. A machine with no \
+             firewall already may send anything and receive nothing"
+                .to_owned(),
+        ));
+    }
+    let id = r.id.as_str();
+    let network = ref_param(r, "network").unwrap_or_default();
+    let tag = gcp_target_tag(id);
+    let name = gcp_name_text(r);
+    let mut resources = Vec::new();
+    let mut any_out = false;
+    for (i, rule) in rules.iter().enumerate() {
+        let inbound = rule.direction != "out";
+        any_out |= !inbound;
+        let mut allow = map(vec![(
+            "protocol",
+            Value::from(match rule.protocol.as_str() {
+                "any" => "all",
+                p => p,
+            }),
+        )]);
+        if let Some((a, b)) = rule.ports {
+            let ports = if a == b {
+                a.to_string()
+            } else {
+                format!("{a}-{b}")
+            };
+            allow.insert("ports".to_owned(), Value::List(vec![Value::String(ports)]));
+        }
+        let body = map(vec![
+            ("name", Value::String(format!("{name}-{i}"))),
+            ("network", reference(&network, "id")),
+            (
+                "direction",
+                Value::from(if inbound { "INGRESS" } else { "EGRESS" }),
+            ),
+            ("priority", Value::Int(1000 + i as i64)),
+            (
+                if inbound {
+                    "sourceRanges"
+                } else {
+                    "destinationRanges"
+                },
+                Value::List(vec![Value::from(rule.cidr.as_str())]),
+            ),
+            ("targetTags", Value::List(vec![tag.clone()])),
+            ("allows", Value::List(vec![Value::Map(allow)])),
+        ]);
+        resources.push(if i == 0 {
+            primary(r, "gcp:compute:Firewall", body)
+        } else {
+            helper(r, &format!("rule_{i}"), "gcp:compute:Firewall", body)
+        });
+    }
+    if any_out {
+        // Google Cloud lets every machine send anything; an outbound rule
+        // narrows that only with a deny below it, for the firewall's
+        // machines alone.
+        resources.push(helper(
+            r,
+            "out_deny",
+            "gcp:compute:Firewall",
+            map(vec![
+                ("name", Value::String(format!("{name}-out-deny"))),
+                ("network", reference(&network, "id")),
+                ("direction", Value::from("EGRESS")),
+                ("priority", Value::Int(65534)),
+                (
+                    "destinationRanges",
+                    Value::List(vec![Value::from("0.0.0.0/0")]),
+                ),
+                ("targetTags", Value::List(vec![tag])),
+                (
+                    "denies",
+                    Value::List(vec![Value::Map(map(vec![(
+                        "protocol",
+                        Value::from("all"),
+                    )]))]),
+                ),
+            ]),
+        ));
+    }
+    Ok(expansion(resources, &[("id", format!("${{{id}.id}}"))]))
+}
+
+fn gcp_disk(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError> {
+    let id = r.id.as_str();
+    let vm = ref_param(r, "vm");
+    let zone = match (r.params.contains_key("location"), &vm) {
+        (false, Some(vm)) => reference(vm, "zone"),
+        _ => gcp_zone(
+            r,
+            graph,
+            "a disk on Google Cloud is in a zone: give the param vm, location (such as \
+             europe-west1-b), or spec.settings.location for its region",
+        )?,
+    };
+    let mut body = map(vec![
+        ("name", gcp_name(r)),
+        ("zone", zone),
+        ("size", Value::Uint(infra::disk_size(r))),
+        ("type", Value::from("pd-balanced")),
+    ]);
+    gcp_labels(r, &mut body);
+    let mut resources = vec![primary(r, "gcp:compute:Disk", body)];
+    if let Some(vm) = vm {
+        resources.push(helper(
+            r,
+            "attachment",
+            "gcp:compute:AttachedDisk",
+            map(vec![
+                ("disk", reference(id, "id")),
+                ("instance", reference(&vm, "id")),
+            ]),
+        ));
+    }
+    Ok(expansion(resources, &[("id", format!("${{{id}.id}}"))]))
+}
+
+fn gcp_vm(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError> {
+    let id = r.id.as_str();
+    let zone = gcp_zone(
+        r,
+        graph,
+        "a vm on Google Cloud is in a zone: give the param location (such as europe-west1-b), \
+         or spec.settings.location for its region",
+    )?;
+    let image = param(r, "image");
+    let image = match asked_image(&image) {
+        Some((family, version)) => {
+            let (_, _, path) = GCP_IMAGES
+                .iter()
+                .find(|(f, v, _)| *f == family && *v == version)
+                .expect("the SDK accepts only images every cloud maps");
+            Value::from(*path)
+        }
+        None => image,
+    };
+    let mut interface = map(vec![(
+        "subnetwork",
+        reference(&ref_param(r, "subnet").unwrap_or_default(), "id"),
+    )]);
+    let address = ref_param(r, "address");
+    if let Some(address) = &address {
+        interface.insert(
+            "accessConfigs".to_owned(),
+            Value::List(vec![Value::Map(map(vec![(
+                "natIp",
+                reference(address, "address"),
+            )]))]),
+        );
+    }
+    let mut body = map(vec![
+        ("name", Value::String(gcp_name_text(r))),
+        ("machineType", size(r, GCP_SIZES)?),
+        ("zone", zone),
+        (
+            "bootDisk",
+            Value::Map(map(vec![(
+                "initializeParams",
+                Value::Map(map(vec![("image", image)])),
+            )])),
+        ),
+        (
+            "networkInterfaces",
+            Value::List(vec![Value::Map(interface)]),
+        ),
+    ]);
+    if let Some(Value::List(firewalls)) = r.params.get("firewalls") {
+        body.insert(
+            "tags".to_owned(),
+            Value::List(
+                firewalls
+                    .iter()
+                    .filter_map(referenced_id)
+                    .map(|f| gcp_target_tag(&f))
+                    .collect(),
+            ),
+        );
+    }
+    if let Some(key) = given(r, "sshKey") {
+        let user = match given(r, "user") {
+            Some(Value::String(u)) => u,
+            _ => "gceuser".to_owned(),
+        };
+        let entry = match key {
+            Value::String(k) => Value::String(format!("{user}:{k}")),
+            // A secret is joined to its user by Pulumi, from the secret
+            // configuration value it is handed over as.
+            Value::Secret(at) => match graph.secrets.iter().find(|n| n.secret == at) {
+                Some(named) => {
+                    Value::String(format!("{user}:{}", crate::secret_reference(&named.name)))
+                }
+                None => Value::from(meridian_sdk::SENSITIVE),
+            },
+            other => other,
+        };
+        body.insert(
+            "metadata".to_owned(),
+            Value::Map(map(vec![("ssh-keys", entry)])),
+        );
+    } else if r.params.contains_key("user") {
+        return Err(refuse_param(
+            r,
+            "user",
+            "on Google Cloud the user is the login an sshKey is for; give the key too",
+        ));
+    }
+    gcp_labels(r, &mut body);
+    let mut reads = vec![
+        ("id", format!("${{{id}.id}}")),
+        (
+            "privateAddress",
+            format!("${{{id}.networkInterfaces[0].networkIp}}"),
+        ),
+    ];
+    if let Some(address) = &address {
+        reads.push(("publicAddress", format!("${{{address}.address}}")));
+    }
+    Ok(expansion(
+        vec![primary(r, "gcp:compute:Instance", body)],
+        &reads,
+    ))
 }
 
 #[cfg(test)]

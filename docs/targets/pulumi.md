@@ -18,7 +18,7 @@ with the `pulumi` command line.
 | References between resources, checked at compile time | Yes. `${id.property}`. |
 | `dependsOn` | Yes, between resources. Left out where a reference already implies the order. |
 | Outputs, handed to later stages | Yes. Secret outputs are marked sensitive and masked. |
-| The [common infrastructure types](#common-infrastructure-types) | Yes, on AWS (`aws`) and Azure (`azure-native`). |
+| The [common infrastructure types](#common-infrastructure-types) | Yes, on AWS (`aws`), Azure (`azure-native`) and Google Cloud (`gcp`). |
 | Plan, apply and outputs | Yes: `pulumi preview`, `pulumi up`, `pulumi stack output`. |
 | Destroy | Yes: `pulumi destroy`; the stack and its history are kept. See [Destroying](../operations/destroying.md) |
 | `notifies` | Synthetic: `replace` on any resource, as `replacementTrigger`. Meridian-run on AWS for the actions in [Notifications](#notifications). Any other is refused |
@@ -202,32 +202,36 @@ A package-prefixed name is a provider setting, given with `name` and `value`:
 ## Common infrastructure types
 
 `network`, `subnet`, `firewall`, `address`, `vm`, `disk`, `objectStore`, `dnsRecord` and `kubernetesCluster` are Meridian's own types,
-and this target turns each into the `aws` or `azure-native` package's own
+and this target turns each into the `aws`, `azure-native` or `gcp` package's own
 ([the common infrastructure types](../reference/dsl/common-infrastructure-types.md)
 has every param and mapping). They make the same resources the Terraform
 target makes on that cloud, with the same sizes, images, refusals and outputs.
 
 The cloud is `spec.settings.cloud`, or the one whose package the document
-already uses: a `config` named `aws:region` or `azure-native:location`, or a
-resource of either package. On Azure, `spec.settings.resourceGroup` is
-required and `spec.settings.location` is optional; a resource without a
-location goes to its resource group's.
+already uses: a `config` named `aws:region`, `azure-native:location` or
+`gcp:project`, or a resource of one of the packages. On Azure,
+`spec.settings.resourceGroup` is required and `spec.settings.location` is
+optional; a resource without a location goes to its resource group's. On
+Google Cloud, `spec.settings.location` is the region and a vm goes to its zone
+`b` unless it gives a `location`; `resourceGroup` is refused. Names are lower
+case with hyphens (`web_ip` becomes `web-ip`) and `tags` become labels.
 
-| Common type | AWS | Azure |
-|---|---|---|
-| `network` | `aws:ec2:Vpc` | `azure-native:network:VirtualNetwork` |
-| `subnet` | `aws:ec2:Subnet`; with `public: true`, an `aws:ec2:InternetGateway` per network, an `aws:ec2:RouteTable`, `aws:ec2:Route` and `aws:ec2:RouteTableAssociation` | `azure-native:network:Subnet` |
-| `firewall` | `aws:ec2:SecurityGroup`, an `aws:vpc:SecurityGroupIngressRule` or `...EgressRule` per rule, and an allow-all egress rule when no `out` rule is given | `azure-native:network:NetworkSecurityGroup`, the rules inside it |
-| `address` | `aws:ec2:Eip` | `azure-native:network:PublicIPAddress`, Standard and static |
-| `vm` | `aws:ec2:Instance`, an `aws:ec2:KeyPair`, an `invoke.aws:ec2:getAmi` lookup for an image by name, an `aws:ec2:EipAssociation` | `azure-native:compute:VirtualMachine` and an `azure-native:network:NetworkInterface` (`<id>_nic`) |
-| `disk` | `aws:ebs:Volume` and an `aws:ec2:VolumeAttachment` | `azure-native:compute:Disk`, listed in its vm's `dataDisks` |
-| `objectStore` | `aws:s3:BucketV2`, and `aws:s3:BucketVersioningV2` | `azure-native:storage:StorageAccount`, a `BlobContainer`, and `BlobServiceProperties` |
-| `dnsRecord` | `aws:route53:Record` and an `invoke.aws:route53:getZone` lookup | `azure-native:network:RecordSet` |
-| `kubernetesCluster` | `aws:eks:Cluster`, two `aws:iam:Role`s with their `RolePolicyAttachment`s, and an `aws:eks:NodeGroup` per pool | `azure-native:containerservice:ManagedCluster`, every pool in `agentPoolProfiles` |
+| Common type | AWS | Azure | Google Cloud |
+|---|---|---|---|
+| `network` | `aws:ec2:Vpc` | `azure-native:network:VirtualNetwork` | `gcp:compute:Network`, no automatic subnets; the `cidr` is its description |
+| `subnet` | `aws:ec2:Subnet`; with `public: true`, an `aws:ec2:InternetGateway` per network, an `aws:ec2:RouteTable`, `aws:ec2:Route` and `aws:ec2:RouteTableAssociation` | `azure-native:network:Subnet` | `gcp:compute:Subnetwork`, regional |
+| `firewall` | `aws:ec2:SecurityGroup`, an `aws:vpc:SecurityGroupIngressRule` or `...EgressRule` per rule, and an allow-all egress rule when no `out` rule is given | `azure-native:network:NetworkSecurityGroup`, the rules inside it | a `gcp:compute:Firewall` per rule on the target tag `meridian-<id>`, and a deny-all egress rule when an `out` rule is given; no rules is refused |
+| `address` | `aws:ec2:Eip` | `azure-native:network:PublicIPAddress`, Standard and static | `gcp:compute:Address` |
+| `vm` | `aws:ec2:Instance`, an `aws:ec2:KeyPair`, an `invoke.aws:ec2:getAmi` lookup for an image by name, an `aws:ec2:EipAssociation` | `azure-native:compute:VirtualMachine` and an `azure-native:network:NetworkInterface` (`<id>_nic`) | `gcp:compute:Instance`; the key in `ssh-keys` metadata for `user` (default `gceuser`) |
+| `disk` | `aws:ebs:Volume` and an `aws:ec2:VolumeAttachment` | `azure-native:compute:Disk`, listed in its vm's `dataDisks` | `gcp:compute:Disk` (`pd-balanced`) and a `gcp:compute:AttachedDisk` |
+| `objectStore` | `aws:s3:BucketV2`, and `aws:s3:BucketVersioningV2` | `azure-native:storage:StorageAccount`, a `BlobContainer`, and `BlobServiceProperties` | `gcp:storage:Bucket`, uniform bucket-level access |
+| `dnsRecord` | `aws:route53:Record` and an `invoke.aws:route53:getZone` lookup | `azure-native:network:RecordSet` | `gcp:dns:RecordSet` and an `invoke.gcp:dns:getManagedZone` lookup (`<id>_zone`) |
+| `kubernetesCluster` | `aws:eks:Cluster`, two `aws:iam:Role`s with their `RolePolicyAttachment`s, and an `aws:eks:NodeGroup` per pool | `azure-native:containerservice:ManagedCluster`, every pool in `agentPoolProfiles` | refused for now; use Terraform or OpenTofu for GKE |
 
-Compare [`examples/common/web-pulumi-aws.yaml`](../../examples/common/web-pulumi-aws.yaml)
-and [`web-pulumi-azure.yaml`](../../examples/common/web-pulumi-azure.yaml) with
-the Terraform documents beside them.
+Compare [`examples/common/web-pulumi-aws.yaml`](../../examples/common/web-pulumi-aws.yaml),
+[`web-pulumi-azure.yaml`](../../examples/common/web-pulumi-azure.yaml) and
+[`web-pulumi-gcp.yaml`](../../examples/common/web-pulumi-gcp.yaml) with the
+Terraform documents beside them.
 
 ## References
 
