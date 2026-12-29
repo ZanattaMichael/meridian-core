@@ -5,6 +5,9 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- Bicep and ARM: what-if's defaults on a Service Bus queue (`autoDeleteOnIdle`,
+  `duplicateDetectionHistoryTimeWindow`, `maxMessageSizeInKilobytes` and the rest) and on a
+  storage account's `queueServices` are no change, nor is a removed map that holds only defaults.
 - `vsphere` and `hyperv` are marked experimental: neither has run against a real vCenter or
   Hyper-V host yet. Every compile warns so, and the README, target pages and graphics say it.
 - Terraform and OpenTofu: an update's plan summary names the top-level attributes it changes,

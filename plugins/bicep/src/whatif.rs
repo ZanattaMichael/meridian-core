@@ -67,6 +67,29 @@ const AZURE_DEFAULTS: &[(&str, &[&str])] = &[
             "properties.publicAccess",
         ],
     ),
+    (
+        "microsoft.servicebus/namespaces/queues",
+        &[
+            "properties.autoDeleteOnIdle",
+            "properties.deadLetteringOnMessageExpiration",
+            "properties.defaultMessageTimeToLive",
+            "properties.duplicateDetectionHistoryTimeWindow",
+            "properties.enableBatchedOperations",
+            "properties.enableExpress",
+            "properties.enablePartitioning",
+            "properties.lockDuration",
+            "properties.maxDeliveryCount",
+            "properties.maxMessageSizeInKilobytes",
+            "properties.maxSizeInMegabytes",
+            "properties.requiresDuplicateDetection",
+            "properties.requiresSession",
+            "properties.status",
+        ],
+    ),
+    (
+        "microsoft.storage/storageaccounts/queueservices",
+        &["properties.cors"],
+    ),
 ];
 
 /// Defaults that are lists: Azure's own default is empty, so a `Delete` of
@@ -147,9 +170,7 @@ fn real_paths(delta: &Value, prefix: &str, defaults: &[&str], into: &mut Vec<Str
         (prefix, "") => prefix.to_owned(),
         (prefix, own) => format!("{prefix}.{own}"),
     };
-    let under = |d: &str| is_under(&path, d);
-    let filled_in = defaults.iter().any(|d| under(d))
-        && (!EMPTY_DEFAULTS.iter().any(|d| under(d)) || is_empty(delta.get("before")));
+    let filled_in = is_default(&path, delta.get("before"), defaults);
     let kind = delta
         .get("propertyChangeType")
         .and_then(Value::as_str)
@@ -169,6 +190,22 @@ fn real_paths(delta: &Value, prefix: &str, defaults: &[&str], into: &mut Vec<Str
             }
         }
         _ => into.push(path),
+    }
+}
+
+/// Whether a `Delete` of `path`, which held `before`, takes away only what
+/// Azure fills in itself: a default (a list one while it holds nothing), or
+/// a map such as `properties` that holds nothing but defaults.
+fn is_default(path: &str, before: Option<&Value>, defaults: &[&str]) -> bool {
+    let under = |d: &str| is_under(path, d);
+    if defaults.iter().any(|d| under(d)) {
+        return !EMPTY_DEFAULTS.iter().any(|d| under(d)) || is_empty(before);
+    }
+    match before {
+        Some(Value::Map(map)) if !defaults.is_empty() && !map.is_empty() => map
+            .iter()
+            .all(|(k, v)| is_default(&format!("{path}.{k}"), Some(v), defaults)),
+        _ => false,
     }
 }
 
@@ -488,6 +525,34 @@ mod tests {
                 "delta":[{{"path":"properties.cors","propertyChangeType":"Delete","before":{{"corsRules":[{{"allowedOrigins":["*"]}}]}}}}]}}"#
         ));
         assert_eq!(real_changes(&change).unwrap(), ["properties.cors"]);
+    }
+
+    #[test]
+    fn a_basic_queue_and_its_queue_service_hold_only_defaults() {
+        // What Azure gives back for a Service Bus Basic queue and a storage
+        // account's queueServices/default that the template leaves bare.
+        let queue = value(&format!(
+            r#"{{"changeType":"Modify",
+                "resourceId":"{GROUP}/Microsoft.ServiceBus/namespaces/bus/queues/work",
+                "delta":[
+                  {{"path":"properties.autoDeleteOnIdle","propertyChangeType":"Delete","before":"P10675199DT2H48M5.4775807S"}},
+                  {{"path":"properties.duplicateDetectionHistoryTimeWindow","propertyChangeType":"Delete","before":"PT10M"}},
+                  {{"path":"properties.maxMessageSizeInKilobytes","propertyChangeType":"Delete","before":256}}]}}"#
+        ));
+        assert_eq!(real_changes(&queue), Some(Vec::new()));
+        let service = value(&format!(
+            r#"{{"changeType":"Modify",
+                "resourceId":"{GROUP}/Microsoft.Storage/storageAccounts/st/queueServices/default",
+                "delta":[{{"path":"properties","propertyChangeType":"Delete","before":{{"cors":{{"corsRules":[]}}}}}}]}}"#
+        ));
+        assert_eq!(real_changes(&service), Some(Vec::new()));
+        // A map that holds something else, or a rule, is a change.
+        let service = value(&format!(
+            r#"{{"changeType":"Modify",
+                "resourceId":"{GROUP}/Microsoft.Storage/storageAccounts/st/queueServices/default",
+                "delta":[{{"path":"properties","propertyChangeType":"Delete","before":{{"cors":{{"corsRules":[{{"allowedOrigins":["*"]}}]}}}}}}]}}"#
+        ));
+        assert_eq!(real_changes(&service).unwrap(), ["properties"]);
     }
 
     #[test]
