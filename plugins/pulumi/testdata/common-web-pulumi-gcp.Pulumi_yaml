@@ -1,0 +1,125 @@
+name: web-pulumi-gcp
+runtime: yaml
+description: Compiled by Meridian from the document web-pulumi-gcp. Do not edit.
+config:
+  gcp:project:
+    value: example-project
+variables:
+  www_zone:
+    fn::invoke:
+      function: gcp:dns:getManagedZone
+      arguments:
+        name: example-com
+resources:
+  net:
+    type: gcp:compute:Network
+    properties:
+      autoCreateSubnetworks: false
+      description: 10.0.0.0/16
+      name: net
+  web:
+    type: gcp:compute:Subnetwork
+    properties:
+      ipCidrRange: 10.0.1.0/24
+      name: web
+      network: ${net.id}
+      region: europe-west1
+  web_fw:
+    type: gcp:compute:Firewall
+    properties:
+      allows:
+        - ports:
+            - "22"
+          protocol: tcp
+      direction: INGRESS
+      name: web-fw-0
+      network: ${net.id}
+      priority: 1000
+      sourceRanges:
+        - 203.0.113.0/24
+      targetTags:
+        - meridian-web-fw
+  web_fw_rule_1:
+    type: gcp:compute:Firewall
+    properties:
+      allows:
+        - ports:
+            - "80"
+          protocol: tcp
+      direction: INGRESS
+      name: web-fw-1
+      network: ${net.id}
+      priority: 1001
+      sourceRanges:
+        - 0.0.0.0/0
+      targetTags:
+        - meridian-web-fw
+  web_fw_rule_2:
+    type: gcp:compute:Firewall
+    properties:
+      allows:
+        - ports:
+            - "443"
+          protocol: tcp
+      direction: INGRESS
+      name: web-fw-2
+      network: ${net.id}
+      priority: 1002
+      sourceRanges:
+        - 0.0.0.0/0
+      targetTags:
+        - meridian-web-fw
+  web_ip:
+    type: gcp:compute:Address
+    properties:
+      name: web-ip
+      region: europe-west1
+  vm:
+    type: gcp:compute:Instance
+    properties:
+      bootDisk:
+        initializeParams:
+          image: ubuntu-os-cloud/ubuntu-2404-lts-amd64
+      machineType: e2-medium
+      metadata:
+        ssh-keys: gceuser:ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCy3ccG4bHhpvuPdv4+wFBzkP+U7qF4nTg+rghAkKjOLbSJa/yUPZ0EwpJaXm+rtItFerUJK41JH4bArOJJazkHMdWR6iXYQtu5BB/CZALQHiS0LYg5zUhKMxISCESlzNDWFBza28pPjfpj3gnmrPc8D1bAsnKSaHGOffZxtJ62q3Rq0ESwzN/9ahvaiBW707kT/9NC9GqMcSk1HS1Z7Wz6sJEiCC/qIfbS3TAjJ+SloXlTC8+FIdptsxJ3KgWczg4q6Z1aiv9agASdEXMJTo+sUNt7C6qNKY1W03VxFf0cj59Zh6YIo2/ZQ1NyyUOB3rO2U2pbVGLaTvEnF6GSc0TH admin@example.com
+      name: vm
+      networkInterfaces:
+        - accessConfigs:
+            - natIp: ${web_ip.address}
+          subnetwork: ${web.id}
+      tags:
+        - meridian-web-fw
+      zone: europe-west1-b
+  store:
+    type: gcp:compute:Disk
+    properties:
+      name: store
+      size: 50
+      type: pd-balanced
+      zone: ${vm.zone}
+  store_attachment:
+    type: gcp:compute:AttachedDisk
+    properties:
+      disk: ${store.id}
+      instance: ${vm.id}
+  files:
+    type: gcp:storage:Bucket
+    properties:
+      location: europe-west1
+      name: files
+      uniformBucketLevelAccess: true
+      versioning:
+        enabled: true
+  www:
+    type: gcp:dns:RecordSet
+    properties:
+      managedZone: ${www_zone.name}
+      name: www.${www_zone.dnsName}
+      rrdatas:
+        - ${web_ip.address}
+      ttl: 300
+      type: A
+outputs:
+  address: ${web_ip.address}
+  private_address: ${vm.networkInterfaces[0].networkIp}

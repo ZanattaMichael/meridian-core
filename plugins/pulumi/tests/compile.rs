@@ -641,8 +641,8 @@ fn adopt_on_a_configuration_value_or_a_provider_is_refused() {
 // ---- the common infrastructure types ----
 
 #[test]
-fn the_common_types_compile_to_their_golden_program_on_aws_and_azure() {
-    for name in ["web-pulumi-aws", "web-pulumi-azure"] {
+fn the_common_types_compile_to_their_golden_program_on_every_cloud() {
+    for name in ["web-pulumi-aws", "web-pulumi-azure", "web-pulumi-gcp"] {
         let graph = graph_from_file(&format!("examples/common/{name}.yaml"), "pulumi");
         assert_golden(&golden(), &format!("common-{name}"), &emit(&graph).unwrap());
     }
@@ -694,4 +694,134 @@ fn an_aws_image_by_family_is_an_ami_lookup_by_its_publisher() {
     assert!(text.contains("function: aws:ec2:getAmi"), "{text}");
     assert!(text.contains("\"136693071363\""), "{text}");
     assert!(text.contains("ami: ${vm_image.id}"), "{text}");
+}
+
+const GCP: &str = "  settings:\n    cloud: gcp\n    location: europe-west1\n  resources:\n";
+
+#[test]
+fn the_cloud_is_gcp_when_the_document_uses_the_gcp_package() {
+    let text = program(&format!(
+        "  settings:\n    location: europe-west1\n  resources:\n    - id: project\n      type: config\n      params: {{name: gcp:project, value: example-project}}\n{NET}"
+    ));
+    assert!(text.contains("type: gcp:compute:Network"), "{text}");
+    let text = program(&format!("  settings:\n    cloud: gcp\n  resources:\n{NET}"));
+    assert!(text.contains("autoCreateSubnetworks: false"), "{text}");
+    assert!(text.contains("description: 10.0.0.0/16"), "{text}");
+}
+
+#[test]
+fn both_cloud_messages_name_the_gcp_package() {
+    let err = refusal(&format!("  resources:\n{NET}"));
+    assert!(err.msg.contains("aws, azure-native or gcp"));
+    assert!(err.msg.contains("(aws, azure or gcp)"));
+    let err = refusal(&format!("  settings:\n    cloud: oci\n  resources:\n{NET}"));
+    assert_eq!(err.rule, "invalid-setting");
+    assert!(err.msg.contains("aws, azure or gcp"));
+    assert!(err.msg.contains("gcp package"));
+}
+
+#[test]
+fn a_gcp_vm_takes_the_size_image_zone_tags_key_and_address() {
+    let text = program(&format!(
+        "{GCP}{NET}    - id: web\n      type: subnet\n      params: {{network: \"${{net}}\", cidr: 10.0.1.0/24}}\n    - id: web_fw\n      type: firewall\n      params:\n        network: ${{net}}\n        rules: [{{port: \"22\", cidr: 203.0.113.0/24}}]\n    - id: web_ip\n      type: address\n      params: {{tags: {{env: dev}}}}\n    - id: my_vm\n      type: vm\n      params:\n        subnet: ${{web}}\n        firewalls: [\"${{web_fw}}\"]\n        address: ${{web_ip}}\n        size: {{cpus: 2, memoryGb: 4}}\n        image: {{family: debian, version: \"12\"}}\n        sshKey: ssh-ed25519 AAAA me\n        tags: {{env: dev}}\n"
+    ));
+    for want in [
+        "type: gcp:compute:Instance",
+        "name: my-vm",
+        "machineType: e2-medium",
+        "zone: europe-west1-b",
+        "image: debian-cloud/debian-12",
+        "subnetwork: ${web.id}",
+        "natIp: ${web_ip.address}",
+        "- meridian-web-fw",
+        "ssh-keys: gceuser:ssh-ed25519 AAAA me",
+        "name: web-ip",
+        "region: europe-west1",
+        "type: gcp:compute:Firewall",
+        "name: web-fw-0",
+        "targetTags:",
+        "sourceRanges:",
+        "allows:",
+    ] {
+        assert!(text.contains(want), "{want:?} not in\n{text}");
+    }
+    // Labels, not tags, on Google Cloud.
+    assert!(text.contains("labels:\n        env: dev"), "{text}");
+}
+
+#[test]
+fn a_gcp_outbound_rule_adds_the_deny_below_it() {
+    let text = program(&format!(
+        "{GCP}{NET}    - id: fw\n      type: firewall\n      params:\n        network: ${{net}}\n        rules: [{{direction: out, port: \"443\", cidr: 0.0.0.0/0}}]\n"
+    ));
+    assert!(text.contains("destinationRanges:"), "{text}");
+    assert!(text.contains("name: fw-out-deny"), "{text}");
+    assert!(text.contains("denies:"), "{text}");
+    assert!(text.contains("priority: 65534"), "{text}");
+}
+
+#[test]
+fn a_gcp_disk_store_and_record_are_the_gcp_types() {
+    let text = program(&format!(
+        "{GCP}    - id: files\n      type: objectStore\n      params: {{versioning: true}}\n    - id: data\n      type: disk\n      params: {{sizeGb: 20}}\n    - id: www\n      type: dnsRecord\n      params: {{zone: example-com, name: www, type: A, values: [203.0.113.7]}}\n"
+    ));
+    for want in [
+        "type: gcp:storage:Bucket",
+        "uniformBucketLevelAccess: true",
+        "enabled: true",
+        "type: gcp:compute:Disk",
+        "type: pd-balanced",
+        "zone: europe-west1-b",
+        "function: gcp:dns:getManagedZone",
+        "type: gcp:dns:RecordSet",
+        "managedZone: ${www_zone.name}",
+        "rrdatas:",
+    ] {
+        assert!(text.contains(want), "{want:?} not in\n{text}");
+    }
+}
+
+#[test]
+fn what_google_cloud_has_no_place_for_is_refused() {
+    for (resources, param) in [
+        (
+            format!("{NET}    - id: s\n      type: subnet\n      params: {{network: \"${{net}}\", cidr: 10.0.1.0/24, public: true}}\n"),
+            "public",
+        ),
+        (
+            "    - id: net\n      type: network\n      params: {cidr: 10.0.0.0/16, location: europe-west1}\n".to_owned(),
+            "location",
+        ),
+        (
+            "    - id: net\n      type: network\n      params: {cidr: 10.0.0.0/16, tags: {env: dev}}\n".to_owned(),
+            "tags",
+        ),
+    ] {
+        let err = refusal(&format!("{GCP}{resources}"));
+        assert_eq!(err.rule, "unsupported-param");
+        assert!(err.msg.contains(param));
+    }
+    let err = refusal(&format!(
+        "  settings:\n    cloud: gcp\n    resourceGroup: rg\n  resources:\n{NET}"
+    ));
+    assert_eq!(err.rule, "invalid-setting");
+    let err = refusal(
+        "  settings:\n    cloud: gcp\n  resources:\n    - id: d\n      type: disk\n      params: {sizeGb: 20}\n",
+    );
+    assert_eq!(err.rule, "missing-param");
+}
+
+#[test]
+fn a_gcp_secret_key_is_joined_to_its_user_by_reference() {
+    let text = format!(
+        "apiVersion: meridian/v1\nkind: Infrastructure\nmetadata:\n  name: t\nspec:\n  target: pulumi\n{GCP}{NET}    - id: s\n      type: subnet\n      params: {{network: \"${{net}}\", cidr: 10.0.1.0/24}}\n    - id: vm\n      type: vm\n      params: {{subnet: \"${{s}}\", size: e2-small, image: debian-cloud/debian-12, user: ops, sshKey: placeholder}}\n"
+    );
+    let mut graph = graph_from_text("infra.yaml", &text, "pulumi");
+    secret_in_param(&mut graph, "vm", "sshKey", "vm_key");
+    let text = emit(&graph).unwrap().artifact.files["Pulumi.yaml"].clone();
+    assert!(
+        text.contains("ssh-keys: ops:${meridian_secret_vm_key}"),
+        "{text}"
+    );
+    assert!(!text.contains("placeholder"), "{text}");
 }
