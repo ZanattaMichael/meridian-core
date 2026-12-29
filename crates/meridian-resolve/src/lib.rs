@@ -11,8 +11,11 @@ mod hierarchy;
 mod merge;
 mod resolve;
 
-pub use data_doc::{is_data_document, DataDocument, DataLayer, DataLoader, Source, DATA_KIND};
-pub use hierarchy::{Hierarchy, KeyRule, Scope, Strategy, Strictness};
+pub use data_doc::{
+    describe, is_data_document, strategy_name, DataDocument, DataLayer, DataLoader, Source,
+    DATA_KIND,
+};
+pub use hierarchy::{Effective, Hierarchy, KeyRule, Scope, Strategy, Strictness};
 pub use resolve::{
     resolve, Data, Error, FsLoader, Kind, Layer, LoadError, Loader, MapLoader, Resolved,
 };

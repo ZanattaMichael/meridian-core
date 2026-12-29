@@ -1,6 +1,9 @@
 project: shop
 host: web.example.com
 packages: [curl, nginx]
+allowFrom: [10.0.0.0/8]
 nginx:
   port: 80
   workers: 2
+  tls:
+    minimumVersion: TLSv1.2

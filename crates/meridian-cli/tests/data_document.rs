@@ -419,11 +419,11 @@ fn mistakes_in_a_data_document_are_plain_errors() {
         ),
         (
             "spec:\n  layers:\n    - {name: a, path: a.yaml}\n  merge: {default: mergeByKey}\n",
-            "mergeByKey is not supported yet",
+            "mergeByKey needs a key, so it is given per key",
         ),
         (
-            "spec:\n  layers:\n    - {name: a, path: a.yaml}\n  merge:\n    keys:\n      a.b: {strategy: deep}\n",
-            "a rule for a key inside a mapping is not supported yet",
+            "spec:\n  layers:\n    - {name: a, path: a.yaml}\n  merge:\n    keys:\n      a..b: {strategy: deep}\n",
+            "a key path has an empty part between dots",
         ),
         (
             "spec:\n  layers:\n    - {name: a, path: a.yaml, values: {x: 1}}\n",
@@ -482,8 +482,138 @@ fn the_examples_compile_both_ways() {
     );
     assert!(out.status.success(), "{}", text(&out));
     assert!(
+        String::from_utf8_lossy(&out.stdout).starts_with(
+            "data.nginx = {\"port\":443,\"tls\":{\"minimumVersion\":\"TLSv1.2\"},\
+                 \"workers\":8}    merge: deep\n"
+        ),
+        "{}",
+        text(&out)
+    );
+}
+
+/// Part 2 (decision 0097): rules below the top level, `final`, and the
+/// directives, in a run.
+#[test]
+fn a_final_path_stops_the_run_naming_both_layers() {
+    let data = DATA.replace(
+        "      nginx: {strategy: deep}\n",
+        "      nginx: {strategy: deep}\n      nginx.port: {final: true}\n",
+    );
+    let dir = site(
+        "final",
+        &[
+            ("site.yaml", SITE),
+            ("data.yaml", &data),
+            ("data/common.yaml", COMMON),
+            ("data/prod.yaml", PROD),
+        ],
+    );
+    let out = meridian(
+        &dir,
+        &[
+            "compile",
+            ".",
+            "--set",
+            "env=prod",
+            "--set",
+            "node=web01",
+            "--out",
+            "out",
+        ],
+    );
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(
+        text(&out).contains("nginx.port is final: layer environment changes what layer common set"),
+        "{}",
+        text(&out)
+    );
+    // The same value in the nearer layer is no change.
+    fs::write(
+        dir.join("data/prod.yaml"),
+        "nginx: {port: 80, workers: 4}\n",
+    )
+    .unwrap();
+    let out = meridian(
+        &dir,
+        &[
+            "compile",
+            ".",
+            "--set",
+            "env=prod",
+            "--set",
+            "node=web01",
+            "--out",
+            "out",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(playbook(&dir).contains("workers 4\n"));
+}
+
+#[test]
+fn a_directive_in_a_layer_replaces_whatever_the_strategy() {
+    let dir = site(
+        "directive",
+        &[
+            ("site.yaml", SITE),
+            ("data.yaml", DATA),
+            ("data/common.yaml", COMMON),
+            (
+                "data/prod.yaml",
+                "nginx: {port: 443, workers: {$unset: true}}\npackages: {$replace: [caddy]}\n",
+            ),
+        ],
+    );
+    let out = meridian(
+        &dir,
+        &[
+            "compile",
+            ".",
+            "--set",
+            "env=prod",
+            "--set",
+            "node=web01",
+            "--out",
+            "out",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let playbook = playbook(&dir);
+    assert!(playbook.contains("workers unset\n"), "{playbook}");
+    assert!(playbook.contains("packages caddy\n"), "{playbook}");
+}
+
+#[test]
+fn explain_shows_the_rule_of_a_path_inside_a_key() {
+    let data = DATA.replace(
+        "      nginx: {strategy: deep}\n",
+        "      nginx: {strategy: deep}\n      'nginx.*': {strategy: replace, final: true}\n",
+    );
+    let dir = site(
+        "explain-path",
+        &[
+            ("site.yaml", SITE),
+            ("data.yaml", &data),
+            ("data/common.yaml", COMMON),
+            ("data/prod.yaml", "nginx: {workers: 2}\n"),
+        ],
+    );
+    let out = bare(
+        &dir,
+        &[
+            "explain",
+            "data.nginx.workers",
+            ".",
+            "--set",
+            "env=prod",
+            "--set",
+            "node=web01",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(
         String::from_utf8_lossy(&out.stdout)
-            .starts_with("data.nginx = {\"port\":443,\"workers\":8}    merge: deep\n"),
+            .starts_with("data.nginx.workers = 2    merge: replace, final\n"),
         "{}",
         text(&out)
     );

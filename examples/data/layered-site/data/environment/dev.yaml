@@ -1,2 +1,4 @@
+# Development is open: $replace sets the list whatever the strategy.
+allowFrom: {$replace: [0.0.0.0/0]}
 nginx:
   port: 8080

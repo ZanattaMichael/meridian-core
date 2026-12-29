@@ -1,7 +1,7 @@
 # Layered data: the `Data` document
 
 A `Data` document lists the layers of the data and how each key merges across them, as
-Datum's `Datum.yml` does ([decision 0096](../../decisions/0096-a-data-document-lays-out-the-layers-and-how-each-key-merges.md)).
+Datum's `Datum.yml` does ([decisions 0096](../../decisions/0096-a-data-document-lays-out-the-layers-and-how-each-key-merges.md) and [0097](../../decisions/0097-merge-rules-reach-any-path.md)).
 Every document of the run reads the merged result as `data.*`, on every target.
 
 There are two ways to give data, and both stay whole:
@@ -87,11 +87,42 @@ See [`examples/data/layers-in-one-file.yaml`](../../../examples/data/layers-in-o
 | `layers[].path` | a YAML or JSON file of a mapping, relative to the document's directory. It may not leave that directory. `%{KEY}` reads a top-level text, number or true/false value of a `--data` file, and a `--set` value over it |
 | `layers[].values` | a mapping written in place, instead of `path` |
 | `layers[].optional` | `true`: a missing file is an empty layer. Otherwise a missing file is an error naming the layer |
-| `spec.merge.default` | the strategy of a key `keys` does not name. Default `replace` |
-| `spec.merge.keys.<key>` | `strategy`, and for `append`: `unique: true`, `key` |
+| `spec.merge.default` | the strategy of a key no rule names: `replace` (the default), `deep`, `append`, `prepend` or `forbid` |
+| `spec.merge.keys.<path>` | a rule: `strategy`, `unique`, `key`, `sortBy`, `nulls`, `final` |
 | `spec.rules` | the compile rules file, relative to the document. Default: `rules.yaml` beside it, when there is one |
 
-A rule is given for a **top-level** key and governs everything beneath it.
+## Rules
+
+| Field | Value |
+|---|---|
+| `strategy` | see [Strategies](#strategies). Required unless the rule only sets `final` |
+| `unique` | `true`: a repeated item is kept once, the first one. With `append`, `prepend` or `mergeByKey` |
+| `key` | the field that makes two mapping items one. Required by `mergeByKey`; with `unique: true`, compares items by it |
+| `sortBy` | the field the merged list is sorted by, numbers before text. With `append`, `prepend` or `mergeByKey` |
+| `nulls` | `keep` (the default): a `null` replaces. `remove`: a `null` takes the key out |
+| `final` | `true`: once a layer sets the path, the merged value stays as that layer left it. A later layer may repeat it, or part of a mapping under `deep`; replacing, unsetting or nulling it, or a key above it, is an error |
+
+A rule's path is a top-level key or a dotted path into one; `*` matches any one key:
+
+```yaml
+merge:
+  default: deep
+  keys:
+    packages:             {strategy: append, unique: true}
+    users:                {strategy: mergeByKey, key: name}
+    firewall.rules:       {strategy: append, unique: true, key: name, sortBy: priority}
+    services.*.ports:     {strategy: append}
+    services.db.ports:    {strategy: replace}
+    tls.minimumVersion:   {final: true}
+```
+
+A path takes its own rule, else the rule of the nearest path above it, else `default`. Of two
+patterns, the one with a key where the other has `*`, earlier in the path, wins. `final` holds
+for its own path only.
+
+A rule below a key that merges with `replace` or `forbid` is refused when the document loads:
+a nearer layer replaces that key whole, so the rule would never apply. `final` and `forbid`
+rules are the exception; they are checked on the merged result and hold under any parent.
 
 ## Strategies
 
@@ -99,11 +130,32 @@ A rule is given for a **top-level** key and governs everything beneath it.
 |---|---|---|---|
 | `replace` | the nearer value replaces the whole | the same | the same |
 | `deep` | merged key by key, at every depth | replaced whole | replaced |
-| `append` | (error: every layer must give a list) | farther items, then nearer | (error) |
-| `append`, `unique: true` | (error) | joined, the first of each repeat kept; `key: name` identifies a mapping item by that field | (error) |
+| `append` | merged key by key | farther items, then nearer | replaced |
+| `prepend` | merged key by key | nearer items, then farther | replaced |
+| `mergeByKey` | merged key by key | items with the same `key` merged key by key, in the place of the first; the rest appended | replaced |
+| `forbid` | one layer only may set the path; a second is an error naming both layers | the same | the same |
 
-`prepend`, `mergeByKey`, `forbid`, key paths such as `services.*.env`, `final` keys and the
-in-data directives (`!replace`, `!unset`, `!append`) are refused until [issue 448](https://github.com/ZanattaMichael/meridian-core/issues/448) part 2.
+## Directives
+
+A layer overrides the strategy for one value with a mapping of one `$` key:
+
+| Directive | Effect |
+|---|---|
+| `{$replace: VALUE}` | the value replaces what farther layers gave, whatever the strategy |
+| `{$unset: true}` | the key is taken out |
+| `{$append: [ITEMS]}` | the items go after the farther list |
+| `{$prepend: [ITEMS]}` | the items go before the farther list |
+
+```yaml
+# data/environment/prod.yaml
+packages: {$replace: [nginx]}
+ntp:
+  servers: {$prepend: [ntp.prod.example]}
+  drift: {$unset: true}
+```
+
+Directives apply in `Data` layers and in `meridian rules check --hierarchy` layers. They do
+not apply in `--data` files or `--set`.
 
 ## Order
 
@@ -138,8 +190,8 @@ data.nginx = {"port":443,"workers":8}    merge: deep
   node         data/node/web07.yaml        {"workers":8}
 ```
 
-Each layer that sets the key, least specific first, with what it holds. `--data` and `--set`
-layers are listed by their option. [JSON](../cli-json.md#explain).
+Each layer that sets the key, least specific first, with what it holds. `merge` is the rule of
+that path. `--data` and `--set` layers are listed by their option. [JSON](../cli-json.md#explain).
 
 ## From Datum
 
@@ -151,6 +203,9 @@ layers are listed by their option. [JSON](../cli-json.md#explain).
 | `MostSpecific` | `replace` |
 | `hash`, `deep` | `deep` |
 | `merge_basetype_array: Unique` | `append`, `unique: true` |
-| `UniqueKeyValTuples`, `merge_hash_array` | `append`, `unique: true`, `key:` (`mergeByKey` in part 2) |
-| `knockout_prefix` | part 2: `!unset`, `!replace` |
+| `UniqueKeyValTuples` | `append`, `unique: true`, `key:` |
+| `merge_hash_array: DeepTuple` | `mergeByKey`, `key:` |
+| `merge_basetype_array: Add` | `append` |
+| `merge_hash: deep` on a subkey | a dotted key path: `nginx.sites` |
+| `knockout_prefix` (`--`) | `{$unset: true}`, `{$replace: VALUE}` |
 | `$Node.Environment` in a path | `%{environment}`, from `--data` or `--set` |

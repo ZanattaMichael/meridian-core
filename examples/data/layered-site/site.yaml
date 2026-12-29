@@ -27,3 +27,5 @@ spec:
         content: |
           listen ${{ data.nginx.port }};
           worker_processes ${{ data.nginx.workers }};
+          ssl_protocols ${{ data.nginx.tls.minimumVersion }};
+          allow ${{ join(data.allowFrom, ' ') }};

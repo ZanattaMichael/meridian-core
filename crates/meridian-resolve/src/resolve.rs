@@ -1,11 +1,11 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
 use meridian_ir::Value;
 
-use crate::hierarchy::{Hierarchy, Scope, Strategy, Strictness};
-use crate::merge::{append, deep_merge, unique_array_merge};
+use crate::hierarchy::{Hierarchy, Scope, Strictness};
+use crate::merge::Merge;
 
 /// One layer's contents, or a fully resolved result. Ordered by key.
 pub type Data = BTreeMap<String, Value>;
@@ -87,6 +87,11 @@ pub enum LoadError {
 /// what lets resolution stay a pure, disk-free unit under test.
 pub trait Loader {
     fn load(&self, path: &str) -> Result<Data, LoadError>;
+
+    /// How an error names the layer at `path`.
+    fn label(&self, path: &str) -> String {
+        format!("{path:?}")
+    }
 }
 
 /// Reads layers as YAML or JSON files beneath a root directory.
@@ -201,36 +206,17 @@ pub fn resolve(h: &Hierarchy, scope: &Scope, loader: &dyn Loader) -> Result<Reso
         }
     }
 
-    // Every key any layer declares, in sorted order.
-    let keys: BTreeSet<String> = loaded
+    let names: Vec<String> = layers
         .iter()
-        .flat_map(|data| data.keys().cloned())
+        .filter(|layer| layer.found)
+        .map(|layer| loader.label(&layer.path))
         .collect();
-
+    let mut merge = Merge::new(h, &names);
     let mut out = Data::new();
-    for key in keys {
-        let (strategy, dedup_key) = h.rule_for(&key);
-        // Values in priority order, lowest first, from the layers declaring the key.
-        let mut values: Vec<Value> = loaded
-            .iter_mut()
-            .filter_map(|data| data.remove(&key))
-            .collect();
-        let merged = match strategy {
-            Strategy::FirstFound => values.pop(),
-            Strategy::DeepMerge => values.into_iter().reduce(deep_merge),
-            Strategy::UniqueArrayMerge => Some(Value::List(
-                unique_array_merge(values, dedup_key)
-                    .map_err(|e| Error::new(Kind::Merge, format!("resolve: key {key:?}: {e}")))?,
-            )),
-            Strategy::Append => {
-                Some(Value::List(append(values).map_err(|e| {
-                    Error::new(Kind::Merge, format!("resolve: key {key:?}: {e}"))
-                })?))
-            }
-        };
-        if let Some(value) = merged {
-            out.insert(key, value);
-        }
+    for (i, data) in loaded.into_iter().enumerate() {
+        merge
+            .layer(&mut out, i, data)
+            .map_err(|e| Error::new(Kind::Merge, format!("resolve: {e}")))?;
     }
     Ok(Resolved { data: out, layers })
 }

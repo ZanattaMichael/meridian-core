@@ -12,6 +12,11 @@ and protocol numbers are on that page.
   [`meridian explain KEY`](cli.md#explain) shows each layer's value. `--hierarchy` on
   `rules check` takes a Data document. Without one, data merges as before (issue 448 part 1,
   decision 0096).
+- Layered data merge rules: `prepend`, `mergeByKey` with `key`, `forbid`, `sortBy`,
+  `nulls: remove` and `final`, for a top-level key or a dotted path with `*`
+  (`services.*.ports`). Layers may hold `$replace`, `$unset`, `$append` and `$prepend`.
+  `explain` shows the rule of the path. `hierarchy.yaml` gains `prepend`, `merge-by-key` and
+  `forbid`, and `append` merges mappings key by key (issue 448 part 2, decision 0097).
 - New common infrastructure type `kubernetesCluster`: EKS, AKS and GKE with node pools, a
   version, a subnet and a private API, on Terraform, OpenTofu, CloudFormation, Bicep, ARM and
   Pulumi (AWS, Azure). It promises `endpoint`, `ca`, `name` and `location`

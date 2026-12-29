@@ -42,17 +42,22 @@ pub trait MergePlan {
 impl MergePlan for meridian_resolve::Hierarchy {
     fn kind(&self, path: &[String]) -> MergeKind {
         use meridian_resolve::Strategy;
-        // A hierarchy's strategy belongs to the top-level key and governs
-        // everything beneath it.
-        match strategy_of(self, &path[0]) {
-            Strategy::FirstFound => MergeKind::Replace,
+        // The rule of the path, or of the nearest enclosing path that has one.
+        match self.effective(path).strategy {
+            Strategy::FirstFound | Strategy::Forbid => MergeKind::Replace,
             Strategy::DeepMerge => MergeKind::Deep,
-            Strategy::UniqueArrayMerge | Strategy::Append => MergeKind::Append,
+            Strategy::UniqueArrayMerge
+            | Strategy::Append
+            | Strategy::Prepend
+            | Strategy::MergeByKey => MergeKind::Append,
         }
     }
 
     fn strategy(&self, key: &str) -> String {
-        strategy_of(self, key).as_str().to_owned()
+        self.effective(&[key.to_owned()])
+            .strategy
+            .as_str()
+            .to_owned()
     }
 
     fn strategies(&self) -> Vec<String> {
@@ -62,19 +67,14 @@ impl MergePlan for meridian_resolve::Hierarchy {
             Strategy::DeepMerge,
             Strategy::UniqueArrayMerge,
             Strategy::Append,
+            Strategy::Prepend,
+            Strategy::MergeByKey,
+            Strategy::Forbid,
         ]
         .iter()
         .map(|s| s.as_str().to_owned())
         .collect()
     }
-}
-
-fn strategy_of(h: &meridian_resolve::Hierarchy, key: &str) -> meridian_resolve::Strategy {
-    h.keys
-        .get(key)
-        .and_then(|rule| rule.strategy)
-        .or(h.default.strategy)
-        .unwrap_or_default()
 }
 
 /// Where a layer came from.
