@@ -123,6 +123,9 @@ fn mistakes_are_refused_with_where_they_are() {
         ("spec: {layers: [{name: a, path: a.yaml}], merge: {keys: {x: {strategy: append, nulls: drop}}}}", "expected keep or remove"),
         ("spec: {layers: [{name: a, path: a.yaml}], merge: {keys: {'a..b': {strategy: deep}}}}", "empty part between dots"),
         ("spec: {layers: [{name: a, path: a.yaml}], merge: {keys: {x: {unique: true}}}}", "strategy: missing required field"),
+        ("spec: {layers: [{name: a, path: a.yaml}], merge: {keys: {x: {final: true, nulls: remove}}}}", "nulls goes with a strategy"),
+        ("spec: {layers: [{name: a, path: a.yaml}], merge: {keys: {'firewall.rules': {strategy: append}}}}", "spec.merge.keys.firewall.rules: this rule never applies: firewall merges with replace"),
+        ("spec: {layers: [{name: a, path: a.yaml}], merge: {default: deep, keys: {services: {strategy: forbid}, 'services.*.ports': {strategy: append}}}}", "services merges with forbid"),
         ("spec: {layers: [{name: a, path: a.yaml}, {name: b, path: a.yaml}]}", ""),
     ];
     for (spec, expected) in cases {
@@ -339,4 +342,82 @@ fn explain_describes_the_rule_of_a_path() {
         describe(&d.hierarchy.effective(&path("nginx.tls.minimum"))),
         "replace, final"
     );
+}
+
+/// Review of part 2: a nearer layer may not get past `final` or `forbid` by
+/// replacing, unsetting or nulling a key above the guarded one.
+#[test]
+fn final_and_forbid_hold_when_a_layer_replaces_a_key_above() {
+    let cases = [
+        // `replace`, the default, replaces `tls` whole.
+        (
+            "{tls: {minimumVersion: '1.0'}}",
+            "    keys: {'tls.minimumVersion': {final: true}}\n",
+        ),
+        // `$replace` and `$unset` on the parent under `deep`.
+        (
+            "{tls: {$replace: {minimumVersion: '1.0'}}}",
+            "    default: deep\n    keys: {'tls.minimumVersion': {final: true}}\n",
+        ),
+        (
+            "{tls: {$unset: true}}",
+            "    default: deep\n    keys: {'tls.minimumVersion': {final: true}}\n",
+        ),
+        // `null` under an inherited `nulls: remove`.
+        (
+            "{tls: {minimumVersion: null}}",
+            "    keys:\n      tls: {strategy: deep, nulls: remove}\n      \
+             'tls.minimumVersion': {final: true}\n",
+        ),
+    ];
+    for (nearer, merge) in cases {
+        let e = merged(&["{tls: {minimumVersion: '1.2'}}", nearer], merge).unwrap_err();
+        assert!(
+            e.contains("tls.minimumVersion is final: layer l1 changes what layer l0 set"),
+            "{nearer}: {e}"
+        );
+    }
+    // Forbid: a nearer layer that writes the key inside a replaced parent.
+    let e = merged(
+        &["{site: {owner: ann}}", "{site: {owner: bob}}"],
+        "    keys: {'site.owner': {strategy: forbid}}\n",
+    )
+    .unwrap_err();
+    assert!(
+        e.contains("site.owner is set by layer l0 and by layer l1"),
+        "{e}"
+    );
+    let e = merged(
+        &["{site: {owner: ann}}", "{site: {$unset: true}}"],
+        "    default: deep\n    keys: {'site.owner': {strategy: forbid}}\n",
+    )
+    .unwrap_err();
+    assert!(
+        e.contains(
+            "site.owner is set by layer l0; its strategy is forbid, so layer l1 may not change it"
+        ),
+        "{e}"
+    );
+}
+
+#[test]
+fn final_on_a_mapping_compares_the_merged_result() {
+    // Under deep, repeating part of a final mapping changes nothing.
+    merged(
+        &[
+            "{tls: {version: '1.3', ciphers: [a]}}",
+            "{tls: {version: '1.3'}}",
+        ],
+        "    default: deep\n    keys: {tls: {strategy: deep, final: true}}\n",
+    )
+    .unwrap();
+    let e = merged(
+        &[
+            "{tls: {version: '1.3', ciphers: [a]}}",
+            "{tls: {ciphers: [b]}}",
+        ],
+        "    default: deep\n    keys: {tls: {strategy: deep, final: true}}\n",
+    )
+    .unwrap_err();
+    assert!(e.contains("tls is final"), "{e}");
 }

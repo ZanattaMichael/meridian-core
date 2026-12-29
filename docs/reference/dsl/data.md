@@ -100,7 +100,7 @@ See [`examples/data/layers-in-one-file.yaml`](../../../examples/data/layers-in-o
 | `key` | the field that makes two mapping items one. Required by `mergeByKey`; with `unique: true`, compares items by it |
 | `sortBy` | the field the merged list is sorted by, numbers before text. With `append`, `prepend` or `mergeByKey` |
 | `nulls` | `keep` (the default): a `null` replaces. `remove`: a `null` takes the key out |
-| `final` | `true`: once a layer sets the path, a later layer may only repeat the value |
+| `final` | `true`: once a layer sets the path, the merged value stays as that layer left it. A later layer may repeat it, or part of a mapping under `deep`; replacing, unsetting or nulling it, or a key above it, is an error |
 
 A rule's path is a top-level key or a dotted path into one; `*` matches any one key:
 
@@ -119,6 +119,10 @@ merge:
 A path takes its own rule, else the rule of the nearest path above it, else `default`. Of two
 patterns, the one with a key where the other has `*`, earlier in the path, wins. `final` holds
 for its own path only.
+
+A rule below a key that merges with `replace` or `forbid` is refused when the document loads:
+a nearer layer replaces that key whole, so the rule would never apply. `final` and `forbid`
+rules are the exception; they are checked on the merged result and hold under any parent.
 
 ## Strategies
 

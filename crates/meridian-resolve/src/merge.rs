@@ -36,6 +36,16 @@ fn directive(value: &Value) -> Option<(Directive, &Value)> {
     Some((directive, inner))
 }
 
+/// The value at `path` in `data`, when every step is there.
+fn lookup<'v>(data: &'v Data, path: &[String]) -> Option<&'v Value> {
+    let (first, rest) = path.split_first()?;
+    let mut value = data.get(first)?;
+    for part in rest {
+        value = value.as_map()?.get(part)?;
+    }
+    Some(value)
+}
+
 /// A path as an author writes it.
 fn shown(path: &[String]) -> String {
     path.join(".")
@@ -61,9 +71,99 @@ impl<'a> Merge<'a> {
     }
 
     /// Merges one layer, the next nearer, over what is merged so far.
+    ///
+    /// `forbid` and `final` are checked on the whole result, not as the
+    /// merge reaches a path, so a layer cannot get past them by replacing,
+    /// unsetting or nulling a key above the guarded one.
     pub(crate) fn layer(&mut self, out: &mut Data, layer: usize, data: Data) -> Result<(), String> {
+        let mut written = Vec::new();
+        self.forbidden_in(&data, &mut Vec::new(), &mut written);
+        for path in &written {
+            if let Some((first, _)) = self.set_by.get(path) {
+                if *first != layer {
+                    return Err(format!(
+                        "{} is set by layer {} and by layer {}; its strategy is forbid, so one \
+                         layer may set it",
+                        shown(path),
+                        self.names[*first],
+                        self.names[layer]
+                    ));
+                }
+            }
+        }
         let mut path = Vec::new();
-        self.map_into(out, data, &mut path, layer)
+        self.map_into(out, data, &mut path, layer)?;
+        for (path, (first, set)) in &self.set_by {
+            if lookup(out, path) == Some(set) {
+                continue;
+            }
+            let eff = self.hierarchy.effective(path);
+            return Err(if eff.is_final {
+                format!(
+                    "{} is final: layer {} changes what layer {} set",
+                    shown(path),
+                    self.names[layer],
+                    self.names[*first]
+                )
+            } else {
+                format!(
+                    "{} is set by layer {}; its strategy is forbid, so layer {} may not change it",
+                    shown(path),
+                    self.names[*first],
+                    self.names[layer]
+                )
+            });
+        }
+        let mut guarded = Vec::new();
+        self.guarded_in(out, &mut Vec::new(), &mut guarded);
+        for (path, value) in guarded {
+            self.set_by.entry(path).or_insert((layer, value));
+        }
+        Ok(())
+    }
+
+    /// The `forbid` paths a layer's own data writes, through any mapping or
+    /// `$replace` above them.
+    fn forbidden_in(&self, data: &Data, path: &mut Vec<String>, found: &mut Vec<Vec<String>>) {
+        for (key, value) in data {
+            path.push(key.clone());
+            let value = match directive(value) {
+                Some((Directive::Unset, _)) => None,
+                Some((Directive::Replace, inner)) => Some(inner),
+                Some(_) => Some(value),
+                None => Some(value),
+            };
+            if let Some(value) = value {
+                if self.hierarchy.effective(path).strategy == Strategy::Forbid {
+                    found.push(path.clone());
+                }
+                if let Some(map) = value.as_map() {
+                    self.forbidden_in(map, path, found);
+                }
+            }
+            path.pop();
+        }
+    }
+
+    /// Every path in the merged data whose rule is `forbid` or `final`, with
+    /// its value.
+    fn guarded_in(
+        &self,
+        data: &Data,
+        path: &mut Vec<String>,
+        found: &mut Vec<(Vec<String>, Value)>,
+    ) {
+        for (key, value) in data {
+            path.push(key.clone());
+            let eff = self.hierarchy.effective(path);
+            if eff.is_final || eff.strategy == Strategy::Forbid {
+                found.push((path.clone(), value.clone()));
+            }
+            if let Value::Map(map) = value {
+                self.guarded_in(map, path, found);
+            }
+            path.pop();
+        }
     }
 
     fn map_into(
@@ -98,37 +198,6 @@ impl<'a> Merge<'a> {
         layer: usize,
     ) -> Result<Option<Value>, String> {
         let eff = self.hierarchy.effective(path);
-        if eff.strategy == Strategy::Forbid || eff.is_final {
-            match self.set_by.get(path.as_slice()) {
-                Some((first, _)) if eff.strategy == Strategy::Forbid && *first != layer => {
-                    return Err(format!(
-                        "{} is set by layer {} and by layer {}; its strategy is forbid, so one \
-                         layer may set it",
-                        shown(path),
-                        self.names[*first],
-                        self.names[layer]
-                    ));
-                }
-                Some((first, set)) if *first != layer => {
-                    let wanted = strip(&over);
-                    if wanted.as_ref().map(Value::canonical) != Some(set.canonical()) {
-                        return Err(format!(
-                            "{} is final: layer {} changes what layer {} set",
-                            shown(path),
-                            self.names[layer],
-                            self.names[*first]
-                        ));
-                    }
-                    return Ok(base);
-                }
-                Some(_) => {}
-                None => {
-                    if let Some(value) = strip(&over) {
-                        self.set_by.insert(path.clone(), (layer, value));
-                    }
-                }
-            }
-        }
         if let Some((d, inner)) = directive(&over) {
             let inner = inner.clone();
             return match d {

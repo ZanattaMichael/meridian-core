@@ -25,7 +25,10 @@ let a layer knock a value out.
   takes its own rule, else the nearest rule above it, else `default`. Between two patterns,
   the earlier literal key beats `*`. `final` holds for its own path only.
 - **`forbid`** errors when a second layer sets the path. **`final`** errors when a later layer
-  changes the value; repeating it is allowed. Both errors name the two layers.
+  changes the merged value; repeating it is allowed. Both are checked on the result after each
+  layer, so replacing, unsetting or nulling a key above does not get past them. Both errors
+  name the two layers.
+- **A merge rule below a `replace` or `forbid` key** is refused at load: it would never apply.
 - **Directives** are single-key mappings in a layer: `$replace`, `$unset`, `$append`,
   `$prepend`. They apply to `Data` layers and `hierarchy.yaml` layers, not to `--data` or
   `--set`.

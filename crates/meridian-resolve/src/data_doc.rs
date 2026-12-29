@@ -214,6 +214,28 @@ impl DataDocument {
                 }
             }
         }
+        // A merge rule below a key that is replaced whole is never reached.
+        // `final` and `forbid` are checked on the result, so they still hold.
+        for (path, rule) in &hierarchy.patterns {
+            let merges = rule.strategy.is_some_and(|s| s != Strategy::Forbid);
+            if !merges {
+                continue;
+            }
+            for end in 1..path.len() {
+                let above = hierarchy.effective(&path[..end]).strategy;
+                if matches!(above, Strategy::FirstFound | Strategy::Forbid) {
+                    return Err(format!(
+                        "spec.merge.keys.{}: this rule never applies: {} merges with {}, so a \
+                         nearer layer replaces it whole; give {} a strategy that merges mappings \
+                         (deep, append, prepend or mergeByKey)",
+                        path.join("."),
+                        path[..end].join("."),
+                        strategy_name(above),
+                        path[..end].join(".")
+                    ));
+                }
+            }
+        }
         let rules = match spec.get("rules") {
             None | Some(Value::Null) => None,
             Some(v) => Some(string(v, "spec.rules")?),
@@ -320,6 +342,9 @@ fn rule(value: &Value, at: &str) -> Result<KeyRule, String> {
     };
     if strategy.is_empty() && !is_final {
         return Err(format!("{at}.strategy: missing required field"));
+    }
+    if strategy.is_empty() && nulls_remove {
+        return Err(format!("{at}: nulls goes with a strategy"));
     }
     let lists = ["append", "prepend", "mergeByKey"];
     if (unique || !sort_by.is_empty()) && !lists.contains(&strategy.as_str()) {
