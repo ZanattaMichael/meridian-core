@@ -248,11 +248,20 @@ fn entry(
     let mut body = BTreeMap::new();
     let mut options = BTreeMap::new();
     if kind == Kind::Config {
-        // A declaration is read before the program runs, so nothing in it is
-        // interpolated: it is kept exactly as written.
+        // A declaration is read before the program runs, so it refers to
+        // nothing. Pulumi still reads `default` and `value` as expressions,
+        // so their literal text is escaped as a resource's is.
         body = r.params.clone();
         body.remove("name");
         config(r, &name, &body)?;
+        for key in ["default", "value"] {
+            if let Some(value) = body.get(key) {
+                let escaped = rewrite(value, addresses, &mut refs).map_err(|msg| {
+                    refuse(r, &rules::INVALID_PARAM, format!("param {key:?}: {msg}"))
+                })?;
+                body.insert(key.to_owned(), escaped);
+            }
+        }
     } else {
         for (key, value) in &r.params {
             let rewritten = rewrite(value, addresses, &mut refs).map_err(|msg| {
@@ -468,9 +477,10 @@ fn rewrite_string(
     let mut out = String::with_capacity(text.len());
     for part in expr::parse(text)? {
         match part {
-            // A string of a Pulumi YAML program is interpolated, so literal
-            // text that looks like a reference is escaped to stay literal.
-            Part::Text(literal) => out.push_str(&literal.replace("${", "$${")),
+            // A string of a Pulumi YAML program is interpolated, and it
+            // reads `$$` as `$`, so every literal dollar is doubled: a
+            // `${` stays text, and so does a `$$` before one.
+            Part::Text(literal) => out.push_str(&literal.replace('$', "$$")),
             Part::Expr(expression) => {
                 if !expr::is_path(&expression) {
                     return Err(format!(
@@ -593,7 +603,13 @@ mod tests {
         );
         assert_eq!(
             rewritten("echo $${HOME} costs $5").unwrap(),
-            ("echo $${HOME} costs $5".to_owned(), vec![])
+            ("echo $${HOME} costs $$5".to_owned(), vec![])
+        );
+        // `$$` is Pulumi's `$`, so a literal `$$` before `{` must not
+        // become a `$` and a live `${`.
+        assert_eq!(
+            rewritten("a $$$${HOME}").unwrap(),
+            ("a $$$$$${HOME}".to_owned(), vec![])
         );
     }
 

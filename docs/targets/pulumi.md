@@ -246,6 +246,9 @@ Terraform documents beside them.
 | `${pulumi.stack}`, `${pulumi.project}`, `${pulumi.cwd}` | Pulumi's own names, handed over as written |
 | `$${HOME}` | the literal text `${HOME}` |
 
+Pulumi reads `$$` as `$`, so every `$` of literal text, and of `default` and `value` in a
+configuration value, is written as `$$`. Text from data cannot become an interpolation.
+
 Computation inside `${}` is refused. Use Pulumi YAML's
 [built-in functions](https://www.pulumi.com/docs/iac/languages-sdks/yaml/yaml-language-reference/#built-in-functions):
 

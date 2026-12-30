@@ -28,7 +28,12 @@ and protocol numbers are on that page.
   `-` and `.`; a `forEach` repeats 10,000 items at most and a template renders 16 MiB at most;
   a layer file is 16 MiB at most and may not be a link out of the repository. A resource that
   names a `forEach` item its `when` left out says so. New tests cover code execution through
-  data on Ansible, Terraform and ARM, path escapes, limits and secrets (issue 448).
+  data on every target, path escapes, limits and secrets (issue 448).
+- Text placed from data can no longer reach a tool's expressions on three targets. On Pulumi
+  every literal `$` is now written `$$`, since Pulumi reads `$$` as `$`, which let `$${` from
+  data become a live `${`. On Podman a placed `%` or `$` is doubled for systemd in every setting,
+  not only in maps. On Nomad a placed `{{` in a template body is written `{{ "{{" }}`. In a
+  Podman map value `%%` and `$$` now mean one `%` and one `$` (issue 448).
 - New common infrastructure type `kubernetesCluster`: EKS, AKS and GKE with node pools, a
   version, a subnet and a private API, on Terraform, OpenTofu, CloudFormation, Bicep, ARM and
   Pulumi (AWS, Azure). It promises `endpoint`, `ca`, `name` and `location`

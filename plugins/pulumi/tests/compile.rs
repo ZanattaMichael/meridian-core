@@ -207,7 +207,8 @@ fn text_that_only_looks_like_a_reference_stays_literal() {
     let text = program(
         "  resources:\n    - id: vm\n      type: aws:ec2:Instance\n      params:\n        userData: \"echo $${HOME} for $5\"\n        tags:\n          Name: web-${pulumi.stack}\n",
     );
-    assert!(text.contains("userData: echo $${HOME} for $5\n"), "{text}");
+    // Pulumi reads `$$` as `$`, so every literal dollar is doubled.
+    assert!(text.contains("userData: echo $${HOME} for $$5\n"), "{text}");
     // Pulumi's own names are handed over as written.
     assert!(text.contains("Name: web-${pulumi.stack}\n"), "{text}");
 }
