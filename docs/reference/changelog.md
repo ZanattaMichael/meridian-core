@@ -39,6 +39,9 @@ and protocol numbers are on that page.
 - Variables written in full take `final` and a parameter's checks (`type`, `enum`, `pattern`,
   `min`, `max`, ...), checked on the worked-out value. Named conditions take a long form with
   `value`, `description` and `final`.
+- Modules ship composites (`composites/`) and functions (`functions/`), named
+  `<module>::<name>`: `composite: acme/web::site`, `port_files: {from: acme/web::port_files}`.
+  A shipped function reads only its arguments and `meridian` (issue 448 part 5, decision 0103).
 - `include`: a resources entry that places the resources an expression, usually one of the
   document's functions, builds. What it gives is placed literally; `when`, `forEach`,
   `runtimeWhen`, `adopt` and `composite` are refused in it (issue 448 part 5, decision 0102).

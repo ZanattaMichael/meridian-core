@@ -13,3 +13,7 @@ spec:
       type: package
       params:
         name: nginx
+    - id: login
+      composite: acme/hardening::login_banner
+      with:
+        owner: Platform team

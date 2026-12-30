@@ -61,6 +61,7 @@ spec:
 | `type`, `params`, `state`, `adopt`, `runtimeWhen` on the instance | refused: they belong on the composite's resources |
 | Files | `file()` and `template()` in a composite read beside the composite's file |
 | Where | a `Composite` document among the run's files, or beside the documents in the same file. An editor reads those of the file's directory |
+| From a module | `composite: acme/web::site` names the composite `site` in the `composites/` of the pinned module `acme/web`. See [what a module ships](../modules.md#composites-and-functions-a-module-ships) |
 
 ## Sealed
 

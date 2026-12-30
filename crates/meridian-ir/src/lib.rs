@@ -21,6 +21,7 @@ pub mod requires;
 mod resolve;
 mod retarget;
 pub mod schema;
+pub mod shipped;
 mod teardown;
 mod types;
 mod validate;
@@ -53,7 +54,8 @@ pub use types::{
     TARGET_HOST_FROM_INFRASTRUCTURE, TARGET_HOST_FROM_INLINE,
 };
 pub use validate::{
-    endpoint_credential_types, endpoint_takes_server, is_document_name, load, secret_reference,
-    validate, Bundle, CLOUD_CREDENTIAL_TYPES, CLUSTER_CREDENTIAL_TYPES, ENDPOINT_TYPES,
-    HOST_CREDENTIAL_TYPES, HYPERV_CREDENTIAL_TYPES, MAX_DOCUMENT_NAME, VCENTER_CREDENTIAL_TYPES,
+    endpoint_credential_types, endpoint_takes_server, is_document_name, load, load_with,
+    secret_reference, validate, Bundle, CLOUD_CREDENTIAL_TYPES, CLUSTER_CREDENTIAL_TYPES,
+    ENDPOINT_TYPES, HOST_CREDENTIAL_TYPES, HYPERV_CREDENTIAL_TYPES, MAX_DOCUMENT_NAME,
+    VCENTER_CREDENTIAL_TYPES,
 };

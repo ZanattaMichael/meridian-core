@@ -510,3 +510,41 @@ fn a_composite_is_known_to_the_documents_of_its_directory() {
         found[0].message
     );
 }
+
+/// An editor knows what the project's modules ship, by `<module>::<name>`.
+#[test]
+fn a_composite_and_function_a_module_ships_are_known_to_an_editor() {
+    let module = std::env::temp_dir().join(format!("shipped-editor-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&module);
+    std::fs::create_dir_all(module.join("composites")).unwrap();
+    std::fs::create_dir_all(module.join("functions")).unwrap();
+    std::fs::write(module.join("composites/c.yaml"), SITE).unwrap();
+    std::fs::write(
+        module.join("functions/f.yaml"),
+        "apiVersion: meridian/v1\nkind: Definitions\nmetadata:\n  name: f\nspec:\n  functions:\n    twice:\n      args: [x]\n      result: x * 2\n",
+    )
+    .unwrap();
+    let shipped = meridian_ir::shipped::load(&[("acme/web".to_owned(), module.clone())]).unwrap();
+    let web = GOOD.replace(
+        "  resources:\n",
+        "  functions:\n    twice: {from: \"acme/web::twice\"}\n  resources:\n    - id: extra\n      composite: acme/web::pkg_and_svc\n      with: {name: \"curl${{ twice(1) }}\"}\n      dependsOn: [{resource: nginx_svc}]\n",
+    );
+    let registry = common::registry();
+    let catalog = meridian_tooling::catalog::Catalog::from_registry(&registry);
+    let env = meridian_tooling::check::Env {
+        registry: Some(&registry),
+        catalog: &catalog,
+        data: None,
+    };
+    let without = common::workspace(&[("site/web.yaml", &web)]);
+    let found = meridian_tooling::check::check(&without, &env);
+    assert!(
+        found.iter().any(|d| d
+            .message
+            .contains("unknown composite \"acme/web::pkg_and_svc\"")),
+        "{found:#?}"
+    );
+    let with = common::workspace(&[("site/web.yaml", &web)]).with_shipped("", shipped);
+    assert_eq!(meridian_tooling::check::check(&with, &env), []);
+    let _ = std::fs::remove_dir_all(&module);
+}

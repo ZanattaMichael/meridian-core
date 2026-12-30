@@ -30,6 +30,19 @@ pub struct Bundle {
 /// Parses every path and returns the combined bundle. Parse failures from all
 /// files are reported together, not just those of the first bad file.
 pub fn load<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) -> Result<Bundle, ErrorList> {
+    load_with(paths, &|| Ok(Vec::new()))
+}
+
+/// The project's modules, by name and directory, for [`load_with`]. Asked
+/// for only when a document names something a module ships.
+pub type ModuleRoots<'a> = dyn Fn() -> Result<Vec<(String, std::path::PathBuf)>, String> + 'a;
+
+/// [`load`], with the composites and functions the project's modules ship,
+/// known as `<module>::<name>` (decision 0103).
+pub fn load_with<P: AsRef<Path>>(
+    paths: impl IntoIterator<Item = P>,
+    modules: &ModuleRoots<'_>,
+) -> Result<Bundle, ErrorList> {
     let mut documents = Vec::new();
     let mut definitions = Vec::new();
     let mut composites = Vec::new();
@@ -44,8 +57,46 @@ pub fn load<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) -> Result<Bundle
             Err(e) => errs.extend(e),
         }
     }
+    // `<module>::<name>` names only what a module ships.
+    for c in composites
+        .iter()
+        .filter(|c| crate::shipped::is_shipped(&c.name))
+    {
+        errs.push(Error::new(
+            c.pos.clone(),
+            "metadata.name",
+            format!(
+                "{:?}: a name with :: names what a module ships; give the composite a name of \
+                 its own",
+                c.name
+            ),
+        ));
+    }
     if !errs.is_empty() {
         return Err(errs);
+    }
+    if crate::shipped::wanted(&documents, &definitions, &composites) {
+        let roots = modules().map_err(|why| {
+            let pos = documents
+                .first()
+                .map(|d| d.position().clone())
+                .unwrap_or_default();
+            ErrorList::from(Error::new(pos, "", why))
+        })?;
+        let shipped = crate::shipped::load(&roots)?;
+        if let Err(e) = crate::shipped::apply(&shipped, &mut documents) {
+            errs.extend(e);
+        }
+        for d in &mut definitions {
+            crate::shipped::take_in(&mut d.functions, &shipped, &d.pos.clone(), &mut errs);
+        }
+        if let Err(e) = crate::shipped::apply_composites(&shipped, &mut composites) {
+            errs.extend(e);
+        }
+        composites.extend(shipped.composites.iter().cloned());
+        if !errs.is_empty() {
+            return Err(errs);
+        }
     }
     let notes = crate::definitions::apply(&definitions, &mut documents)?;
     crate::composites::attach(&composites, &mut documents)?;

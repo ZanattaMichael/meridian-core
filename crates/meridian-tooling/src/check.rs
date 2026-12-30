@@ -369,13 +369,86 @@ impl Parsed {
 #[derive(Clone, Debug, Default)]
 pub struct Workspace {
     pub files: Vec<Parsed>,
+    /// What the modules of each project ship, named `<module>::<name>`, by
+    /// the project's directory as a prefix of file names (`""` for every
+    /// file).
+    pub shipped: Vec<(String, meridian_ir::shipped::Shipped)>,
+}
+
+/// The directory of the project a file belongs to: the nearest one above it
+/// holding a `meridian.yaml`.
+pub fn project_of(file: &std::path::Path) -> Option<std::path::PathBuf> {
+    file.ancestors()
+        .skip(1)
+        .find(|dir| dir.join(meridian_module::MANIFEST_FILE).is_file())
+        .map(std::path::Path::to_path_buf)
+}
+
+/// What the pinned modules of the project at `dir` ship. A project with no
+/// modules, or whose modules are not installed, ships nothing here; the
+/// documents that name something then say it is unknown.
+pub fn shipped_in(dir: &std::path::Path) -> meridian_ir::shipped::Shipped {
+    if !dir.join(meridian_module::MANIFEST_FILE).is_file() {
+        return meridian_ir::shipped::Shipped::default();
+    }
+    let state_dir = dir.join(".meridian");
+    let project = meridian_module::Project {
+        dir,
+        state_dir: &state_dir,
+        core_version: env!("CARGO_PKG_VERSION"),
+        signatures: &meridian_module::NO_SIGNATURES,
+    };
+    let mut roots: Vec<(String, std::path::PathBuf)> = meridian_module::Modules::load(&project)
+        .map(|modules| {
+            modules
+                .roots()
+                .map(|(n, p)| (n.to_owned(), p.to_path_buf()))
+                .collect()
+        })
+        .unwrap_or_default();
+    // A module's own files use what it ships.
+    if let Ok(manifest) = meridian_module::Manifest::load(dir) {
+        if dir.join("composites").is_dir() || dir.join("functions").is_dir() {
+            roots.push((manifest.name, dir.to_path_buf()));
+        }
+    }
+    meridian_ir::shipped::load(&roots).unwrap_or_default()
 }
 
 impl Workspace {
     pub fn new(sources: &[Source]) -> Workspace {
         Workspace {
             files: sources.iter().map(Parsed::new).collect(),
+            shipped: Vec::new(),
         }
+    }
+
+    /// The workspace, knowing what the modules of the project at `dir`
+    /// ship: `dir` is a prefix of the names of the project's files, `""`
+    /// for every file.
+    pub fn with_shipped(
+        mut self,
+        dir: impl Into<String>,
+        shipped: meridian_ir::shipped::Shipped,
+    ) -> Workspace {
+        let mut dir = dir.into();
+        if !dir.is_empty() && !dir.ends_with('/') {
+            dir.push('/');
+        }
+        self.shipped.push((dir, shipped));
+        self
+    }
+
+    /// What the modules of the project a file belongs to ship.
+    fn shipped_for(&self, name: &str) -> &meridian_ir::shipped::Shipped {
+        static NONE: std::sync::OnceLock<meridian_ir::shipped::Shipped> =
+            std::sync::OnceLock::new();
+        self.shipped
+            .iter()
+            .filter(|(dir, _)| name.starts_with(dir.as_str()))
+            .max_by_key(|(dir, _)| dir.len())
+            .map(|(_, s)| s)
+            .unwrap_or_else(|| NONE.get_or_init(Default::default))
     }
 
     pub fn file(&self, name: &str) -> Option<&Parsed> {
@@ -409,6 +482,7 @@ impl Workspace {
         }
         // A mistake in the shared declarations or a composite is reported by
         // `shared`.
+        let _ = meridian_ir::shipped::apply(self.shipped_for(name), &mut documents);
         let _ = meridian_ir::definitions::apply(&self.definitions_for(name), &mut documents);
         let _ = meridian_ir::composites::attach(&self.composites_for(name), &mut documents);
         Bundle::new(documents)
@@ -433,6 +507,15 @@ impl Workspace {
             .iter()
             .filter(|f| dir_of(&f.name) == here)
             .flat_map(|f| f.composites.iter().cloned())
+            .map(|mut c| {
+                // A mistake in what it takes in is reported by `attach`.
+                let _ = meridian_ir::shipped::apply_composites(
+                    self.shipped_for(name),
+                    std::slice::from_mut(&mut c),
+                );
+                c
+            })
+            .chain(self.shipped_for(name).composites.iter().cloned())
             .collect()
     }
 
@@ -445,10 +528,14 @@ impl Workspace {
             .map(|f| f.docs.iter().map(|d| d.doc.clone()).collect())
             .unwrap_or_default();
         let mut found: Vec<meridian_ir::Error> =
-            match meridian_ir::definitions::apply(&self.definitions_for(name), &mut own) {
-                Ok(_) => Vec::new(),
+            match meridian_ir::shipped::apply(self.shipped_for(name), &mut own) {
+                Ok(()) => Vec::new(),
                 Err(errors) => errors.into_iter().collect(),
             };
+        if let Err(errors) = meridian_ir::definitions::apply(&self.definitions_for(name), &mut own)
+        {
+            found.extend(errors);
+        }
         if let Err(errors) = meridian_ir::composites::attach(&self.composites_for(name), &mut own) {
             found.extend(errors);
         }

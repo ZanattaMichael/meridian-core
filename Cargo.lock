@@ -1215,6 +1215,7 @@ version = "0.2.0"
 dependencies = [
  "lsp-server",
  "lsp-types",
+ "meridian-ir",
  "meridian-module",
  "meridian-plugin-host",
  "meridian-sdk",

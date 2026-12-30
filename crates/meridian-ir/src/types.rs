@@ -603,6 +603,14 @@ impl Document {
         }
     }
 
+    /// `spec.functions`, to change.
+    pub fn functions_mut(&mut self) -> &mut BTreeMap<String, Value> {
+        match self {
+            Document::Infrastructure(d) => &mut d.spec.functions,
+            Document::ResourceSet(d) => &mut d.spec.functions,
+        }
+    }
+
     /// The composites the document's resources use, by name.
     pub fn composites(&self) -> &BTreeMap<String, Composite> {
         match self {
