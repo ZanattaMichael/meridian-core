@@ -111,6 +111,7 @@ pub fn check_data(
     scope: &Scope,
     command_line: &[Layer],
 ) -> Result<Checked, Refusal> {
+    let document = &document.concrete(root, scope).map_err(Error::from)?;
     let loader = document.loader(root, scope).map_err(Error::from)?;
     let names = document.names(scope).map_err(Error::from)?;
     let rules = files

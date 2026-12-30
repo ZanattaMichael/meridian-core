@@ -159,8 +159,15 @@ fn data_document() -> Value {
                             "properties": {
                                 "name": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
                                 "path": { "type": "string" },
+                                "paths": {
+                                    "anyOf": [
+                                        { "type": "string" },
+                                        { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+                                    ]
+                                },
                                 "values": { "type": "object" },
-                                "optional": { "type": "boolean" }
+                                "optional": { "type": "boolean" },
+                                "when": { "type": "string" }
                             },
                             "required": ["name"],
                             "additionalProperties": false

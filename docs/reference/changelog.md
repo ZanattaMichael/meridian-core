@@ -39,6 +39,8 @@ and protocol numbers are on that page.
 - Variables written in full take `final` and a parameter's checks (`type`, `enum`, `pattern`,
   `min`, `max`, ...), checked on the worked-out value. Named conditions take a long form with
   `value`, `description` and `final`.
+- `Data` layers take several files with `paths` (a list, or globs in name order) and a
+  condition with `when`, over the command line's values as `input.<key>` (issue 448 part 6, decision 0105).
 - Modules ship composites (`composites/`) and functions (`functions/`), named
   `<module>::<name>`: `composite: acme/web::site`, `port_files: {from: acme/web::port_files}`.
   A shipped function reads only its arguments and `meridian` (issue 448 part 5, decision 0103).

@@ -24,7 +24,13 @@ pub enum Source {
     Path(String),
     /// Values written in the document itself.
     Values(Data),
+    /// Several files, in order: each entry a path or a glob, whose matches
+    /// are taken in name order (issue 448 part 6).
+    Paths(Vec<String>),
 }
+
+/// The most files one layer's `paths` may take in.
+pub const MAX_LAYER_FILES: usize = 1_000;
 
 /// One entry of `spec.layers`.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,6 +39,9 @@ pub struct DataLayer {
     pub source: Source,
     /// A missing file is an empty layer. Otherwise it is an error.
     pub optional: bool,
+    /// `when`: a condition over the command line's values, read as
+    /// `input.<key>`; a false one leaves the layer out. Empty for always.
+    pub when: String,
 }
 
 /// A parsed `kind: Data` document.
@@ -114,7 +123,11 @@ impl DataDocument {
         let mut names = BTreeSet::new();
         for (i, item) in items.iter().enumerate() {
             let at = format!("spec.layers[{i}]");
-            let map = fields(item, &at, &["name", "path", "values", "optional"])?;
+            let map = fields(
+                item,
+                &at,
+                &["name", "path", "paths", "values", "optional", "when"],
+            )?;
             let layer_name = match map.get("name") {
                 Some(v) => string(v, &format!("{at}.name"))?,
                 None => return Err(format!("{at}.name: missing required field")),
@@ -133,16 +146,25 @@ impl DataDocument {
                     "{at}.name: {layer_name:?} names two layers; each name is one layer"
                 ));
             }
-            let source = match (map.get("path"), map.get("values")) {
-                (Some(path), None) => Source::Path(string(path, &format!("{at}.path"))?),
-                (None, Some(Value::Map(values))) => Source::Values(values.clone()),
-                (None, Some(other)) => {
+            let source = match (map.get("path"), map.get("paths"), map.get("values")) {
+                (Some(path), None, None) => Source::Path(string(path, &format!("{at}.path"))?),
+                (None, Some(paths), None) => Source::Paths(paths_of(paths, &at)?),
+                (None, None, Some(Value::Map(values))) => Source::Values(values.clone()),
+                (None, None, Some(other)) => {
                     return Err(format!(
                         "{at}.values: expected a mapping, found {}",
                         other.describe()
                     ))
                 }
-                _ => return Err(format!("{at}: give one of path and values")),
+                _ => return Err(format!("{at}: give one of path, paths and values")),
+            };
+            let when = match map.get("when") {
+                None | Some(Value::Null) => String::new(),
+                Some(v) => {
+                    let text = string(v, &format!("{at}.when"))?;
+                    check_when(&text).map_err(|why| format!("{at}.when: {why}"))?;
+                    text
+                }
             };
             let optional = match map.get("optional") {
                 None | Some(Value::Null) => false,
@@ -163,12 +185,10 @@ impl DataDocument {
                 name: layer_name,
                 source,
                 optional,
+                when,
             });
         }
-        let mut hierarchy = Hierarchy::new(layers.iter().map(|layer| match &layer.source {
-            Source::Path(path) => path.clone(),
-            Source::Values(_) => values_path(&layer.name),
-        }));
+        let mut hierarchy = Hierarchy::new(layers.iter().map(hierarchy_path));
         // Whether a missing file is an error is the layer's to say; the
         // loader answers for it.
         hierarchy.strictness = Strictness::Lenient;
@@ -248,6 +268,108 @@ impl DataDocument {
         })
     }
 
+    /// This document for one run: each layer whose `when` is false left
+    /// out, and each `paths` layer made one layer per file it takes in, in
+    /// order, under the same name. A document with neither is returned as
+    /// it is.
+    pub fn concrete(&self, root: &Path, scope: &Scope) -> Result<DataDocument, Error> {
+        let plain = self
+            .layers
+            .iter()
+            .all(|l| l.when.is_empty() && !matches!(l.source, Source::Paths(_)));
+        if plain {
+            return Ok(self.clone());
+        }
+        let fail = |i: usize, layer: &DataLayer, why: String| {
+            Error::new(
+                Kind::Hierarchy,
+                format!("spec.layers[{i}] ({}): {why}", layer.name),
+            )
+        };
+        let input = meridian_expr::Scope::new().with(
+            "input",
+            Value::Map(
+                scope
+                    .iter()
+                    .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+                    .collect(),
+            ),
+        );
+        let mut layers = Vec::new();
+        for (i, layer) in self.layers.iter().enumerate() {
+            if !layer.when.is_empty() {
+                let keep = meridian_expr::Expr::parse_condition(&layer.when)
+                    .and_then(|e| e.eval(&input))
+                    .map_err(|e| fail(i, layer, format!("when: {e}")))?;
+                match keep {
+                    Value::Bool(true) => {}
+                    Value::Bool(false) => continue,
+                    other => {
+                        return Err(fail(
+                            i,
+                            layer,
+                            format!("when gives {}, not true or false", other.describe()),
+                        ))
+                    }
+                }
+            }
+            let Source::Paths(entries) = &layer.source else {
+                layers.push(DataLayer {
+                    when: String::new(),
+                    ..layer.clone()
+                });
+                continue;
+            };
+            let mut files: Vec<String> = Vec::new();
+            for entry in entries {
+                let expanded = crate::hierarchy::interpolate_path(entry, scope)
+                    .map_err(|why| fail(i, layer, format!("{entry:?}: {why}")))?;
+                if is_glob(&expanded) {
+                    let found = glob(root, &expanded).map_err(|why| fail(i, layer, why))?;
+                    if found.is_empty() && !layer.optional {
+                        return Err(fail(
+                            i,
+                            layer,
+                            format!(
+                                "{expanded:?} matches no file; mark the layer `optional: true` \
+                                 if it may match none"
+                            ),
+                        ));
+                    }
+                    files.extend(found);
+                } else {
+                    files.push(expanded);
+                }
+                if files.len() > MAX_LAYER_FILES {
+                    return Err(fail(
+                        i,
+                        layer,
+                        format!("paths take in more than {MAX_LAYER_FILES} files"),
+                    ));
+                }
+            }
+            let mut seen = BTreeSet::new();
+            for file in files {
+                if seen.insert(file.clone()) {
+                    layers.push(DataLayer {
+                        name: layer.name.clone(),
+                        source: Source::Path(file),
+                        optional: layer.optional,
+                        when: String::new(),
+                    });
+                }
+            }
+        }
+        let mut hierarchy = self.hierarchy.clone();
+        hierarchy.paths = layers.iter().map(hierarchy_path).collect();
+        Ok(DataDocument {
+            name: self.name.clone(),
+            layers,
+            hierarchy,
+            rules: self.rules.clone(),
+        })
+    }
+
     /// The loader for this document's layers, with file paths relative to
     /// `root`. `scope` expands the paths, so the loader knows which expanded
     /// path belongs to a layer that must exist.
@@ -266,6 +388,15 @@ impl DataDocument {
                     required.insert(path.clone());
                 }
                 Source::Path(_) => {}
+                Source::Paths(_) => {
+                    return Err(Error::new(
+                        Kind::Hierarchy,
+                        format!(
+                            "spec.layers ({}): a paths layer is read through concrete()",
+                            layer.name
+                        ),
+                    ))
+                }
             }
         }
         Ok(DataLoader {
@@ -302,6 +433,143 @@ impl DataDocument {
             .zip(&self.layers)
             .map(|(path, layer)| (path, layer.name.clone()))
             .collect())
+    }
+}
+
+/// The hierarchy path a layer is served under.
+fn hierarchy_path(layer: &DataLayer) -> String {
+    match &layer.source {
+        Source::Path(path) => path.clone(),
+        Source::Values(_) => values_path(&layer.name),
+        // Expanded per run by `concrete`; the name keeps it apart.
+        Source::Paths(_) => format!("paths:{}", layer.name),
+    }
+}
+
+/// `paths`: one text, or a list of texts.
+fn paths_of(value: &Value, at: &str) -> Result<Vec<String>, String> {
+    let entries = match value {
+        Value::String(s) => vec![s.clone()],
+        Value::List(items) if !items.is_empty() => items
+            .iter()
+            .enumerate()
+            .map(|(j, v)| string(v, &format!("{at}.paths[{j}]")))
+            .collect::<Result<_, _>>()?,
+        Value::List(_) => return Err(format!("{at}.paths: give at least one path")),
+        other => {
+            return Err(format!(
+                "{at}.paths: expected a path or a list of paths, found {}",
+                other.describe()
+            ))
+        }
+    };
+    for (j, entry) in entries.iter().enumerate() {
+        if entry.contains("**") {
+            return Err(format!(
+                "{at}.paths[{j}]: ** is not taken; * matches within one directory"
+            ));
+        }
+    }
+    Ok(entries)
+}
+
+/// A layer's `when` reads only `input` and what every expression may.
+fn check_when(text: &str) -> Result<(), String> {
+    let expr = meridian_expr::Expr::parse_condition(text).map_err(|e| e.to_string())?;
+    match expr.roots().into_iter().find(|r| r != "input") {
+        Some(root) => Err(format!(
+            "a layer's when reads the command line's values as input.<key>, not {root}: the \
+             data is what the layers make"
+        )),
+        None => Ok(()),
+    }
+}
+
+fn is_glob(path: &str) -> bool {
+    path.contains(['*', '?'])
+}
+
+/// Whether `name` matches one path segment of a glob: `*` any run of
+/// characters, `?` one.
+fn matches(pattern: &[char], name: &[char]) -> bool {
+    match (pattern.first(), name.first()) {
+        (None, None) => true,
+        (Some('*'), _) => {
+            matches(&pattern[1..], name) || (!name.is_empty() && matches(pattern, &name[1..]))
+        }
+        (Some('?'), Some(_)) => matches(&pattern[1..], &name[1..]),
+        (Some(p), Some(n)) if p == n => matches(&pattern[1..], &name[1..]),
+        _ => false,
+    }
+}
+
+/// The files under `root` a glob matches, as paths relative to it, in name
+/// order. Hidden entries and links are passed over; the path may not leave
+/// `root`.
+fn glob(root: &Path, pattern: &str) -> Result<Vec<String>, String> {
+    let parts: Vec<&str> = pattern.split('/').collect();
+    if pattern.starts_with('/') || parts.iter().any(|p| *p == ".." || p.is_empty()) {
+        return Err(format!(
+            "{pattern:?}: a glob is relative to the document's directory and stays in it"
+        ));
+    }
+    let mut found = vec![String::new()];
+    for (depth, part) in parts.iter().enumerate() {
+        let last = depth + 1 == parts.len();
+        let mut next = Vec::new();
+        for prefix in &found {
+            let dir = if prefix.is_empty() {
+                root.to_path_buf()
+            } else {
+                root.join(prefix)
+            };
+            if !is_glob(part) {
+                let candidate = dir.join(part);
+                let ok = std::fs::symlink_metadata(&candidate).is_ok_and(|m| {
+                    if last {
+                        m.is_file()
+                    } else {
+                        m.is_dir()
+                    }
+                });
+                if ok {
+                    next.push(join(prefix, part));
+                }
+                continue;
+            }
+            let pattern: Vec<char> = part.chars().collect();
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            let mut names: Vec<String> = entries
+                .flatten()
+                .filter(|e| {
+                    e.file_type()
+                        .is_ok_and(|t| if last { t.is_file() } else { t.is_dir() })
+                })
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|n| !n.starts_with('.'))
+                .filter(|n| matches(&pattern, &n.chars().collect::<Vec<_>>()))
+                .collect();
+            names.sort();
+            next.extend(names.iter().map(|n| join(prefix, n)));
+            if next.len() > MAX_LAYER_FILES {
+                return Err(format!(
+                    "{pattern:?} matches more than {MAX_LAYER_FILES} entries",
+                    pattern = parts.join("/")
+                ));
+            }
+        }
+        found = next;
+    }
+    Ok(found)
+}
+
+fn join(prefix: &str, name: &str) -> String {
+    if prefix.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{prefix}/{name}")
     }
 }
 
