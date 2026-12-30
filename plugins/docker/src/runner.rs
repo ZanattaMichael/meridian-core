@@ -57,13 +57,13 @@ pub fn settings() -> Vec<Setting> {
             PROGRAM_VARIABLE,
             "docker",
             "The `docker` program to run, when it is not on `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "args",
             ARGS_VARIABLE,
             "",
             "Extra arguments for `docker compose up`, split like a shell command line: `--pull always`, `--force-recreate`.",
-        ),
+        ).takes_arguments(),
     ]
 }
 

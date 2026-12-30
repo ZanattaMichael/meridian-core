@@ -41,13 +41,13 @@ pub fn settings() -> Vec<Setting> {
             PROGRAM_VARIABLE,
             "az",
             "The Azure CLI program to run, when it is not `az` on `PATH`. Shared with the bicep target.",
-        ),
+        ).runs_program(),
         Setting::new(
             "args",
             ARGS_VARIABLE,
             "",
             "Extra arguments for every `az` call, split like a shell command line: `--only-show-errors`. Shared with the bicep target.",
-        ),
+        ).takes_arguments(),
         Setting::new(
             "parameters",
             PARAMETERS_VARIABLE,

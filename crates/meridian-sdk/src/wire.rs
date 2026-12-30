@@ -1342,6 +1342,12 @@ pub fn settings_to_wire(settings: Vec<Setting>) -> Vec<pb::Setting> {
             variable: s.variable,
             default_value: s.default,
             description: s.description,
+            kind: match s.kind {
+                crate::SettingKind::Value => pb::SettingKind::Value,
+                crate::SettingKind::Program => pb::SettingKind::Program,
+                crate::SettingKind::Arguments => pb::SettingKind::Arguments,
+            } as i32,
+            alternatives: s.alternatives,
         })
         .collect()
 }
@@ -1354,6 +1360,12 @@ pub fn settings_from_wire(settings: Vec<pb::Setting>) -> Vec<Setting> {
             variable: s.variable,
             default: s.default_value,
             description: s.description,
+            kind: match pb::SettingKind::try_from(s.kind) {
+                Ok(pb::SettingKind::Program) => crate::SettingKind::Program,
+                Ok(pb::SettingKind::Arguments) => crate::SettingKind::Arguments,
+                _ => crate::SettingKind::Value,
+            },
+            alternatives: s.alternatives,
         })
         .collect()
 }

@@ -41,13 +41,15 @@ pub fn settings() -> Vec<Setting> {
             PROGRAM_VARIABLE,
             "pwsh",
             "The PowerShell 7 program to run, when it is not `pwsh` on `PATH`.",
-        ),
+        )
+        .runs_program(),
         Setting::new(
             "args",
             ARGS_VARIABLE,
             "",
             "Extra arguments for PowerShell, before `-File`, split like a shell command line.",
-        ),
+        )
+        .takes_arguments(),
         Setting::new(
             "host",
             HOST_VARIABLE,

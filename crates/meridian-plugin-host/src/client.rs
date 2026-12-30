@@ -158,6 +158,14 @@ pub struct StartOptions {
     /// [`meridian_sdk::settings::PROJECT_SETTINGS_ENV`] when it starts,
     /// and refused if the map names a setting it does not declare.
     pub settings: BTreeMap<String, BTreeMap<String, String>>,
+    /// Whether the operator trusts `settings` to choose programs and
+    /// arguments. Without it, a setting the plugin declares as a program or
+    /// as arguments is refused unless it is the default (see
+    /// [`meridian_sdk::settings::project_value_refused`]).
+    pub trust_project_settings: bool,
+    /// The project directory `settings` came from, which a program setting
+    /// may not point into without trust. Empty means the current directory.
+    pub project_dir: std::path::PathBuf,
     /// How long to wait for the handshake line and the first reply.
     pub handshake_timeout: Duration,
     /// Whether, and against which keys, the binary's signature is checked
@@ -174,6 +182,8 @@ impl Default for StartOptions {
             args: Vec::new(),
             env: None,
             settings: BTreeMap::new(),
+            trust_project_settings: false,
+            project_dir: std::path::PathBuf::new(),
             handshake_timeout: HANDSHAKE_TIMEOUT,
             verification: Verification::off(),
             deadlines: Deadlines::default(),
@@ -364,6 +374,42 @@ impl Client {
                     }
                 );
                 return Err(process.fail(path, "the plugin was not started", cause));
+            }
+            // A program or its arguments chosen by the project runs on this
+            // machine as whoever runs Meridian, so it takes the operator's
+            // trust. The plugin is stopped before any call reads them.
+            if !options.trust_project_settings {
+                let dir = if options.project_dir.as_os_str().is_empty() {
+                    std::path::Path::new(".")
+                } else {
+                    options.project_dir.as_path()
+                };
+                let refused: Vec<String> = project
+                    .iter()
+                    .filter_map(|(name, value)| {
+                        let setting = info.settings.iter().find(|s| s.name == *name)?;
+                        // The plugin's environment wins over the project, so
+                        // a value set there is what runs.
+                        let overridden = match &options.env {
+                            Some(env) => env
+                                .iter()
+                                .any(|(k, v)| *k == setting.variable && !v.trim().is_empty()),
+                            None => meridian_sdk::settings::variable(&setting.variable).is_some(),
+                        };
+                        if overridden {
+                            return None;
+                        }
+                        meridian_sdk::settings::project_value_refused(setting, value, dir)
+                    })
+                    .collect();
+                if !refused.is_empty() {
+                    let cause = format!(
+                        "meridian.yaml sets, for target {:?} under spec.settings: {}",
+                        info.name,
+                        refused.join("; ")
+                    );
+                    return Err(process.fail(path, "the plugin was not started", cause));
+                }
             }
         }
         Ok(Client {

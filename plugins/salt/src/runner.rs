@@ -62,13 +62,13 @@ pub fn settings() -> Vec<Setting> {
             SALT_CALL_VARIABLE,
             "salt-call",
             "The `salt-call` program, when it is not on `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "salt-ssh",
             SALT_SSH_VARIABLE,
             "salt-ssh",
             "The `salt-ssh` program, when it is not on `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "transport",
             TRANSPORT_VARIABLE,
@@ -80,7 +80,7 @@ pub fn settings() -> Vec<Setting> {
             ARGS_VARIABLE,
             "",
             "Extra arguments for every run, split like a shell command line. For example `--config-dir /srv/salt-config` locally, or `--user deploy --priv /home/me/.ssh/deploy -i` over SSH.",
-        ),
+        ).takes_arguments(),
     ];
     declared.extend(meridian_sdk::agent::settings());
     declared

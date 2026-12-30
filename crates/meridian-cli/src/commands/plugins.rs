@@ -30,6 +30,7 @@ pub(crate) fn registry(plugins: &PluginDirs) -> Result<Registry, Failure> {
     let options = StartOptions {
         verification: plugins.verification()?,
         settings: project_settings()?,
+        trust_project_settings: plugins.trust_project_settings,
         ..StartOptions::default()
     };
     let mut registry = Registry::new();

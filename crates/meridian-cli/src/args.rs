@@ -957,6 +957,19 @@ pub(crate) struct PluginDirs {
         env = "MERIDIAN_PLUGIN_SIGNATURES"
     )]
     pub(crate) signatures: Option<SignaturePolicy>,
+    /// Let the project's meridian.yaml choose the programs a target runs and
+    /// the arguments it runs them with (`spec.settings`). Without it, such a
+    /// setting is refused unless it is the plugin's default, since anyone
+    /// who can change the project would choose what runs here
+    #[arg(
+        long = "trust-project-settings",
+        env = "MERIDIAN_TRUST_PROJECT_SETTINGS",
+        value_parser = clap::builder::BoolishValueParser::new(),
+        num_args = 0..=1,
+        default_missing_value = "true",
+        default_value = "false"
+    )]
+    pub(crate) trust_project_settings: bool,
 }
 
 impl PluginDirs {
