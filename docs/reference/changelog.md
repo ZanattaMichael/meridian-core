@@ -20,6 +20,10 @@ and protocol numbers are on that page.
   (`services.*.ports`). Layers may hold `$replace`, `$unset`, `$append` and `$prepend`.
   `explain` shows the rule of the path. `hierarchy.yaml` gains `prepend`, `merge-by-key` and
   `forbid`, and `append` merges mappings key by key (issue 448 part 2, decision 0097).
+- [`forEach`](dsl/templates.md) repeats a resource once per item of a list or mapping, with
+  `each.key`, `each.value` and `each.index`; `when` is decided per item. `file('path')` reads
+  text beside the document and `template('path', vars)` renders it with `${{ }}`, `for` and
+  `if` blocks. Paths may not leave the document's directory (issue 448 part 3, decision 0098).
 - New common infrastructure type `kubernetesCluster`: EKS, AKS and GKE with node pools, a
   version, a subnet and a private API, on Terraform, OpenTofu, CloudFormation, Bicep, ARM and
   Pulumi (AWS, Azure). It promises `endpoint`, `ca`, `name` and `location`

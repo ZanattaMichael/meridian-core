@@ -44,6 +44,7 @@ flowchart TD
 | [Conditions](conditions.md) | `runtimeWhen` and `when` |
 | [Expressions and functions](expressions.md) | the language a `when` and an interpolation are written in: values, operators, every function, every error |
 | [Interpolation, variables and named conditions](interpolation.md) | an expression inside a value, `spec.variables`, `spec.conditions`, and what is decided in which order |
+| [Repeating resources and templates](templates.md) | `forEach`, `file()`, `template()` with `for` and `if` blocks |
 | [Layered data](data.md) | the `Data` document: layers least specific first and how each key merges (like Datum's `Datum.yml`), one file or a repository, `meridian explain` |
 | [Secrets](secrets.md) | `spec.secrets`: declaring a secret by where it comes from, reading it as `secret.<name>`, what an expression may do with one, and when it is fetched |
 | [Credentials](credentials.md) | `spec.credentials`: an identity declared by name and type, its secret fields, and reaching a host as one with `targetHost.credential` |
@@ -412,6 +413,7 @@ in `targetHost.credential` or here. See
 | `params` | no | a mapping: the type's settings. Free-form as far as the core is concerned; the target checks it |
 | `dependsOn` | no | a list. See [`dependsOn`](#dependson) |
 | `notifies` | no | a list. See [`notifies`](#notifies) |
+| `forEach` | no | an expression giving a list or a mapping: the resource is repeated per item, its `id` reading `each`. See [repeating resources](templates.md) |
 | `when` | no | text: a condition Meridian decides before compiling. A resource whose condition is false is left out. See [`when` and `runtimeWhen`](#when-and-runtimewhen) |
 | `runtimeWhen` | no | text, in the tool's own language. Only on targets that can check a condition while applying |
 | `adopt` | no | text: the tool's own identifier of a thing that already exists, for the tool to take under management instead of creating; on a target that replaces, the word `replace`. See [adopting what exists](resources.md#adopting-what-exists) |

@@ -1,0 +1,34 @@
+# One virtual host per site in data.sites, each rendered from
+# templates/vhost.conf.tmpl (decision 0098).
+#
+#   meridian compile examples/templates/sites.yaml --data examples/templates/sites.data.yaml
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: sites
+spec:
+  target: ansible
+  targetHost:
+    from: inline
+    host: web.example.com
+  resources:
+    - id: nginx_svc
+      type: service
+      params:
+        name: nginx
+    # Repeated per site; a site with enabled: false is left out.
+    - id: vhost_${{ each.key }}
+      type: file
+      forEach: data.sites
+      when: each.value.enabled ?? true
+      params:
+        path: /etc/nginx/sites-enabled/${{ each.key }}.conf
+        content: "${{ template('templates/vhost.conf.tmpl', {name: each.key, site: each.value}) }}"
+      notifies:
+        - resource: nginx_svc
+          action: reload
+    - id: motd
+      type: file
+      params:
+        path: /etc/motd
+        content: ${{ file('templates/motd.txt') }}

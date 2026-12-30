@@ -382,7 +382,9 @@ impl Bundle {
                         format!("no document named {named:?} is loaded"),
                     )),
                     [other] => {
-                        if !other.resources().iter().any(|o| o.id == *resource) {
+                        if !other.resources().iter().any(|o| o.id == *resource)
+                            && !repeated_gives(other.resources(), resource)
+                        {
                             errs.push(Error::new(
                                 pos.clone(),
                                 format!("{path}.resource"),
@@ -738,7 +740,9 @@ fn validate_document(doc: &Document, errs: &mut ErrorList) {
                     format!("{p}.resource"),
                     format!("resource {:?} cannot depend on itself", r.id),
                 );
-            } else if !declared.contains_key(dep.resource.as_str()) {
+            } else if !declared.contains_key(dep.resource.as_str())
+                && !repeated_gives(resources, &dep.resource)
+            {
                 fail(
                     &dep.pos,
                     format!("{p}.resource"),
@@ -785,7 +789,9 @@ fn validate_document(doc: &Document, errs: &mut ErrorList) {
                     format!("{p}.resource"),
                     format!("resource {:?} cannot notify itself", r.id),
                 );
-            } else if !declared.contains_key(n.resource.as_str()) {
+            } else if !declared.contains_key(n.resource.as_str())
+                && !repeated_gives(resources, &n.resource)
+            {
                 fail(
                     &n.pos,
                     format!("{p}.resource"),
@@ -1470,6 +1476,56 @@ fn dependency_cycle(resources: &[Resource]) -> Option<(usize, Vec<String>)> {
         }
     }
     None
+}
+
+/// Whether a resource with `forEach` can give the id `name`: its id's text
+/// around each interpolation matches, and each interpolation gives at least
+/// one character. The resolve stage checks the ids it really gives.
+pub(crate) fn repeated_gives(resources: &[Resource], name: &str) -> bool {
+    resources
+        .iter()
+        .filter(|r| !r.for_each.is_empty())
+        .any(|r| shape_matches(&id_pieces(&r.id), name))
+}
+
+/// The text of an id around its interpolations.
+fn id_pieces(id: &str) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let mut rest = id;
+    while let Some(open) = rest.find("${{") {
+        pieces.push(&rest[..open]);
+        match rest[open..].find("}}") {
+            Some(close) => rest = &rest[open + close + 2..],
+            None => return vec![id],
+        }
+    }
+    pieces.push(rest);
+    pieces
+}
+
+fn shape_matches(pieces: &[&str], name: &str) -> bool {
+    let Some((first, rest)) = pieces.split_first() else {
+        return false;
+    };
+    let Some(mut tail) = name.strip_prefix(first) else {
+        return false;
+    };
+    if rest.is_empty() {
+        return tail.is_empty();
+    }
+    for (i, piece) in rest.iter().enumerate() {
+        let last = i == rest.len() - 1;
+        if last {
+            return tail.len() > piece.len() && tail.ends_with(piece);
+        }
+        // Each interpolation gives at least one character.
+        match tail.get(1..).and_then(|t| t.find(piece)) {
+            Some(at) if !piece.is_empty() => tail = &tail[1 + at + piece.len()..],
+            _ if piece.is_empty() => tail = tail.get(1..).unwrap_or(""),
+            _ => return false,
+        }
+    }
+    false
 }
 
 /// The output names Meridian adds for each `kubernetesCluster` (decision

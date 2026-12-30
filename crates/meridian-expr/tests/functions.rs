@@ -836,6 +836,59 @@ fn a_selector_is_the_same_language_as_the_command_line() {
     ]);
 }
 
+/// `file()` and `template()` read beneath the document's directory, and
+/// nowhere else (decision 0098).
+#[test]
+fn files_and_templates_read_beside_the_document() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("expr-files");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("t")).unwrap();
+    std::fs::write(dir.join("t/motd.txt"), "hi ${{ not placed }}\n").unwrap();
+    std::fs::write(
+        dir.join("t/list.tmpl"),
+        "${{ for x in items }}\n- ${{ x }}\n${{ end }}\n${{ if more }}\nmore\n${{ else }}\nno more\n${{ end }}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("t/map.tmpl"),
+        "${{ for e in m }}\n${{ e.key }}=${{ e.value }}\n${{ end }}\n",
+    )
+    .unwrap();
+    let scope = scope().with_files(&dir);
+    let run = |text: &str| -> Result<Value, String> { Ok(Expr::parse(text)?.eval(&scope)?) };
+    assert_eq!(
+        run("file('t/motd.txt')").unwrap(),
+        Value::String("hi ${{ not placed }}\n".into())
+    );
+    assert_eq!(
+        run("template('t/list.tmpl', {items: [1, 'two'], more: false})").unwrap(),
+        Value::String("- 1\n- two\nno more\n".into())
+    );
+    assert_eq!(
+        run("template('./t/map.tmpl', {m: {a: 1, b: true}})").unwrap(),
+        Value::String("a=1\nb=true\n".into())
+    );
+    for (text, want) in [
+        ("file('../x')", "may not leave it"),
+        ("file('/etc/hostname')", "may not leave it"),
+        ("file('t')", "not a file"),
+        ("template('t/list.tmpl', [1])", "vars is a mapping"),
+        (
+            "template('t/list.tmpl', {'a b': 1})",
+            "is not a usable name",
+        ),
+        (
+            "template('t/list.tmpl', {items: 3, more: true})",
+            "a for block goes over a list or a mapping",
+        ),
+    ] {
+        let e = run(text).unwrap_err();
+        assert!(e.contains(want), "{text}: {e}");
+    }
+    // Without a document directory there is nothing to read.
+    all_fail(&[("file('t/motd.txt')", "there is no document directory here")]);
+}
+
 /// Every function the library lists is exercised by a test in this file, so a
 /// function cannot be added without one.
 #[test]

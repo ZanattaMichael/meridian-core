@@ -167,6 +167,11 @@ pub(crate) fn names() -> Names {
         )
 }
 
+/// The names a `forEach` can read: everything but `each`, which it gives.
+fn names_outside_each() -> Names {
+    names()
+}
+
 /// The data key Meridian keeps for itself. `--run-id` is carried in the data
 /// as `meridian.run.id`, so a saved plan and every resolve see the same
 /// value, and an expression reads it as `meridian.run.id`, never as data.
@@ -780,11 +785,82 @@ pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
         fail(pos, at, why);
     }
 
+    let each_names = names.clone().allow("each");
     for (i, r) in doc.resources().iter().enumerate() {
         let path = format!("spec.resources[{i}]");
-        for (field, text) in [("id", &r.id), ("type", &r.r#type)] {
-            if has_interpolation(text) {
-                fail(&r.pos, format!("{path}.{field}"), SKELETON.into());
+        if has_interpolation(&r.r#type) {
+            fail(&r.pos, format!("{path}.type"), SKELETON.into());
+        }
+        // Inside a forEach, everything but the skeleton may read `each`.
+        let names = if r.for_each.is_empty() {
+            &names
+        } else {
+            &each_names
+        };
+        let check_condition = |text: &str| -> Result<(), String> {
+            let expr = condition(text)?;
+            expr.check(names)?;
+            declared(&expr.reads(), doc)
+        };
+        let check_text = |text: &str| -> Result<(), String> {
+            if !has_interpolation(text) {
+                return Ok(());
+            }
+            let template = Template::parse(text)?;
+            template.check(names)?;
+            declared(&template.reads(), doc)
+        };
+        let check_shown = |text: &str| -> Result<(), String> {
+            check_text(text)?;
+            if has_interpolation(text)
+                && Template::parse(text)?
+                    .reads()
+                    .iter()
+                    .any(|(root, _)| root == "secret")
+            {
+                return Err(NOT_FOR_SECRETS.to_owned());
+            }
+            Ok(())
+        };
+        if r.for_each.is_empty() {
+            if has_interpolation(&r.id) {
+                fail(
+                    &r.pos,
+                    format!("{path}.id"),
+                    format!("{SKELETON}; an id is placed only in a resource with forEach"),
+                );
+            }
+        } else {
+            let read = condition(&r.for_each).and_then(|expr| {
+                expr.check(&names_outside_each())?;
+                declared(&expr.reads(), doc)?;
+                Ok(expr.roots())
+            });
+            match read {
+                Err(why) => fail(&r.pos, format!("{path}.forEach"), why),
+                Ok(roots) if roots.contains("secret") => fail(
+                    &r.pos,
+                    format!("{path}.forEach"),
+                    "forEach reads a secret, and the shape of a document cannot depend on a \
+                     value that is never shown"
+                        .into(),
+                ),
+                Ok(_) => {}
+            }
+            let reads_each = has_interpolation(&r.id)
+                && Template::parse(&r.id)
+                    .map(|t| t.reads().iter().any(|(root, _)| root == "each"))
+                    .unwrap_or(false);
+            if !reads_each {
+                fail(
+                    &r.pos,
+                    format!("{path}.id"),
+                    "a resource with forEach is repeated once per item, so its id must read \
+                     each, as in id: site_${{ each.key }}"
+                        .into(),
+                );
+            } else if let Err(why) = check_shown(&r.id) {
+                fail(&r.pos, format!("{path}.id"), why);
             }
         }
         if !r.when.is_empty() {
@@ -953,7 +1029,7 @@ fn declarations(
     only: Option<&BTreeSet<Decl>>,
 ) -> Result<Scope, Error> {
     let pos = doc.position();
-    let base = scope_with(data, secrets);
+    let base = scope_with(data, secrets).with_files(document_dir(doc));
     if doc.variables().is_empty() && doc.conditions().is_empty() {
         return Ok(base
             .with("var", Value::Map(BTreeMap::new()))
@@ -1001,6 +1077,137 @@ fn declarations(
         }
     }
     Ok(scoped(&vars, &conds))
+}
+
+/// The directory `file()` and `template()` read beneath: the one the
+/// document's file is in.
+fn document_dir(doc: &Document) -> std::path::PathBuf {
+    match std::path::Path::new(&doc.position().file).parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
+        _ => std::path::PathBuf::from("."),
+    }
+}
+
+/// Whether a value holds a secret anywhere.
+fn holds_secret(value: &Value) -> bool {
+    match value {
+        Value::Secret(_) => true,
+        Value::List(items) => items.iter().any(holds_secret),
+        Value::Map(map) => map.values().any(holds_secret),
+        _ => false,
+    }
+}
+
+/// Repeats each resource that has a `forEach` once per item, with `each`
+/// bound: its `id` is placed and its `when` decided per item. Gives the
+/// resources and, by id, the `each` every repeated one is placed with.
+fn expand(
+    resources: &[crate::types::Resource],
+    scope: &Scope,
+    removed: &mut Vec<Removed>,
+) -> Result<(Vec<crate::types::Resource>, BTreeMap<String, Value>), Error> {
+    let mut out = Vec::with_capacity(resources.len());
+    let mut bound: BTreeMap<String, Value> = BTreeMap::new();
+    // Which item gave each id, to name both when two collide.
+    let mut from: BTreeMap<String, String> = BTreeMap::new();
+    for r in resources {
+        if r.for_each.is_empty() {
+            out.push(r.clone());
+            continue;
+        }
+        let path = format!("spec.resources[{}]", r.index);
+        let fail = |at: &str, why: String| {
+            Error::new(
+                r.pos.clone(),
+                format!("{path}.{at}"),
+                format!("resource {:?}: {why}", r.id),
+            )
+        };
+        let over = condition(&r.for_each)
+            .and_then(|expr| Ok(expr.eval(scope)?))
+            .map_err(|why| fail("forEach", why))?;
+        if holds_secret(&over) {
+            return Err(fail(
+                "forEach",
+                "forEach reads a secret, and the shape of a document cannot depend on a value \
+                 that is never shown"
+                    .to_owned(),
+            ));
+        }
+        let items: Vec<(String, Value, Value)> = match over {
+            Value::List(items) => items
+                .into_iter()
+                .enumerate()
+                .map(|(i, v)| (i.to_string(), v, Value::Int(i as i64)))
+                .collect(),
+            Value::Map(map) => map
+                .into_iter()
+                .enumerate()
+                .map(|(i, (k, v))| (k, v, Value::Int(i as i64)))
+                .collect(),
+            Value::Null => Vec::new(),
+            other => {
+                return Err(fail(
+                    "forEach",
+                    format!(
+                        "forEach goes over a list or a mapping, not {}",
+                        other.describe()
+                    ),
+                ))
+            }
+        };
+        for (key, value, index) in items {
+            let each = Value::Map(BTreeMap::from([
+                ("key".to_owned(), Value::String(key.clone())),
+                ("value".to_owned(), value),
+                ("index".to_owned(), index),
+            ]));
+            let item_scope = scope.clone().with("each", each.clone());
+            let mut item = r.clone();
+            item.for_each = String::new();
+            place_text(&mut item.id, &item_scope, None).map_err(|why| fail("id", why))?;
+            if item.id.is_empty() {
+                return Err(fail("id", format!("the item {key:?} gives an empty id")));
+            }
+            if let Some(first) = from.get(&item.id) {
+                return Err(fail(
+                    "id",
+                    format!(
+                        "the items {first:?} and {key:?} both give the id {:?}; the id must \
+                         differ for every item",
+                        item.id
+                    ),
+                ));
+            }
+            if resources
+                .iter()
+                .any(|o| o.for_each.is_empty() && o.id == item.id)
+            {
+                return Err(fail(
+                    "id",
+                    format!(
+                        "the item {key:?} gives the id {:?}, which another resource has",
+                        item.id
+                    ),
+                ));
+            }
+            from.insert(item.id.clone(), key.clone());
+            if !item.when.is_empty() {
+                let keep = decide(&item.when, &item_scope).map_err(|why| fail("when", why))?;
+                if !keep {
+                    removed.push(Removed {
+                        subject: format!("resource {:?}", item.id),
+                        condition: item.when.clone(),
+                    });
+                    continue;
+                }
+                item.when = String::new();
+            }
+            bound.insert(item.id.clone(), each);
+            out.push(item);
+        }
+    }
+    Ok((out, bound))
 }
 
 /// Decides a condition in `scope`.
@@ -1073,23 +1280,28 @@ pub fn resolve_for(
     let escapes = escapes_for(document.target());
 
     let mut removed = Vec::new();
-    let mut resources = condition::prune_in(doc.resources(), &scope, &mut removed)?;
+    let (expanded, bound) = expand(doc.resources(), &scope, &mut removed)?;
+    let mut resources = condition::prune_in(&expanded, &scope, &mut removed)?;
     for r in &mut resources {
         let i = r.index;
+        let item_scope = bound
+            .get(&r.id)
+            .map(|each| scope.clone().with("each", each.clone()));
+        let scope = item_scope.as_ref().unwrap_or(&scope);
         let path = format!("spec.resources[{i}]");
         let fail = |at: String, why: String| {
             Error::new(r.pos.clone(), at, format!("resource {:?}: {why}", r.id))
         };
-        place_text(&mut r.state, &scope, None).map_err(|why| fail(format!("{path}.state"), why))?;
+        place_text(&mut r.state, scope, None).map_err(|why| fail(format!("{path}.state"), why))?;
         // The identifier is written into the tool's own file, so what is
         // placed in it is made literal for that tool, as a param is.
-        place_text(&mut r.adopt, &scope, Some(&escapes))
+        place_text(&mut r.adopt, scope, Some(&escapes))
             .map_err(|why| fail(format!("{path}.adopt"), why))?;
         let mut params = BTreeMap::new();
         for (name, value) in &r.params {
             let at = format!("{path}.params.{name}");
             let value =
-                place(value, &scope, Some(&escapes), &at).map_err(|(at, why)| fail(at, why))?;
+                place(value, scope, Some(&escapes), &at).map_err(|(at, why)| fail(at, why))?;
             params.insert(name.clone(), value);
         }
         r.params = params;

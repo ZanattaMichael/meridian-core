@@ -292,6 +292,15 @@ Text only, `/` separators; nothing is read from disk.
 `env` depends on where Meridian runs. Prefer `--set` or a data file for reviewable
 values.
 
+### Files
+
+| Function | Gives |
+|---|---|
+| `file('path')` | the text of a file beside the document. The path is relative to the document's directory and may not leave it |
+| `template('path', vars)` | the file rendered: `${{ }}` placed, `for` and `if` blocks decided, with each key of `vars` as a name |
+
+See [repeating resources and templates](templates.md).
+
 ### Selectors
 
 | Function | Gives |

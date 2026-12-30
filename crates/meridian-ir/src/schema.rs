@@ -337,6 +337,14 @@ pub const RESOURCE: Shape = Shape {
              Each type has a default, used when this is left out.",
         ),
         text(
+            "forEach",
+            false,
+            Role::Condition,
+            "An expression giving a list or a mapping. The resource is repeated once per \
+             item, with `each.key`, `each.value` and `each.index`; its `id` must use `each`. \
+             Example: `data.sites`.",
+        ),
+        text(
             "when",
             false,
             Role::Condition,

@@ -20,6 +20,7 @@
 
 pub mod error;
 mod eval;
+mod files;
 mod funcs;
 mod parse;
 mod template;
@@ -32,6 +33,7 @@ use meridian_secret::SecretTable;
 use meridian_value::Value;
 
 pub use error::{Error, Kind, Span};
+pub use files::{MAX_FILE_BYTES, MAX_TEMPLATE_DEPTH};
 pub use funcs::{function, function_names, functions, FunctionInfo};
 use parse::Node;
 pub use template::{has_interpolation, Template};
@@ -85,6 +87,10 @@ pub struct Scope {
     unset_hints: BTreeMap<String, String>,
     env: Option<BTreeMap<String, String>>,
     secrets: Option<Arc<SecretTable>>,
+    /// The directory `file()` and `template()` read beneath.
+    files: Option<std::path::PathBuf>,
+    /// How many templates deep this scope is.
+    depth: usize,
 }
 
 impl Scope {
@@ -110,6 +116,12 @@ impl Scope {
     /// it, so the expression itself never holds a secret's bytes.
     pub fn with_secrets(mut self, secrets: Arc<SecretTable>) -> Self {
         self.secrets = Some(secrets);
+        self
+    }
+
+    /// The document's directory: `file()` and `template()` read beneath it.
+    pub fn with_files(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
+        self.files = Some(dir.into());
         self
     }
 

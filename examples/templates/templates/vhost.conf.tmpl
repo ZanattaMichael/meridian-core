@@ -1,0 +1,11 @@
+server {
+    server_name ${{ name }};
+    ${{ for port in site.ports }}
+    listen ${{ port }};
+    ${{ end }}
+    ${{ if site.tls ?? false }}
+    ssl_certificate /etc/ssl/${{ name }}.pem;
+    ${{ else }}
+    # plain http
+    ${{ end }}
+}

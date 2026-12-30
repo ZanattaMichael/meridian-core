@@ -595,6 +595,7 @@ impl Decoder<'_> {
                 notifies,
                 when: self.string(f.get("when"), &join(&path, "when")),
                 runtime_when: self.string(f.get("runtimeWhen"), &join(&path, "runtimeWhen")),
+                for_each: self.string(f.get("forEach"), &join(&path, "forEach")),
                 adopt: self.string(f.get("adopt"), &join(&path, "adopt")),
                 index,
                 pos,
