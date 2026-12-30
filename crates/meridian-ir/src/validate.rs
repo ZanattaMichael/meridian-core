@@ -22,6 +22,9 @@ pub struct Bundle {
     pub notes: Vec<String>,
     /// The run's `Definitions` documents, already read into `documents`.
     pub definitions: Vec<Definitions>,
+    /// The run's `Composite` documents, already attached to the documents
+    /// that use them.
+    pub composites: Vec<Composite>,
 }
 
 /// Parses every path and returns the combined bundle. Parse failures from all
@@ -29,12 +32,14 @@ pub struct Bundle {
 pub fn load<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) -> Result<Bundle, ErrorList> {
     let mut documents = Vec::new();
     let mut definitions = Vec::new();
+    let mut composites = Vec::new();
     let mut errs = ErrorList::new();
     for path in paths {
         match parse_file_all(path) {
-            Ok((parsed, shared)) => {
-                documents.extend(parsed);
-                definitions.extend(shared);
+            Ok(stream) => {
+                documents.extend(stream.documents);
+                definitions.extend(stream.definitions);
+                composites.extend(stream.composites);
             }
             Err(e) => errs.extend(e),
         }
@@ -43,11 +48,13 @@ pub fn load<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) -> Result<Bundle
         return Err(errs);
     }
     let notes = crate::definitions::apply(&definitions, &mut documents)?;
+    crate::composites::attach(&composites, &mut documents)?;
     Ok(Bundle {
         documents,
         teardowns: BTreeMap::new(),
         notes,
         definitions,
+        composites,
     })
 }
 
@@ -67,6 +74,7 @@ impl Bundle {
             teardowns: BTreeMap::new(),
             notes: Vec::new(),
             definitions: Vec::new(),
+            composites: Vec::new(),
         }
     }
 
@@ -688,16 +696,58 @@ fn validate_document(doc: &Document, errs: &mut ErrorList) {
     if doc.target().is_empty() {
         fail(pos, "spec.target".into(), "missing required field".into());
     }
-    let resources = doc.resources();
-    if resources.is_empty() {
+    if doc.resources().is_empty() {
         fail(
             pos,
             "spec.resources".into(),
             "at least one resource is required".into(),
         );
     }
+    check_resources(doc, errs);
+    crate::composites::check_uses(doc, errs);
+    let mut fail =
+        |pos: &Position, path: String, msg: String| errs.push(Error::new(pos.clone(), path, msg));
+
+    if let Document::Infrastructure(infra) = doc {
+        let mut names: HashMap<&str, &Position> = HashMap::with_capacity(infra.spec.outputs.len());
+        for (i, o) in infra.spec.outputs.iter().enumerate() {
+            let p = format!("spec.outputs[{i}]");
+            if o.name.is_empty() {
+                fail(&o.pos, format!("{p}.name"), "missing required field".into());
+            } else if let Some(first) = names.get(o.name.as_str()) {
+                fail(
+                    &o.pos,
+                    format!("{p}.name"),
+                    format!(
+                        "duplicate output name {:?} (first declared at {first})",
+                        o.name
+                    ),
+                );
+            } else {
+                names.insert(&o.name, &o.pos);
+            }
+        }
+    }
+
+    validate_credentials(doc, &mut fail);
+    validate_endpoint(doc, errs);
+    crate::resolve::check(doc, errs);
+}
+
+/// The checks of a document's resources: ids, types and the edges between
+/// them. A composite's resources are checked the same (issue 448 part 5).
+pub(crate) fn check_resources(doc: &Document, errs: &mut ErrorList) {
+    let mut fail =
+        |pos: &Position, path: String, msg: String| errs.push(Error::new(pos.clone(), path, msg));
+    let resources = doc.resources();
 
     let mut declared: HashMap<&str, &Position> = HashMap::with_capacity(resources.len());
+    let mut inner_ids: Vec<String> = Vec::new();
+    let instances: std::collections::HashSet<&str> = resources
+        .iter()
+        .filter(|r| !r.composite.is_empty())
+        .map(|r| r.id.as_str())
+        .collect();
     for (i, r) in resources.iter().enumerate() {
         let path = format!("spec.resources[{i}]");
         if r.id.is_empty() {
@@ -718,7 +768,16 @@ fn validate_document(doc: &Document, errs: &mut ErrorList) {
         } else {
             declared.insert(&r.id, &r.pos);
         }
-        if r.r#type.is_empty() {
+        // An instance of a composite declares its resources too, as
+        // `<instance>_<id>`; one repeated by forEach is known once resolved.
+        if let Some(c) = doc.composites().get(&r.composite) {
+            if r.for_each.is_empty() {
+                for inner in c.resources.iter().filter(|i| i.for_each.is_empty()) {
+                    inner_ids.push(format!("{}_{}", r.id, inner.id));
+                }
+            }
+        }
+        if r.r#type.is_empty() && r.composite.is_empty() {
             fail(
                 &r.pos,
                 format!("{path}.type"),
@@ -738,6 +797,8 @@ fn validate_document(doc: &Document, errs: &mut ErrorList) {
         }
     }
 
+    let inner: std::collections::HashSet<&str> = inner_ids.iter().map(String::as_str).collect();
+    let known = |id: &str| declared.contains_key(id) || inner.contains(id);
     for (i, r) in resources.iter().enumerate() {
         let path = format!("spec.resources[{i}]");
         for (j, dep) in r.depends_on.iter().enumerate() {
@@ -757,9 +818,7 @@ fn validate_document(doc: &Document, errs: &mut ErrorList) {
                     format!("{p}.resource"),
                     format!("resource {:?} cannot depend on itself", r.id),
                 );
-            } else if !declared.contains_key(dep.resource.as_str())
-                && !repeated_gives(resources, &dep.resource)
-            {
+            } else if !known(dep.resource.as_str()) && !repeated_gives(resources, &dep.resource) {
                 fail(
                     &dep.pos,
                     format!("{p}.resource"),
@@ -806,9 +865,17 @@ fn validate_document(doc: &Document, errs: &mut ErrorList) {
                     format!("{p}.resource"),
                     format!("resource {:?} cannot notify itself", r.id),
                 );
-            } else if !declared.contains_key(n.resource.as_str())
-                && !repeated_gives(resources, &n.resource)
-            {
+            } else if instances.contains(n.resource.as_str()) {
+                fail(
+                    &n.pos,
+                    format!("{p}.resource"),
+                    format!(
+                        "resource {:?} notifies {:?}, an instance of a composite: notify one of \
+                         its resources, as {}_<id>",
+                        r.id, n.resource, n.resource
+                    ),
+                );
+            } else if !known(n.resource.as_str()) && !repeated_gives(resources, &n.resource) {
                 fail(
                     &n.pos,
                     format!("{p}.resource"),
@@ -832,31 +899,6 @@ fn validate_document(doc: &Document, errs: &mut ErrorList) {
             ),
         );
     }
-
-    if let Document::Infrastructure(infra) = doc {
-        let mut names: HashMap<&str, &Position> = HashMap::with_capacity(infra.spec.outputs.len());
-        for (i, o) in infra.spec.outputs.iter().enumerate() {
-            let p = format!("spec.outputs[{i}]");
-            if o.name.is_empty() {
-                fail(&o.pos, format!("{p}.name"), "missing required field".into());
-            } else if let Some(first) = names.get(o.name.as_str()) {
-                fail(
-                    &o.pos,
-                    format!("{p}.name"),
-                    format!(
-                        "duplicate output name {:?} (first declared at {first})",
-                        o.name
-                    ),
-                );
-            } else {
-                names.insert(&o.name, &o.pos);
-            }
-        }
-    }
-
-    validate_credentials(doc, &mut fail);
-    validate_endpoint(doc, errs);
-    crate::resolve::check(doc, errs);
 }
 
 /// What is wrong with `spec.endpoint`, if the document has one: its type,

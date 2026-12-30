@@ -477,6 +477,7 @@ pub(crate) fn attach_teardowns(
         // Read as `load` read it: with the run's shared declarations.
         let documents = match meridian_ir::parse_file(file).map(|mut documents| {
             let _ = meridian_ir::definitions::apply(&bundle.definitions, &mut documents);
+            let _ = meridian_ir::composites::attach(&bundle.composites, &mut documents);
             documents
         }) {
             Ok(documents) => documents,

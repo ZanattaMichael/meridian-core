@@ -464,3 +464,49 @@ fn a_mistake_in_a_definitions_document_is_marked_in_that_file() {
         found[0].message
     );
 }
+
+const SITE: &str = "\
+apiVersion: meridian/v1
+kind: Composite
+metadata:
+  name: pkg_and_svc
+spec:
+  parameters:
+    name: {type: string}
+  resources:
+    - id: pkg
+      type: package
+      params: {name: \"${{ param.name }}\"}
+";
+
+/// A document in an editor uses the composites of its directory, as a run
+/// of that directory does (issue 448 part 5).
+#[test]
+fn a_composite_is_known_to_the_documents_of_its_directory() {
+    let web = GOOD.replace(
+        "  resources:\n",
+        "  resources:\n    - id: extra\n      composite: pkg_and_svc\n      with: {name: curl}\n      dependsOn: [{resource: nginx_svc}]\n",
+    );
+    assert_eq!(
+        check_files(&[("site/c.yaml", SITE), ("site/web.yaml", &web)]),
+        []
+    );
+    let found = check_files(&[("site/c.yaml", SITE), ("other/web.yaml", &web)]);
+    assert!(
+        found
+            .iter()
+            .any(|d| d.message.contains("unknown composite \"pkg_and_svc\"")),
+        "{found:#?}"
+    );
+    let bad = SITE.replace("param.name", "data.name");
+    let found = check_files(&[("site/c.yaml", &bad)]);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].file, "site/c.yaml");
+    assert!(
+        found[0]
+            .message
+            .contains("a composite reads only its parameters"),
+        "{}",
+        found[0].message
+    );
+}

@@ -71,6 +71,8 @@ pub enum Type {
     StringMap,
     /// A free-form mapping. Its keys belong to the target, not the language.
     Params,
+    /// A free-form mapping, or one expression that gives one.
+    Values,
 }
 
 /// One value an [`Type::Enum`] field accepts.
@@ -325,10 +327,26 @@ pub const RESOURCE: Shape = Shape {
         ),
         text(
             "type",
-            true,
+            false,
             Role::ResourceType,
-            "What kind of thing the resource is. The target decides which types exist.",
+            "What kind of thing the resource is. The target decides which types exist. \
+             Required, unless the resource is an instance of a `composite`.",
         ),
+        text(
+            "composite",
+            false,
+            Role::None,
+            "The `Composite` document this resource is an instance of, in place of `type` \
+             and `params`. Its resources are named `<id>_<their id>`.",
+        ),
+        Field {
+            name: "with",
+            doc: "An instance's values for the composite's parameters: a mapping, or one \
+                  expression that gives one, such as `${{ each.value }}`.",
+            required: false,
+            ty: Type::Values,
+            role: Role::None,
+        },
         text(
             "state",
             false,
@@ -1260,6 +1278,57 @@ pub const DEFINITIONS_SPEC: Shape = Shape {
         SECRETS,
         CREDENTIALS,
         REQUIRES,
+    ],
+};
+
+/// `spec` of a `kind: Composite` document (issue 448 part 5).
+pub const COMPOSITE_SPEC: Shape = Shape {
+    name: "CompositeSpec",
+    doc: "A named group of resources with parameters, used inside a document as one \
+          resource. It reads only its parameters, its own functions and `meridian`.",
+    fields: &[
+        Field {
+            name: "targets",
+            doc: "The targets the composite can be used with. Left out, any.",
+            required: false,
+            ty: Type::StringList,
+            role: Role::None,
+        },
+        PARAMETERS,
+        FUNCTIONS,
+        RESOURCES,
+    ],
+};
+
+/// The values `kind` takes in a `Composite` document.
+pub const COMPOSITE_KINDS: &[Choice] = &[choice(
+    "Composite",
+    "A named group of resources with parameters, used in a document as one resource with \
+     `composite:` and `with:`.",
+)];
+
+/// A whole `kind: Composite` document. It is not a [`Kind`]: it is used by
+/// the documents of the run, and compiles nothing on its own.
+pub const COMPOSITE: Shape = Shape {
+    name: "Composite",
+    doc: "A named group of resources with parameters.",
+    fields: &[
+        API_VERSION,
+        Field {
+            name: "kind",
+            doc: "`Composite`.",
+            required: true,
+            ty: Type::Enum(COMPOSITE_KINDS),
+            role: Role::None,
+        },
+        METADATA_FIELD,
+        Field {
+            name: "spec",
+            doc: "The composite's parameters and resources.",
+            required: true,
+            ty: Type::Object(&COMPOSITE_SPEC),
+            role: Role::None,
+        },
     ],
 };
 

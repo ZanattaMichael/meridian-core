@@ -39,6 +39,10 @@ and protocol numbers are on that page.
 - Variables written in full take `final` and a parameter's checks (`type`, `enum`, `pattern`,
   `min`, `max`, ...), checked on the worked-out value. Named conditions take a long form with
   `value`, `description` and `final`.
+- `kind: Composite`: a named group of resources with parameters, used in a document as one
+  resource with `composite:` and `with:`. Its resources are named `<instance>_<id>`; edges
+  to and from the instance reach all of them; a composite reads only its parameters, its
+  own functions and `meridian` (issue 448 part 5, decision 0101).
 - `spec.requires`: the Meridian version, environment variables, data keys, target plugins,
   a target tool's version range and programs on `PATH` a run must have, checked before
   anything is resolved, everything unmet named at once. Nothing named is run (issue 448
