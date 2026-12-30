@@ -32,7 +32,8 @@ resources:
 | Rule | |
 |---|---|
 | `forEach` | an expression, written bare. Reads `data`, `var`, `cond`, `meridian`; not `secret`, not `each` |
-| `id` | must read `each`, and give a different id for every item. Two items with one id, or an item with the id of another resource, are an error naming the items |
+| `id` | must read `each`, and give a different id for every item. Two items with one id, or an item with the id of another resource, are an error naming the items. A placed id is letters, digits, `_`, `-` and `.`, starting with a letter or digit, at most 128 long |
+| items | 10,000 at most |
 | `when` | decided per item, with `each`. A false one leaves that item out |
 | everything else | may read `each`: `state`, `adopt`, `params` |
 | `dependsOn`, `notifies` | name one repeated resource by the id it gets: `resource: vhost_shop` |
@@ -86,7 +87,7 @@ so `${...}` and a tool's own `{{ }}` in it reach the tool as text.
 | relative | to the directory of the document's file |
 | `..`, an absolute path | refused |
 | a link to outside that directory | refused |
-| size | 1 MiB at most, UTF-8 text |
+| size | 1 MiB at most, UTF-8 text; a template renders 16 MiB at most |
 
 ```
 site.yaml:12:7: spec.resources[1].params.content: resource "f": in ${{ file('../secret.txt') }}: file("../secret.txt"): the path is relative to the document's directory and may not leave it (no absolute path, no ..)

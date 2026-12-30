@@ -24,6 +24,11 @@ and protocol numbers are on that page.
   `each.key`, `each.value` and `each.index`; `when` is decided per item. `file('path')` reads
   text beside the document and `template('path', vars)` renders it with `${{ }}`, `for` and
   `if` blocks. Paths may not leave the document's directory (issue 448 part 3, decision 0098).
+- Layered data and templates are hardened: an id a `forEach` places is letters, digits, `_`,
+  `-` and `.`; a `forEach` repeats 10,000 items at most and a template renders 16 MiB at most;
+  a layer file is 16 MiB at most and may not be a link out of the repository. A resource that
+  names a `forEach` item its `when` left out says so. New tests cover code execution through
+  data on Ansible, Terraform and ARM, path escapes, limits and secrets (issue 448).
 - New common infrastructure type `kubernetesCluster`: EKS, AKS and GKE with node pools, a
   version, a subnet and a private API, on Terraform, OpenTofu, CloudFormation, Bicep, ARM and
   Pulumi (AWS, Azure). It promises `endpoint`, `ca`, `name` and `location`
