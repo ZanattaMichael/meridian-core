@@ -425,3 +425,87 @@ fn outputs_are_read_again_without_applying() {
     let outputs = runner.outputs(&context(&dir)).unwrap();
     assert_eq!(outputs[0].value, Value::String("10.0.0.5".into()));
 }
+
+const ADAPTERS: &str = "    - id: lan\n      type: vmSwitch\n    - id: other\n      type: vmSwitch\n    - id: web\n      type: virtualMachine\n      params:\n        switch: ${lan}\n    - id: nic\n      type: vmNetworkAdapter\n      params:\n        vm: ${web}\n        switch: ${other}\n    - id: baseline\n      type: vmCheckpoint\n      params:\n        vm: ${web}\n        name: before-patch\n";
+
+const NONE_THERE: &str = r#"{"objects":[{"id":"lan","exists":false},{"id":"other","exists":false},{"id":"web","exists":false},{"id":"nic","exists":false},{"id":"baseline","exists":false}]}"#;
+
+/// Every object of [`ADAPTERS`] on the host, with the machine on `lan` and
+/// the second adapter on `other`.
+fn adapters_there() -> String {
+    r#"{"objects":[
+{"id":"lan","exists":true,"hostId":"sw-1","properties":{"switchType":"Internal","notes":"","allowManagementOS":true}},
+{"id":"other","exists":true,"hostId":"sw-2","properties":{"switchType":"Internal","notes":"","allowManagementOS":true}},
+{"id":"web","exists":true,"hostId":"vm-1","properties":{"generation":2,"running":true,"switch":"lan"}},
+{"id":"nic","exists":true,"hostId":"adapter-2","properties":{"switch":"other"}},
+{"id":"baseline","exists":true,"hostId":"cp-1","properties":{}}]}"#
+        .replace('\n', "")
+}
+
+#[test]
+fn an_adapter_and_a_checkpoint_are_made_after_their_machine() {
+    let dir = dir("plan-adapter");
+    let runner = runner(&dir);
+    reads(&dir, &[NONE_THERE]);
+    let plan = runner
+        .plan(&context(&dir), &compiled(ADAPTERS, ""), &KeptLog::default())
+        .unwrap();
+    let shown: Vec<String> = plan.changes.iter().map(|c| c.to_string()).collect();
+    assert_eq!(
+        shown,
+        [
+            "create lan: New-VMSwitch lan",
+            "create other: New-VMSwitch other",
+            "create web: New-VM web",
+            "create nic: Add-VMNetworkAdapter web/nic",
+            "create baseline: Checkpoint-VM web/before-patch"
+        ]
+    );
+}
+
+#[test]
+fn a_host_holding_the_adapter_and_the_checkpoint_is_in_step() {
+    let dir = dir("plan-adapter-in-sync");
+    let runner = runner(&dir);
+    reads(&dir, &[&adapters_there()]);
+    let plan = runner
+        .plan(&context(&dir), &compiled(ADAPTERS, ""), &KeptLog::default())
+        .unwrap();
+    assert!(plan.in_sync(), "{:?}", plan.changes);
+}
+
+#[test]
+fn an_adapters_switch_is_moved_and_a_checkpoint_is_never_changed() {
+    let dir = dir("plan-adapter-move");
+    let runner = runner(&dir);
+    reads(
+        &dir,
+        &[&adapters_there().replace(r#""switch":"other""#, r#""switch":"lan""#)],
+    );
+    let plan = runner
+        .plan(&context(&dir), &compiled(ADAPTERS, ""), &KeptLog::default())
+        .unwrap();
+    let shown: Vec<String> = plan.changes.iter().map(|c| c.to_string()).collect();
+    assert_eq!(shown, ["update nic: Set-VMNetworkAdapter web/nic: switch"]);
+}
+
+#[test]
+fn destroy_removes_a_checkpoint_then_an_adapter_then_the_machine() {
+    let dir = dir("destroy-adapter");
+    let runner = runner(&dir);
+    reads(&dir, &[&adapters_there()]);
+    let plan = runner
+        .plan_destroy(&context(&dir), &compiled(ADAPTERS, ""), &KeptLog::default())
+        .unwrap();
+    let shown: Vec<String> = plan.changes.iter().map(|c| c.to_string()).collect();
+    assert_eq!(
+        shown,
+        [
+            "delete baseline: Remove-VMSnapshot web/before-patch",
+            "delete nic: Remove-VMNetworkAdapter web/nic",
+            "delete web: Remove-VM web",
+            "delete other: Remove-VMSwitch other",
+            "delete lan: Remove-VMSwitch lan"
+        ]
+    );
+}

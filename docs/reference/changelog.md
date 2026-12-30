@@ -5,6 +5,11 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- `hyperv` gains the types `vmNetworkAdapter` (a second or a third adapter on a machine, with a
+  fixed `macAddress` when the document asks for one) and `vmCheckpoint` (`Checkpoint-VM`). Both
+  are found by their machine's name and their own, so two with one name on two machines are two
+  objects, and `destroy` removes them before the machine they belong to
+  ([target: `hyperv`](../targets/hyperv.md); issue 394, part 2).
 - Pulumi: the common infrastructure types compile to Google Cloud with the `gcp` package
   (`spec.settings.cloud: gcp`, or a document that uses `gcp:` resources or config), with the
   Terraform `google` column's resources, sizes, images and refusals (issue 435).

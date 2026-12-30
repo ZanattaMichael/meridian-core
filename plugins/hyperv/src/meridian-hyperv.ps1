@@ -51,6 +51,29 @@ $core = {
         @(Get-VM | Where-Object { $_.Name -eq $name })
     }
 
+    function Find-Machine($object) {
+        $name = [string] (Get-Prop $object 'vm')
+        One (Find-VM $name) 'machine' $name
+    }
+
+    function Find-AdapterOn($vm, [string] $name) {
+        $found = @(Get-VMNetworkAdapter -VM $vm | Where-Object { $_.Name -eq $name })
+        if ($found.Count -gt 1) {
+            throw "machine '$($vm.Name)' has $($found.Count) adapters named '$name'; Meridian finds one by its name"
+        }
+        if ($found.Count -eq 0) { return $null }
+        return $found[0]
+    }
+
+    function Find-CheckpointOn($vm, [string] $name) {
+        $found = @(Get-VMSnapshot -VMName $vm.Name | Where-Object { $_.Name -eq $name })
+        if ($found.Count -gt 1) {
+            throw "machine '$($vm.Name)' has $($found.Count) checkpoints named '$name'; Meridian finds one by its name"
+        }
+        if ($found.Count -eq 0) { return $null }
+        return $found[0]
+    }
+
     function One($found, [string] $what, [string] $name) {
         $found = @($found)
         if ($found.Count -gt 1) {
@@ -108,6 +131,25 @@ $core = {
         }
         $addresses = @($adapters | ForEach-Object { $_.IPAddresses } | Where-Object { $_ } | ForEach-Object { [string] $_ })
         @{ id = $object.id; exists = $true; hostId = [string] $vm.Id; properties = $props; addresses = $addresses }
+    }
+
+    function Read-Adapter($object) {
+        $vm = Find-Machine $object
+        if ($null -eq $vm) { return @{ id = $object.id; exists = $false } }
+        $adapter = Find-AdapterOn $vm $object.name
+        if ($null -eq $adapter) { return @{ id = $object.id; exists = $false } }
+        $switch = ''
+        if ($adapter.SwitchName) { $switch = [string] $adapter.SwitchName }
+        $props = @{ switch = $switch; macAddress = [string] $adapter.MacAddress }
+        @{ id = $object.id; exists = $true; hostId = [string] $adapter.Id; properties = $props }
+    }
+
+    function Read-Checkpoint($object) {
+        $vm = Find-Machine $object
+        if ($null -eq $vm) { return @{ id = $object.id; exists = $false } }
+        $checkpoint = Find-CheckpointOn $vm $object.name
+        if ($null -eq $checkpoint) { return @{ id = $object.id; exists = $false } }
+        @{ id = $object.id; exists = $true; hostId = [string] $checkpoint.Id; properties = @{} }
     }
 
     function New-Switch($object) {
@@ -252,6 +294,58 @@ $core = {
         "Remove-VM $($object.name)"
     }
 
+    function New-Adapter($object) {
+        $vm = Find-Machine $object
+        if ($null -eq $vm) { throw "no machine '$([string] (Get-Prop $object 'vm'))' on the host" }
+        $params = @{ VM = $vm; Name = $object.name }
+        $switch = Get-Prop $object 'switch'
+        if ($null -ne $switch) { $params.SwitchName = [string] $switch }
+        $mac = Get-Prop $object 'macAddress'
+        if ($null -ne $mac) { $params.StaticMacAddress = [string] $mac }
+        Add-VMNetworkAdapter @params | Out-Null
+        "Add-VMNetworkAdapter $($object.name)"
+    }
+
+    function Set-Adapter($object, $set) {
+        $vm = Find-Machine $object
+        if ($null -eq $vm) { throw "no machine '$([string] (Get-Prop $object 'vm'))' on the host" }
+        $adapter = Find-AdapterOn $vm $object.name
+        if ($null -eq $adapter) { throw "machine '$($vm.Name)' has no adapter '$($object.name)'" }
+        $names = @($set.PSObject.Properties.Name | Where-Object { $_ })
+        if ($names -contains 'switch') {
+            Connect-VMNetworkAdapter -VMNetworkAdapter $adapter -SwitchName ([string] $set.switch)
+        }
+        if ($names -contains 'macAddress') {
+            Set-VMNetworkAdapter -VMNetworkAdapter $adapter -StaticMacAddress ([string] $set.macAddress)
+        }
+        "Set-VMNetworkAdapter $($object.name)"
+    }
+
+    function Remove-Adapter($object) {
+        $vm = Find-Machine $object
+        if ($null -ne $vm) {
+            $adapter = Find-AdapterOn $vm $object.name
+            if ($null -ne $adapter) { Remove-VMNetworkAdapter -VMNetworkAdapter $adapter }
+        }
+        "Remove-VMNetworkAdapter $($object.name)"
+    }
+
+    function New-Checkpoint($object) {
+        $vm = Find-Machine $object
+        if ($null -eq $vm) { throw "no machine '$([string] (Get-Prop $object 'vm'))' on the host" }
+        Checkpoint-VM -VM $vm -SnapshotName $object.name | Out-Null
+        "Checkpoint-VM $($object.name)"
+    }
+
+    function Remove-Checkpoint($object) {
+        $vm = Find-Machine $object
+        if ($null -ne $vm) {
+            $checkpoint = Find-CheckpointOn $vm $object.name
+            if ($null -ne $checkpoint) { Remove-VMSnapshot -VMSnapshot $checkpoint -Confirm:$false }
+        }
+        "Remove-VMSnapshot $($object.name)"
+    }
+
     function Invoke-Step($step) {
         $object = $step.object
         switch ("$($object.type)/$($step.op)") {
@@ -267,6 +361,11 @@ $core = {
             'virtualMachine/update' { return Set-Machine $object $step.set ([bool] $step.stopFirst) }
             'virtualMachine/replace' { Remove-Machine $object | Out-Null; return New-Machine $object }
             'virtualMachine/delete' { return Remove-Machine $object }
+            'vmNetworkAdapter/create' { return New-Adapter $object }
+            'vmNetworkAdapter/update' { return Set-Adapter $object $step.set }
+            'vmNetworkAdapter/delete' { return Remove-Adapter $object }
+            'vmCheckpoint/create' { return New-Checkpoint $object }
+            'vmCheckpoint/delete' { return Remove-Checkpoint $object }
             default { throw "this script has no step '$($object.type)/$($step.op)'" }
         }
     }
@@ -280,6 +379,8 @@ $core = {
                     'vmSwitch' { Read-Switch $object }
                     'vhd' { Read-Vhd $object }
                     'virtualMachine' { Read-VM $object }
+                    'vmNetworkAdapter' { Read-Adapter $object }
+                    'vmCheckpoint' { Read-Checkpoint $object }
                     default { throw "this script cannot read a '$($object.type)'" }
                 }
                 [void] $objects.Add($read)

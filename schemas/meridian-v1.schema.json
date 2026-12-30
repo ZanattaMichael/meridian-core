@@ -6733,6 +6733,8 @@
                   "enum": [
                     "vhd",
                     "virtualMachine",
+                    "vmCheckpoint",
+                    "vmNetworkAdapter",
                     "vmSwitch"
                   ]
                 }
@@ -6909,6 +6911,122 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "state": {
+                "enum": [
+                  "present",
+                  "absent"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "vmCheckpoint"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A checkpoint of a machine (`Checkpoint-VM`), found by the machine's name and its own. Reads: `${id.id}`.",
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "properties": {
+                  "name": {
+                    "description": "The checkpoint's name. The resource's id unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "vm": {
+                    "description": "The machine the checkpoint is taken of: a name, or a reference to a `virtualMachine`: `${web}`.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "vm"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "present",
+                  "absent"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "vmNetworkAdapter"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "A network adapter on a machine (`Add-VMNetworkAdapter`), found by the machine's name and its own. Reads: `${id.id}`.",
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "properties": {
+                  "macAddress": {
+                    "description": "A fixed MAC address: 12 hex digits, `00155D010203` or `00-15-5D-01-02-03`. Hyper-V gives it a dynamic one unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "name": {
+                    "description": "The adapter's name inside the machine. The resource's id unless given.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "switch": {
+                    "description": "The switch it is connected to: a name, or a reference to a `vmSwitch`: `${lan}`.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "vm": {
+                    "description": "The machine the adapter is on: a name, or a reference to a `virtualMachine`: `${web}`.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "vm"
+                ]
               },
               "state": {
                 "enum": [

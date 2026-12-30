@@ -19,9 +19,12 @@
 //! | `vmSwitch` | `name` | `New-VMSwitch` |
 //! | `vhd` | `path` | `New-VHD` |
 //! | `virtualMachine` | `name` | `New-VM` |
+//! | `vmNetworkAdapter` | `vm` and `name` | `Add-VMNetworkAdapter` |
+//! | `vmCheckpoint` | `vm` and `name` | `Checkpoint-VM` |
 //!
 //! A native `vm` would collide with the common type `vm` (issue 151), so the
-//! machine is `virtualMachine`.
+//! machine is `virtualMachine`. The last two belong to a machine: they are
+//! found by the machine's name and their own, and never exist without it.
 
 // A refusal carries its position and resource by value, as the SDK's does.
 #![allow(clippy::result_large_err)]
@@ -55,12 +58,15 @@ pub const EXPERIMENTAL: &str = "experimental: tested against stand-in Hyper-V cm
 pub const SCRIPT: &str = include_str!("meridian-hyperv.ps1");
 
 /// The kinds of object the target manages, in the order they are made when
-/// nothing else orders them: a switch and a disk before the machine.
+/// nothing else orders them: a switch and a disk before the machine, and the
+/// machine before the adapters and checkpoints that belong to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Kind {
     VmSwitch,
     Vhd,
     VirtualMachine,
+    VmNetworkAdapter,
+    VmCheckpoint,
 }
 
 impl Kind {
@@ -69,6 +75,8 @@ impl Kind {
             "vmSwitch" => Some(Kind::VmSwitch),
             "vhd" => Some(Kind::Vhd),
             "virtualMachine" => Some(Kind::VirtualMachine),
+            "vmNetworkAdapter" => Some(Kind::VmNetworkAdapter),
+            "vmCheckpoint" => Some(Kind::VmCheckpoint),
             _ => None,
         }
     }
@@ -78,12 +86,26 @@ impl Kind {
             Kind::VmSwitch => "vmSwitch",
             Kind::Vhd => "vhd",
             Kind::VirtualMachine => "virtualMachine",
+            Kind::VmNetworkAdapter => "vmNetworkAdapter",
+            Kind::VmCheckpoint => "vmCheckpoint",
         }
+    }
+
+    /// Whether the object belongs to a machine: it is found by the machine's
+    /// name and its own, and takes the param `vm`.
+    pub(crate) fn belongs_to_a_machine(self) -> bool {
+        matches!(self, Kind::VmNetworkAdapter | Kind::VmCheckpoint)
     }
 }
 
 /// The resource types, sorted.
-pub(crate) const TYPES: [&str; 3] = ["vhd", "virtualMachine", "vmSwitch"];
+pub(crate) const TYPES: [&str; 5] = [
+    "vhd",
+    "virtualMachine",
+    "vmCheckpoint",
+    "vmNetworkAdapter",
+    "vmSwitch",
+];
 
 /// One object on the host, as the document wants it.
 #[derive(Clone, Debug, PartialEq)]
@@ -120,6 +142,25 @@ impl Object {
     /// there: it says how (a size, or a parent).
     pub(crate) fn makes_disk(&self) -> bool {
         self.properties.contains_key("sizeBytes") || self.properties.contains_key("parentPath")
+    }
+
+    /// The machine this object belongs to, for an adapter or a checkpoint:
+    /// the `vm` param, settled to the machine's name.
+    pub(crate) fn owner(&self) -> Option<&str> {
+        if !self.kind.belongs_to_a_machine() {
+            return None;
+        }
+        self.properties.get("vm").and_then(Value::as_str)
+    }
+
+    /// How a plan line and a refusal name the object: `web-01/nic1` for an
+    /// adapter or a checkpoint, which are only unique within a machine, and
+    /// the object's own name for everything else.
+    pub(crate) fn qualified(&self) -> String {
+        match self.owner() {
+            Some(vm) => format!("{vm}/{}", self.name),
+            None => self.name.clone(),
+        }
     }
 }
 
@@ -248,6 +289,14 @@ fn describe(kind: Kind) -> &'static str {
         }
         Kind::VirtualMachine => {
             "A Hyper-V virtual machine (`New-VM`). Reads: `${id.id}`, `${id.privateAddress}`."
+        }
+        Kind::VmNetworkAdapter => {
+            "A network adapter on a machine (`Add-VMNetworkAdapter`), found by the machine's name \
+             and its own. Reads: `${id.id}`."
+        }
+        Kind::VmCheckpoint => {
+            "A checkpoint of a machine (`Checkpoint-VM`), found by the machine's name and its own. \
+             Reads: `${id.id}`."
         }
     }
 }

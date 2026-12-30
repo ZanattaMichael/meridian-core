@@ -165,8 +165,8 @@ function New-VM {
     [void] $state.vms.Add(@{
             Name = $Name; Id = "vm-$($state.vms.Count + 1)"; Generation = [int] $Generation; ProcessorCount = 1
             MemoryStartup = $MemoryStartupBytes; DynamicMemoryEnabled = $false; Notes = ''; State = 'Off'
-            SecureBoot = 'On'; Disks = $disks; Path = $Path
-            Adapters = @(@{ SwitchName = $SwitchName; IPAddresses = @() })
+            SecureBoot = 'On'; Disks = $disks; Path = $Path; Snapshots = @()
+            Adapters = @(@{ Name = 'Network Adapter'; Id = 'adapter-1'; SwitchName = $SwitchName; MacAddress = 'DYN0000000000'; IPAddresses = @() })
         })
     Add-MockCall $state "New-VM $Name gen$Generation $MemoryStartupBytes"
     Save-MockState $state
@@ -225,18 +225,77 @@ function Get-VMNetworkAdapter {
     $state = Read-MockState
     $vm = Find-MockVM $state $VM
     $i = 0
-    foreach ($a in $vm.Adapters) {
-        [pscustomobject] @{ VMName = $vm.Name; Index = $i; SwitchName = $a.SwitchName; IPAddresses = @($a.IPAddresses) }
+    foreach ($a in @($vm.Adapters)) {
+        [pscustomobject] @{
+            VMName = $vm.Name; Index = $i; Name = $a.Name; Id = $a.Id
+            SwitchName = $a.SwitchName; MacAddress = $a.MacAddress; IPAddresses = @($a.IPAddresses)
+        }
         $i++
     }
 }
 
 function Add-VMNetworkAdapter {
-    param($VM, [string] $SwitchName)
+    param($VM, [string] $Name = 'Network Adapter', [string] $SwitchName, [string] $StaticMacAddress)
     $state = Read-MockState
     $vm = Find-MockVM $state $VM
-    $vm.Adapters = @($vm.Adapters) + @(@{ SwitchName = $SwitchName; IPAddresses = @() })
-    Add-MockCall $state "Add-VMNetworkAdapter $($vm.Name) $SwitchName"
+    $count = @($vm.Adapters).Count
+    $mac = if ($StaticMacAddress) { $StaticMacAddress } else { "DYN0000000$('{0:D2}' -f $count)" }
+    $vm.Adapters = @($vm.Adapters) + @(@{
+            Name = $Name; Id = "adapter-$($count + 1)"; SwitchName = $SwitchName
+            MacAddress = $mac; IPAddresses = @()
+        })
+    Add-MockCall $state "Add-VMNetworkAdapter $($vm.Name) $Name $SwitchName $mac"
+    Save-MockState $state
+}
+
+function Set-VMNetworkAdapter {
+    param($VMNetworkAdapter, [string] $StaticMacAddress)
+    $state = Read-MockState
+    $vm = @($state.vms | Where-Object { $_.Name -eq $VMNetworkAdapter.VMName })[0]
+    $a = @($vm.Adapters | Where-Object { $_.Name -eq $VMNetworkAdapter.Name })[0]
+    if ($PSBoundParameters.ContainsKey('StaticMacAddress')) { $a.MacAddress = $StaticMacAddress }
+    Add-MockCall $state "Set-VMNetworkAdapter $($vm.Name) $($a.Name) $(($PSBoundParameters.Keys | Where-Object { $_ -ne 'VMNetworkAdapter' } | Sort-Object) -join ',')"
+    Save-MockState $state
+}
+
+function Remove-VMNetworkAdapter {
+    param($VMNetworkAdapter)
+    $state = Read-MockState
+    $vm = @($state.vms | Where-Object { $_.Name -eq $VMNetworkAdapter.VMName })[0]
+    $vm.Adapters = @($vm.Adapters | Where-Object { $_.Name -ne $VMNetworkAdapter.Name })
+    Add-MockCall $state "Remove-VMNetworkAdapter $($vm.Name) $($VMNetworkAdapter.Name)"
+    Save-MockState $state
+}
+
+function Checkpoint-VM {
+    param($VM, [string] $VMName, [string] $SnapshotName)
+    $state = Read-MockState
+    $name = if ($VM) { $VM.Name } else { $VMName }
+    $vm = @($state.vms | Where-Object { $_.Name -eq $name })[0]
+    if ($null -eq $vm) { throw "mock: no machine '$name'" }
+    $count = @($vm.Snapshots).Count
+    $vm.Snapshots = @($vm.Snapshots) + @(@{ Name = $SnapshotName; Id = "checkpoint-$($count + 1)" })
+    Add-MockCall $state "Checkpoint-VM $name $SnapshotName"
+    Save-MockState $state
+}
+
+function Get-VMSnapshot {
+    param($VM, [string] $VMName)
+    $state = Read-MockState
+    $name = if ($VM) { $VM.Name } else { $VMName }
+    $vm = @($state.vms | Where-Object { $_.Name -eq $name })[0]
+    if ($null -eq $vm) { throw "mock: no machine '$name'" }
+    foreach ($s in @($vm.Snapshots)) {
+        if ($s) { [pscustomobject] @{ Name = $s.Name; Id = $s.Id; VMName = $vm.Name } }
+    }
+}
+
+function Remove-VMSnapshot {
+    param($VMSnapshot, [switch] $Confirm)
+    $state = Read-MockState
+    $vm = @($state.vms | Where-Object { $_.Name -eq $VMSnapshot.VMName })[0]
+    $vm.Snapshots = @($vm.Snapshots | Where-Object { $_.Name -ne $VMSnapshot.Name })
+    Add-MockCall $state "Remove-VMSnapshot $($vm.Name) $($VMSnapshot.Name)"
     Save-MockState $state
 }
 

@@ -40,6 +40,22 @@ spec:
         switch: ${lan}
         notes: Managed by Meridian.
 
+    # A second adapter, made with Add-VMNetworkAdapter on the same switch.
+    - id: mgmt
+      type: vmNetworkAdapter
+      params:
+        vm: ${web}
+        name: mgmt
+        switch: ${lan}
+
+    # A checkpoint taken once the machine is made, so there is something to
+    # go back to before the next stage configures the guest.
+    - id: baseline
+      type: vmCheckpoint
+      params:
+        vm: ${web}
+        name: baseline
+
   outputs:
     - name: web_address
       value: ${web.privateAddress}

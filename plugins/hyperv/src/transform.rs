@@ -147,10 +147,56 @@ const VM_PARAMS: &[Param] = &[
     ),
 ];
 
+const ADAPTER_PARAMS: &[Param] = &[
+    (
+        "macAddress",
+        TEXT,
+        false,
+        "A fixed MAC address: 12 hex digits, `00155D010203` or `00-15-5D-01-02-03`. \
+         Hyper-V gives it a dynamic one unless given.",
+    ),
+    (
+        "name",
+        TEXT,
+        false,
+        "The adapter's name inside the machine. The resource's id unless given.",
+    ),
+    (
+        "switch",
+        TEXT,
+        false,
+        "The switch it is connected to: a name, or a reference to a `vmSwitch`: `${lan}`.",
+    ),
+    (
+        "vm",
+        TEXT,
+        true,
+        "The machine the adapter is on: a name, or a reference to a `virtualMachine`: `${web}`.",
+    ),
+];
+
+const CHECKPOINT_PARAMS: &[Param] = &[
+    (
+        "name",
+        TEXT,
+        false,
+        "The checkpoint's name. The resource's id unless given.",
+    ),
+    (
+        "vm",
+        TEXT,
+        true,
+        "The machine the checkpoint is taken of: a name, or a reference to a \
+         `virtualMachine`: `${web}`.",
+    ),
+];
+
 /// Every type's params, sorted by name.
-pub(crate) const PARAMS: [(Kind, &[Param]); 3] = [
+pub(crate) const PARAMS: [(Kind, &[Param]); 5] = [
     (Kind::Vhd, VHD_PARAMS),
     (Kind::VirtualMachine, VM_PARAMS),
+    (Kind::VmCheckpoint, CHECKPOINT_PARAMS),
+    (Kind::VmNetworkAdapter, ADAPTER_PARAMS),
     (Kind::VmSwitch, SWITCH_PARAMS),
 ];
 
@@ -181,6 +227,8 @@ fn pointer(kind: Kind, param: &str) -> Option<Kind> {
     match (kind, param) {
         (Kind::VirtualMachine, "switch") => Some(Kind::VmSwitch),
         (Kind::VirtualMachine, "vhd") | (Kind::Vhd, "parentPath") => Some(Kind::Vhd),
+        (Kind::VmNetworkAdapter | Kind::VmCheckpoint, "vm") => Some(Kind::VirtualMachine),
+        (Kind::VmNetworkAdapter, "switch") => Some(Kind::VmSwitch),
         _ => None,
     }
 }
@@ -190,6 +238,8 @@ const READS: &[(Kind, &str)] = &[
     (Kind::Vhd, "path"),
     (Kind::VirtualMachine, "id"),
     (Kind::VirtualMachine, "privateAddress"),
+    (Kind::VmCheckpoint, "id"),
+    (Kind::VmNetworkAdapter, "id"),
     (Kind::VmSwitch, "id"),
 ];
 
@@ -350,12 +400,28 @@ fn object(r: &Resource, kind: Kind) -> Result<Object, CompileError> {
     }
     let naming = if kind == Kind::Vhd { "path" } else { "name" };
     if !present {
-        if let Some(extra) = r.params.keys().find(|k| k.as_str() != naming) {
+        // What it takes to find an absent object: its own name, and for an
+        // adapter or a checkpoint the machine it belongs to.
+        let identity: &[&str] = if kind.belongs_to_a_machine() {
+            &["name", "vm"]
+        } else {
+            &[naming]
+        };
+        if let Some(extra) = r.params.keys().find(|k| !identity.contains(&k.as_str())) {
+            let takes = if identity.len() == 1 {
+                format!("{:?}", identity[0])
+            } else {
+                identity
+                    .iter()
+                    .map(|a| format!("{a:?}"))
+                    .collect::<Vec<_>>()
+                    .join(" and ")
+            };
             return Err(refuse(
                 r,
                 &rules::PARAM_CONFLICTS_WITH_STATE,
                 format!(
-                    "has the param {extra:?}, and an absent {} takes only {naming:?}",
+                    "has the param {extra:?}, and an absent {} takes only {takes}",
                     kind.as_str()
                 ),
             ));
@@ -408,6 +474,16 @@ fn object(r: &Resource, kind: Kind) -> Result<Object, CompileError> {
         }
         _ => r.id.clone(),
     };
+    if kind.belongs_to_a_machine() && !properties.contains_key("vm") {
+        return Err(refuse(
+            r,
+            &rules::MISSING_PARAM,
+            format!(
+                "needs the param \"vm\": the machine the {} belongs to",
+                kind.as_str()
+            ),
+        ));
+    }
     let mut object = Object {
         id: r.id.clone(),
         kind,
@@ -524,8 +600,37 @@ fn defaults(r: &Resource, object: &mut Object) -> Result<(), CompileError> {
                 .entry("running".into())
                 .or_insert(Value::Bool(true));
         }
+        Kind::VmNetworkAdapter => {
+            if let Some(Value::String(mac)) = object.properties.get("macAddress") {
+                let normal = normalize_mac(mac);
+                let ok = normal.len() == 12 && normal.chars().all(|c| c.is_ascii_hexdigit());
+                if !ok {
+                    return Err(refuse(
+                        r,
+                        &rules::INVALID_PARAM,
+                        format!(
+                            "has the param \"macAddress\" as {mac:?}, and it must be 12 hex \
+                             digits: 00155D010203"
+                        ),
+                    ));
+                }
+                object
+                    .properties
+                    .insert("macAddress".into(), Value::String(normal));
+            }
+        }
+        Kind::VmCheckpoint => {}
     }
     Ok(())
+}
+
+/// A MAC address as Hyper-V reports it: 12 upper-case hex digits, with the
+/// separators an author may write taken out.
+pub(crate) fn normalize_mac(mac: &str) -> String {
+    mac.chars()
+        .filter(|c| *c != '-' && *c != ':' && *c != '.')
+        .collect::<String>()
+        .to_ascii_uppercase()
 }
 
 fn text(r: &Resource, name: &str, value: &Value) -> Result<String, CompileError> {

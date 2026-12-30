@@ -109,25 +109,32 @@ pub(crate) struct Step {
 impl Step {
     pub(crate) fn change(&self) -> Change {
         let o = &self.object;
-        let noun = match o.kind {
-            Kind::VmSwitch => "VMSwitch",
-            Kind::Vhd => "VHD",
-            Kind::VirtualMachine => "VM",
+        // The cmdlet the step is, for this kind of object. An adapter and a
+        // checkpoint are named by their machine and their own name, because
+        // neither is unique on the host on its own. An update of a switch or
+        // a machine reads `Set`, the line the target page quotes.
+        let (create, set, remove) = match o.kind {
+            Kind::VmSwitch => ("New-VMSwitch", "Set", "Remove-VMSwitch"),
+            Kind::Vhd => ("New-VHD", "Resize-VHD", "Remove-Item"),
+            Kind::VirtualMachine => ("New-VM", "Set", "Remove-VM"),
+            Kind::VmNetworkAdapter => (
+                "Add-VMNetworkAdapter",
+                "Set-VMNetworkAdapter",
+                "Remove-VMNetworkAdapter",
+            ),
+            Kind::VmCheckpoint => ("Checkpoint-VM", "Checkpoint-VM", "Remove-VMSnapshot"),
+        };
+        let named = if o.kind.belongs_to_a_machine() {
+            o.qualified()
+        } else {
+            o.name.clone()
         };
         let summary = match self.op {
-            Op::Create => format!("New-{noun} {}", o.name),
-            Op::Delete if o.kind == Kind::Vhd => format!("Remove-Item {}", o.name),
-            Op::Delete => format!("Remove-{noun} {}", o.name),
-            Op::Replace => format!("Remove-{noun} and New-{noun} {}", o.name),
+            Op::Create => format!("{create} {named}"),
+            Op::Delete => format!("{remove} {named}"),
+            Op::Replace => format!("{remove} and {create} {named}"),
             Op::Update => {
-                let mut said = format!(
-                    "{} {}",
-                    match o.kind {
-                        Kind::Vhd => "Resize-VHD",
-                        _ => "Set",
-                    },
-                    o.name
-                );
+                let mut said = format!("{set} {named}");
                 let keys: Vec<&str> = self.set.keys().map(String::as_str).collect();
                 said.push_str(&format!(": {}", keys.join(", ")));
                 if self.stop_first {
@@ -166,7 +173,7 @@ const OFFLINE: &[&str] = &[
 ];
 
 /// The params that steer Meridian and are not settings on the host.
-const NOT_COMPARED: &[&str] = &["path", "waitForAddress"];
+const NOT_COMPARED: &[&str] = &["path", "vm", "waitForAddress"];
 
 /// What an apply would do, in order: removals of absent objects last first,
 /// then the rest first to last.
@@ -249,7 +256,10 @@ fn compare(object: &Object, actual: &Actual) -> Result<Option<Step>, RunError> {
     let replace = match object.kind {
         Kind::VirtualMachine => set.contains_key("generation"),
         Kind::Vhd => set.contains_key("type") || set.contains_key("parentPath"),
-        Kind::VmSwitch => false,
+        // A checkpoint cannot be changed once taken, and nothing an adapter
+        // keeps is replaced: both are made or removed, never re-made for a
+        // setting.
+        Kind::VmSwitch | Kind::VmNetworkAdapter | Kind::VmCheckpoint => false,
     };
     if replace {
         return Ok(Some(step(object, Op::Replace)));

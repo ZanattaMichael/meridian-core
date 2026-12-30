@@ -50,6 +50,32 @@
         "vhd": "D:\\VMs\\web-01.vhdx"
       },
       "type": "virtualMachine"
+    },
+    {
+      "after": [
+        "lan",
+        "web"
+      ],
+      "id": "mgmt",
+      "name": "mgmt",
+      "present": true,
+      "properties": {
+        "switch": "lab-lan",
+        "vm": "web-01"
+      },
+      "type": "vmNetworkAdapter"
+    },
+    {
+      "after": [
+        "web"
+      ],
+      "id": "baseline",
+      "name": "baseline",
+      "present": true,
+      "properties": {
+        "vm": "web-01"
+      },
+      "type": "vmCheckpoint"
     }
   ],
   "outputs": [
