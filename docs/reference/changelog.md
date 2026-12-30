@@ -44,7 +44,7 @@ and protocol numbers are on that page.
   A shipped function reads only its arguments and `meridian` (issue 448 part 5, decision 0103).
 - `include`: a resources entry that places the resources an expression, usually one of the
   document's functions, builds. What it gives is placed literally; `when`, `forEach`,
-  `runtimeWhen`, `adopt` and `composite` are refused in it (issue 448 part 5, decision 0102).
+  `runtimeWhen`, `adopt` and `composite` are refused in it (issue 448 part 5, decision 0104).
 - `kind: Composite`: a named group of resources with parameters, used in a document as one
   resource with `composite:` and `with:`. Its resources are named `<instance>_<id>`; edges
   to and from the instance reach all of them; a composite reads only its parameters, its

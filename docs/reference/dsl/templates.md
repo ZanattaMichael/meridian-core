@@ -44,7 +44,7 @@ An `id` with `${{ }}` is refused outside a `forEach`.
 
 An entry with `include` places the resources an expression builds, usually a call of one
 of the document's [functions](expressions.md#the-documents-own-functions)
-([decision 0102](../../decisions/0102-include.md)).
+([decision 0104](../../decisions/0104-include.md)).
 
 ```yaml
 spec:

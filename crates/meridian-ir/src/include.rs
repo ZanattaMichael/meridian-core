@@ -1,5 +1,5 @@
 //! `include`: resources an expression builds, placed in a document or a
-//! composite (issue 448 part 5, decision 0102).
+//! composite (issue 448 part 5, decision 0104).
 //!
 //! What the expression gives is data, not document text: every value is
 //! placed literally, so text such as `${{ secret.x }}` or `${id.attr}` in it
