@@ -1083,7 +1083,7 @@ def layered_config() -> str:
         ("common", "data/common.yaml", IAC),
         ("environment", "data/environment/%{env}.yaml", IAC),
         ("roles", "data/role/*.yaml  (a glob)", CM),
-        ("node", "data/node/%{node}.yaml", CM),
+        ("node", "node/%{endpoint.name}.yaml", CM),
         ("audit", "values, when: input.env", PIPE),
     ]
     for i, (name, path, colour) in enumerate(layers):
@@ -1093,7 +1093,7 @@ def layered_config() -> str:
         p.append(text(160, y + 26, path, 11.5, 400, TEXT_SOFT, "start", mono=True))
         p.append(flow(f"M370 {y + 21}C400 {y + 21} 400 180 430 180", colour, delay=i * 0.35, seconds=2.2))
     p.append(card(430, 110, 230, 140, "merge, per key", ["replace · deep · append", "prepend · mergeByKey", "unique · final · forbid", "then --data, then --set"], WHITE, 16, 12.5))
-    p.append(card(700, 110, 190, 140, "data.*", ["one result;", "meridian explain", "shows each layer", "a value came from"], GREEN, 17, 12.5))
+    p.append(card(700, 110, 190, 140, "data.*", ["one per endpoint;", "meridian explain", "--endpoint shows", "each layer"], GREEN, 17, 12.5))
     p.append(flow("M660 180L700 180", GREEN, delay=1.2, seconds=1.6))
     p.append(heading(40, 352, "Documents, read as one"))
     docs = [
@@ -1106,14 +1106,14 @@ def layered_config() -> str:
         p.append(card(x, 366, 270, 72, name, [note], colour, 15, 12))
     p.append(card(930, 110, 230, 140, "param.*", ["--param, the environment,", "a --param-file,", "data.<document>.<name>,", "then the default"], PIPE, 17, 12.5))
     p.append(flow("M890 180L930 180", PIPE, delay=1.6, seconds=1.6))
-    p.append(card(930, 366, 230, 72, "each target's files", ["literal values, no code"], LINE, 15, 12))
+    p.append(card(930, 366, 230, 72, "each target's files", ["one per instance doc@host,", "literal values, no code"], LINE, 15, 12))
     p.append(flow("M310 402L330 402", WHITE, delay=2.0, seconds=1.6))
     p.append(flow("M600 402L620 402", ORC, delay=2.1, seconds=1.6))
     p.append(flow("M890 402L930 402", WHITE, delay=2.2, seconds=1.6))
     p.append(flow("M1045 250L1045 366", PIPE, delay=2.0, seconds=1.6))
     p.append(flow("M795 250L795 366", GREEN, delay=1.8, seconds=1.6))
     p.append(caption(W, H, "One file works the same: a Data document with values layers beside the documents it feeds."))
-    return doc(W, H, "Layered configuration: a Data document's layers merge per key into data; parameters are looked up in it; Definitions, composites and extends overlays make one document per configuration; each target gets literal values", "".join(p))
+    return doc(W, H, "Layered configuration: a Data document's layers merge per key into data; parameters are looked up in it; Definitions, composites and extends overlays make one document per configuration, one instance per endpoint the data assigns; each target gets literal values", "".join(p))
 
 
 GRAPHIC_FILES = {
