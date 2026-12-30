@@ -1098,6 +1098,19 @@ fn holds_secret(value: &Value) -> bool {
     }
 }
 
+/// The most items one `forEach` may repeat a resource for.
+pub const MAX_FOR_EACH_ITEMS: usize = 10_000;
+
+/// Whether a placed id is safe in every tool's file: letters, digits, `_`,
+/// `-` and `.`, starting with a letter or digit, at most 128 long.
+fn placed_id_ok(id: &str) -> bool {
+    id.len() <= 128
+        && id.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+}
+
 /// Repeats each resource that has a `forEach` once per item, with `each`
 /// bound: its `id` is placed and its `when` decided per item. Gives the
 /// resources and, by id, the `each` every repeated one is placed with.
@@ -1156,6 +1169,15 @@ fn expand(
                 ))
             }
         };
+        if items.len() > MAX_FOR_EACH_ITEMS {
+            return Err(fail(
+                "forEach",
+                format!(
+                    "forEach gives {} items, over the limit of {MAX_FOR_EACH_ITEMS}",
+                    items.len()
+                ),
+            ));
+        }
         for (key, value, index) in items {
             let each = Value::Map(BTreeMap::from([
                 ("key".to_owned(), Value::String(key.clone())),
@@ -1168,6 +1190,18 @@ fn expand(
             place_text(&mut item.id, &item_scope, None).map_err(|why| fail("id", why))?;
             if item.id.is_empty() {
                 return Err(fail("id", format!("the item {key:?} gives an empty id")));
+            }
+            // The id is written into the tool's own file, so what data
+            // places in it is held to the spelling every target takes.
+            if !placed_id_ok(&item.id) {
+                return Err(fail(
+                    "id",
+                    format!(
+                        "the item {key:?} gives the id {:?}; a placed id is letters, digits, _, - \
+                         and ., starting with a letter or digit, at most 128 long",
+                        item.id
+                    ),
+                ));
             }
             if let Some(first) = from.get(&item.id) {
                 return Err(fail(
@@ -1281,7 +1315,16 @@ pub fn resolve_for(
 
     let mut removed = Vec::new();
     let (expanded, bound) = expand(doc.resources(), &scope, &mut removed)?;
-    let mut resources = condition::prune_in(&expanded, &scope, &mut removed)?;
+    let left_out: std::collections::HashSet<String> = removed
+        .iter()
+        .filter_map(|r| {
+            r.subject
+                .strip_prefix("resource \"")
+                .and_then(|s| s.strip_suffix('"'))
+        })
+        .map(str::to_owned)
+        .collect();
+    let mut resources = condition::prune_in(&expanded, &scope, &mut removed, &left_out)?;
     for r in &mut resources {
         let i = r.index;
         let item_scope = bound

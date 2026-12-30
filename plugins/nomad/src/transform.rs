@@ -175,6 +175,40 @@ pub(crate) fn steps(path: &str) -> Option<Vec<Step<'_>>> {
     (!out.is_empty()).then_some(out)
 }
 
+/// How a `{{` placed from data reaches a job: a consul-template expression
+/// that renders the text `{{`.
+pub(crate) const PLACED_BRACES: &str = "{{ \"{{\" }}";
+
+/// The job's params with each placed `{{` written back as the text it is,
+/// everywhere but a template body, which is the one place Nomad reads `{{`.
+/// A template with its own `LeftDelim` does not read `{{` either, so its body
+/// gets the text back too; what opens its expressions is the author's
+/// choice, and the target's page says data must not hold it.
+fn placed_braces(value: &Value, key: &str, template: bool) -> Value {
+    match value {
+        Value::String(s) if !(template && key == "EmbeddedTmpl") => {
+            Value::String(s.replace(PLACED_BRACES, "{{"))
+        }
+        Value::List(items) => Value::List(
+            items
+                .iter()
+                .map(|v| placed_braces(v, key, template))
+                .collect(),
+        ),
+        Value::Map(map) => {
+            let template = !map
+                .get("LeftDelim")
+                .is_some_and(|d| !matches!(d, Value::String(s) if s.is_empty() || s == "{{"));
+            Value::Map(
+                map.iter()
+                    .map(|(k, v)| (k.clone(), placed_braces(v, k, template)))
+                    .collect(),
+            )
+        }
+        other => other.clone(),
+    }
+}
+
 fn job(r: &Resource) -> Result<Job, CompileError> {
     if r.r#type != "job" {
         let why = NOT_YET
@@ -259,7 +293,10 @@ fn job(r: &Resource) -> Result<Job, CompileError> {
         job_id: text("ID")?,
         namespace: text("Namespace")?,
         region: text("Region")?,
-        body: r.params.clone(),
+        body: match placed_braces(&Value::Map(r.params.clone()), "", true) {
+            Value::Map(body) => body,
+            _ => unreachable!("a map is given back as a map"),
+        },
         pos: r.pos.clone(),
     })
 }

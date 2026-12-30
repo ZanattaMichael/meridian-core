@@ -110,6 +110,9 @@ impl FsLoader {
     }
 }
 
+/// The largest layer file read.
+pub const MAX_LAYER_BYTES: u64 = 16 * 1024 * 1024;
+
 impl Loader for FsLoader {
     fn load(&self, path: &str) -> Result<Data, LoadError> {
         let relative = Path::new(path);
@@ -121,7 +124,32 @@ impl Loader for FsLoader {
                 "layer path must stay inside the hierarchy root".to_owned(),
             ));
         }
-        let raw = match std::fs::read(self.root.join(relative)) {
+        let full = self.root.join(relative);
+        let real = match full.canonicalize() {
+            Ok(real) => real,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(LoadError::NotFound),
+            Err(e) => return Err(LoadError::Failed(e.to_string())),
+        };
+        // A link inside the root that points outside it is refused, as a
+        // `..` is: what a layer reads stays in the repository.
+        match self.root.canonicalize() {
+            Ok(root) if real.starts_with(&root) => {}
+            _ => {
+                return Err(LoadError::Failed(
+                    "the layer file is a link to outside the hierarchy root".to_owned(),
+                ))
+            }
+        }
+        match std::fs::metadata(&real) {
+            Ok(meta) if meta.len() > MAX_LAYER_BYTES => {
+                return Err(LoadError::Failed(format!(
+                    "the layer file is {} bytes, over the limit of {MAX_LAYER_BYTES}",
+                    meta.len()
+                )))
+            }
+            _ => {}
+        }
+        let raw = match std::fs::read(&real) {
             Ok(raw) => raw,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(LoadError::NotFound),
             Err(e) => return Err(LoadError::Failed(e.to_string())),

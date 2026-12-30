@@ -52,7 +52,12 @@ impl Condition {
 /// resource that depends on something that is not there is far more often a
 /// mistake than an intention. Edges *from* a removed resource go with it.
 pub fn prune(resources: &[Resource], data: &Data) -> Result<Vec<Resource>, Error> {
-    prune_in(resources, &resolve::scope(data), &mut Vec::new())
+    prune_in(
+        resources,
+        &resolve::scope(data),
+        &mut Vec::new(),
+        &HashSet::new(),
+    )
 }
 
 /// [`prune`], in a scope that may also hold the document's variables and
@@ -63,8 +68,10 @@ pub(crate) fn prune_in(
     resources: &[Resource],
     scope: &Scope,
     record: &mut Vec<Removed>,
+    already: &HashSet<String>,
 ) -> Result<Vec<Resource>, Error> {
-    let mut removed: HashSet<&str> = HashSet::new();
+    // `already`: ids a `forEach` item's own `when` left out.
+    let mut removed: HashSet<&str> = already.iter().map(String::as_str).collect();
     for (i, r) in resources.iter().enumerate() {
         if r.when.is_empty() {
             continue;

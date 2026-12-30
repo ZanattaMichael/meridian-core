@@ -162,6 +162,19 @@ impl Emitter for Nomad {
         }
     }
 
+    /// A task's `Templates[].EmbeddedTmpl` is a consul-template, which can
+    /// read Nomad Variables, Vault and Consul as the task and write what it
+    /// reads into the rendered file. A `{{` placed from data is written as
+    /// `{{ "{{" }}`, which the template renders back to the text; outside a
+    /// template the transform writes it back as `{{` (see
+    /// [`transform::PLACED_BRACES`]).
+    fn placed_text(&self) -> Vec<meridian_sdk::PlacedEscape> {
+        vec![meridian_sdk::PlacedEscape::anywhere(
+            "{{",
+            transform::PLACED_BRACES,
+        )]
+    }
+
     fn category(&self) -> Category {
         Category::ContainerOrchestration
     }

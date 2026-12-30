@@ -84,7 +84,7 @@ See [`examples/data/layers-in-one-file.yaml`](../../../examples/data/layers-in-o
 | `metadata.name` | required |
 | `spec.layers[]` | at least one, **least specific first**: a later layer wins |
 | `layers[].name` | required, unique; letters, digits, `-` and `_`. `explain` reports it |
-| `layers[].path` | a YAML or JSON file of a mapping, relative to the document's directory. It may not leave that directory. `%{KEY}` reads a top-level text, number or true/false value of a `--data` file, and a `--set` value over it |
+| `layers[].path` | a YAML or JSON file of a mapping, 16 MiB at most, relative to the document's directory. It may not leave that directory, by `..` or by a link. `%{KEY}` reads a top-level text, number or true/false value of a `--data` file, and a `--set` value over it |
 | `layers[].values` | a mapping written in place, instead of `path` |
 | `layers[].optional` | `true`: a missing file is an empty layer. Otherwise a missing file is an error naming the layer |
 | `spec.merge.default` | the strategy of a key no rule names: `replace` (the default), `deep`, `append`, `prepend` or `forbid` |
