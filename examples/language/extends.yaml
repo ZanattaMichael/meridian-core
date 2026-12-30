@@ -1,0 +1,39 @@
+# An environment written as an overlay on a shared document (decision 0106).
+# `web-prod` compiles; `web`, which it extends, is not run on its own.
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web
+spec:
+  target: ansible
+  variables:
+    port: 80
+  targetHost: {from: inline, host: web1}
+  resources:
+    - id: nginx
+      type: package
+      params: {name: nginx}
+    - id: conf
+      type: file
+      params: {path: /etc/site.conf, mode: "0644", content: "port ${{ var.port }}"}
+    - id: debug
+      type: file
+      params: {path: /etc/debug, content: "on"}
+---
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web-prod
+spec:
+  extends: web
+  variables:
+    port: 443
+  targetHost: {from: inline, host: prod1}
+  resources:
+    - id: conf
+      params: {owner: www}
+    - id: debug
+      remove: true
+    - id: certbot
+      type: package
+      params: {name: certbot}

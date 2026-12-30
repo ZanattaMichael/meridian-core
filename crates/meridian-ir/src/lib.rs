@@ -11,6 +11,7 @@ pub mod composites;
 mod condition;
 pub mod definitions;
 mod error;
+pub mod extends;
 pub mod functions;
 pub mod include;
 mod migrate;

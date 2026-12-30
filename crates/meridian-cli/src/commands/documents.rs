@@ -497,7 +497,19 @@ pub(crate) fn attach_teardowns(
         let documents = match meridian_ir::parse_file(file).map(|mut documents| {
             let _ = meridian_ir::definitions::apply(&bundle.definitions, &mut documents);
             let _ = meridian_ir::composites::attach(&bundle.composites, &mut documents);
+            // An overlay is torn down as the run merged it (decision 0106);
+            // a base it extends is not run on its own, so it has none.
             documents
+                .into_iter()
+                .filter_map(|d| {
+                    let run = bundle.documents.iter().find(|b| b.name() == d.name());
+                    if meridian_ir::extends::extends_of(&d).is_empty() {
+                        run.map(|_| d)
+                    } else {
+                        run.cloned()
+                    }
+                })
+                .collect::<Vec<_>>()
         }) {
             Ok(documents) => documents,
             // A document that does not read was already reported by `load`.

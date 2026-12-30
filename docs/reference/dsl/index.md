@@ -45,6 +45,7 @@ flowchart TD
 | [Expressions and functions](expressions.md) | the language a `when` and an interpolation are written in: values, operators, every function, every error |
 | [Interpolation, variables and named conditions](interpolation.md) | an expression inside a value, `spec.variables`, `spec.conditions`, and what is decided in which order |
 | [Shared declarations](definitions.md) | the `Definitions` document: parameters, functions, variables, conditions, secrets and credentials every document of a run reads, overriding and `final` |
+| [Overlays: `extends`](extends.md) | `spec.extends`: a document as an overlay on another, merged by resource `id` and declaration name |
 | [Composites](composites.md) | the `Composite` document: a group of resources with parameters, used as one resource with `composite:` and `with:` |
 | [Requirements](requires.md) | `spec.requires`: what a run must have, checked before anything is resolved |
 | [Parameters](parameters.md) | `spec.parameters`: typed values a document asks for, read as `param.<name>`, given with `--param`, `MERIDIAN_PARAM_<NAME>` or a `--param-file`, every check |
@@ -238,7 +239,8 @@ All comma-separated requirements, and every `-l`, must hold.
 
 | Field | Required | Value |
 |---|---|---|
-| `target` | yes | the name of the plugin that compiles and runs the document, such as `terraform`. `meridian plugins` lists what is installed |
+| `extends` | no | the `metadata.name` of a document this one is an overlay on. See [`extends`](extends.md) |
+| `target` | yes, unless `extends` gives it | the name of the plugin that compiles and runs the document, such as `terraform`. `meridian plugins` lists what is installed |
 | `targetVersion` | no | text: the version of the tool to compile for. See [`targetVersion`](#targetversion) |
 | `when` | no | a [condition](conditions.md#where-a-when-can-be-written) on the whole document. False, and the document is skipped |
 | `parameters` | no | a mapping of typed values the document asks for, read as `param.<name>`. See [parameters](parameters.md) |
@@ -260,7 +262,8 @@ All comma-separated requirements, and every `-l`, must hold.
 
 | Field | Required | Value |
 |---|---|---|
-| `target` | yes | the plugin, such as `ansible` |
+| `extends` | no | the `metadata.name` of a document this one is an overlay on. See [`extends`](extends.md) |
+| `target` | yes, unless `extends` gives it | the plugin, such as `ansible` |
 | `targetVersion` | no | text: the version of the tool to compile for. See [`targetVersion`](#targetversion) |
 | `when` | no | a [condition](conditions.md#where-a-when-can-be-written) on the whole document. False, and the document is skipped |
 | `parameters` | no | a mapping of typed values the document asks for, read as `param.<name>`. See [parameters](parameters.md) |
@@ -426,6 +429,7 @@ in `targetHost.credential` or here. See
 | `params` | no | a mapping: the type's settings. Free-form as far as the core is concerned; the target checks it |
 | `dependsOn` | no | a list. See [`dependsOn`](#dependson) |
 | `notifies` | no | a list. See [`notifies`](#notifies) |
+| `remove` | no | `true`, in a document that [`extends`](extends.md) another: drops the base's resource of this `id` |
 | `forEach` | no | an expression giving a list or a mapping: the resource is repeated per item, its `id` reading `each`. See [repeating resources](templates.md) |
 | `when` | no | text: a condition Meridian decides before compiling. A resource whose condition is false is left out. See [`when` and `runtimeWhen`](#when-and-runtimewhen) |
 | `runtimeWhen` | no | text, in the tool's own language. Only on targets that can check a condition while applying |

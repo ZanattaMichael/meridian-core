@@ -468,6 +468,7 @@ impl Decoder<'_> {
                     &schema::INFRASTRUCTURE_SPEC.names(),
                 );
                 let spec = InfrastructureSpec {
+                    extends: self.string(f.get("extends"), "spec.extends"),
                     target: self.string(f.get("target"), "spec.target"),
                     target_version: self.string(f.get("targetVersion"), "spec.targetVersion"),
                     when: self.string(f.get("when"), "spec.when"),
@@ -495,6 +496,7 @@ impl Decoder<'_> {
             Kind::ResourceSet => {
                 let f = self.fields(top.get("spec"), "spec", &schema::RESOURCE_SET_SPEC.names());
                 let spec = ResourceSetSpec {
+                    extends: self.string(f.get("extends"), "spec.extends"),
                     target: self.string(f.get("target"), "spec.target"),
                     target_version: self.string(f.get("targetVersion"), "spec.targetVersion"),
                     when: self.string(f.get("when"), "spec.when"),
@@ -757,6 +759,7 @@ impl Decoder<'_> {
                 },
                 include: self.string(f.get("include"), &join(&path, "include")),
                 included: false,
+                remove: self.flag(f.get("remove"), &join(&path, "remove")),
                 index,
                 pos,
             });

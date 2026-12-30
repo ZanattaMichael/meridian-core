@@ -75,6 +75,7 @@ pub fn load_with<P: AsRef<Path>>(
     if !errs.is_empty() {
         return Err(errs);
     }
+    crate::extends::apply(&mut documents)?;
     if crate::shipped::wanted(&documents, &definitions, &composites) {
         let roots = modules().map_err(|why| {
             let pos = documents

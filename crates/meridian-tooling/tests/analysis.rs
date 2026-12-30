@@ -95,12 +95,14 @@ fn fields_come_from_the_language_and_leave_out_what_is_already_there() {
             "runtimeWhen",
             "adopt",
             "dependsOn",
-            "notifies"
+            "notifies",
+            "remove"
         ]
     );
     assert_eq!(
         labels("kind: ResourceSet\nspec:\n  |"),
         [
+            "extends",
             "target",
             "targetVersion",
             "when",
@@ -121,6 +123,7 @@ fn fields_come_from_the_language_and_leave_out_what_is_already_there() {
     assert_eq!(
         labels("kind: Infrastructure\nspec:\n  |"),
         [
+            "extends",
             "target",
             "targetVersion",
             "when",
@@ -141,6 +144,7 @@ fn fields_come_from_the_language_and_leave_out_what_is_already_there() {
     assert_eq!(
         labels("kind: ResourceSet\nspec:\n  tar|"),
         [
+            "extends",
             "target",
             "targetVersion",
             "when",

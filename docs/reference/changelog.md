@@ -41,6 +41,9 @@ and protocol numbers are on that page.
   `value`, `description` and `final`.
 - `Data` layers take several files with `paths` (a list, or globs in name order) and a
   condition with `when`, over the command line's values as `input.<key>` (issue 448 part 6, decision 0105).
+- `spec.extends`: a document written as an overlay on another of the run. Resources merge by
+  `id` (params deep, `remove: true` drops one), declarations by name; a base that is extended
+  is not run on its own (issue 448 part 6, decision 0106).
 - Modules ship composites (`composites/`) and functions (`functions/`), named
   `<module>::<name>`: `composite: acme/web::site`, `port_files: {from: acme/web::port_files}`.
   A shipped function reads only its arguments and `meridian` (issue 448 part 5, decision 0103).
