@@ -1,6 +1,7 @@
 //! One module per group of subcommands. Each takes what the arguments in
 //! `args` parsed and returns a [`Failure`](super::Failure) or nothing.
 
+pub(crate) mod describe;
 pub(crate) mod diagnose;
 pub(crate) mod doctor;
 pub(crate) mod documents;

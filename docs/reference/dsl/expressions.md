@@ -27,6 +27,7 @@ flowchart LR
 - [Operators](#operators)
 - [Paths, indexes and missing values](#paths-indexes-and-missing-values)
 - [Functions](#functions)
+- [The document's own functions](#the-documents-own-functions)
 - [Errors](#errors)
 - [Writing an expression in YAML](#writing-an-expression-in-yaml)
 
@@ -307,6 +308,41 @@ See [repeating resources and templates](templates.md).
 | Function | Gives |
 |---|---|
 | `matchesSelector(labels, 'tier=web,env!=dev')` | whether a mapping of labels meets a selector, in the language of [`-l`](index.md#labels-and-selectors): `key=value`, `key!=value`, `key`, `!key`, separated by commas |
+
+## The document's own functions
+
+`spec.functions` names calculations that any expression of the document calls like a
+built-in ([decision 0099](../../decisions/0099-parameters-and-functions.md)):
+
+```yaml
+spec:
+  functions:
+    fqdn:
+      args: [host]
+      result: "host + '.' + param.domain"
+      description: a host's full name
+  resources:
+    - id: site_${{ each.key }}
+      type: file
+      forEach: data.sites
+      params:
+        path: /etc/hosts.d/${{ fqdn(each.key) }}
+```
+
+| Field | Value |
+|---|---|
+| `args` | the arguments' names, at most 16. Not `data`, `param`, `var`, `cond`, `secret`, `meridian` or `each` |
+| `result` | one expression, written bare, over the arguments, `data`, `param`, `meridian` and other functions. Not `var`, `cond`, `secret` or `each`: pass them in as arguments |
+| `description` | shown by [`meridian describe`](../cli.md#describe) |
+
+| Rule | |
+|---|---|
+| name | letters, digits and `_`, starting with a letter; not a built-in's name |
+| a call | the number of arguments is checked at `validate` |
+| calls | a function that calls itself, directly or through others, is refused at `validate`, naming the circle |
+| work | one expression makes at most 100,000 calls of the document's functions; more is an error, not a hang |
+| example | [`examples/language/functions.yaml`](../../../examples/language/functions.yaml) |
+| where | every `when`, `forEach`, interpolation and variable of the document. Not a parameter's `default` or rule, which are worked out first, and not inside a `template()` file |
 
 ## Errors
 

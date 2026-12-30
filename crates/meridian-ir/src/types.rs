@@ -412,6 +412,9 @@ pub struct InfrastructureSpec {
     /// `spec.parameters`: typed values the document asks for, read as
     /// `param.<name>`; each a declaration, read by [`crate::params`].
     pub parameters: BTreeMap<String, Value>,
+    /// `spec.functions`: named calculations, called as `name(...)`; each
+    /// read by [`crate::functions`].
+    pub functions: BTreeMap<String, Value>,
     /// `spec.variables`: named values, worked out once per document.
     pub variables: BTreeMap<String, Value>,
     /// `spec.conditions`: named conditions, read as `cond.<name>`.
@@ -458,6 +461,9 @@ pub struct ResourceSetSpec {
     /// `spec.parameters`: typed values the document asks for, read as
     /// `param.<name>`; each a declaration, read by [`crate::params`].
     pub parameters: BTreeMap<String, Value>,
+    /// `spec.functions`: named calculations, called as `name(...)`; each
+    /// read by [`crate::functions`].
+    pub functions: BTreeMap<String, Value>,
     /// `spec.variables`: named values, worked out once per document.
     pub variables: BTreeMap<String, Value>,
     /// `spec.conditions`: named conditions, read as `cond.<name>`.
@@ -562,6 +568,14 @@ impl Document {
         match self {
             Document::Infrastructure(d) => &d.spec.parameters,
             Document::ResourceSet(d) => &d.spec.parameters,
+        }
+    }
+
+    /// `spec.functions`.
+    pub fn functions(&self) -> &BTreeMap<String, Value> {
+        match self {
+            Document::Infrastructure(d) => &d.spec.functions,
+            Document::ResourceSet(d) => &d.spec.functions,
         }
     }
 

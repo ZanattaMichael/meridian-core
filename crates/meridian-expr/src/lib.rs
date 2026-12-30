@@ -33,6 +33,7 @@ use meridian_secret::SecretTable;
 use meridian_value::Value;
 
 pub use error::{Error, Kind, Span};
+pub use eval::MAX_FUNCTION_CALLS;
 pub use files::{MAX_FILE_BYTES, MAX_TEMPLATE_DEPTH, MAX_TEMPLATE_OUTPUT};
 pub use funcs::{function, function_names, functions, FunctionInfo};
 use parse::Node;
@@ -187,6 +188,14 @@ impl Expr {
     pub fn reads(&self) -> BTreeSet<(String, Option<String>)> {
         let mut out = BTreeSet::new();
         eval::reads(&self.node, &mut Vec::new(), &mut out);
+        out
+    }
+
+    /// Every function the expression calls, by name: built-in and the
+    /// document's own.
+    pub fn calls(&self) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        eval::calls(&self.node, &mut out);
         out
     }
 

@@ -1,7 +1,7 @@
 # Parameters
 
 `spec.parameters` declares the typed values a document asks for. Whoever runs it gives them,
-and expressions read them as `param.<name>` ([decision 0099](../../decisions/0099-parameters.md)).
+and expressions read them as `param.<name>` ([decision 0099](../../decisions/0099-parameters-and-functions.md)).
 A parameter is a question the document asks. A [variable](interpolation.md#variables) is an
 answer it already has.
 

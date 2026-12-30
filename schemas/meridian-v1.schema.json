@@ -883,6 +883,10 @@
           "description": "Typed values the document asks for, given with --param, MERIDIAN_PARAM_<NAME> or a --param-file, and read as `param.<name>`. Each takes a type, a default and checks.",
           "type": "object"
         },
+        "functions": {
+          "description": "Named calculations, called as `name(...)` in any expression of the document. Each has `args` and a `result` expression over them, data, param and meridian.",
+          "type": "object"
+        },
         "variables": {
           "description": "Named values, worked out once per document and read as `var.<name>`.",
           "type": "object"
@@ -1598,6 +1602,10 @@
         },
         "parameters": {
           "description": "Typed values the document asks for, given with --param, MERIDIAN_PARAM_<NAME> or a --param-file, and read as `param.<name>`. Each takes a type, a default and checks.",
+          "type": "object"
+        },
+        "functions": {
+          "description": "Named calculations, called as `name(...)` in any expression of the document. Each has `args` and a `result` expression over them, data, param and meridian.",
           "type": "object"
         },
         "variables": {

@@ -9,6 +9,7 @@
 mod api;
 mod condition;
 mod error;
+pub mod functions;
 mod migrate;
 mod node;
 pub mod params;

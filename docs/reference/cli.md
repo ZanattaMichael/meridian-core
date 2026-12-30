@@ -32,6 +32,7 @@ meridian lab      run <file> [--filter AXIS=VALUE] [--junit FILE] [--keep] | lis
 meridian lab      sweep [--older-than DURATION] [--by-tag --provider NAME... [--region NAME... | --all-regions] [--project ID]... [--run RUN]...]
 meridian lab      fault <file> --environment TEST [--case NAME] [--keep]
 meridian test     [<files>...] [--case TEXT] [--junit FILE] [--keep]
+meridian describe <files>...
 meridian explain  <key> [<files>...] [--data FILE] [--set KEY=VALUE]
 meridian rules check --hierarchy FILE [--rules FILE] [--require-rules] [--data FILE] [--set KEY=VALUE]
 meridian fmt      <paths>... [--check] [--keep-order]
@@ -577,6 +578,20 @@ meridian 0.2.0
 Languages are `supported`, `deprecated since …` or `removed in …`; `lockfile format` is that of
 [`meridian.lock`](modules.md#the-lockfile). `--version` prints the first line
 ([compatibility](compatibility.md)).
+
+### `describe`
+
+Prints what each document asks for and declares, loading no plugin and reading no secret:
+each parameter with its type, default or `required`, checks and how to give it; and the
+functions, variables, conditions, secrets and credentials.
+
+```
+$ meridian describe examples/language/functions.yaml
+web-functions (ResourceSet, target ansible)
+  parameters
+    domain         string   default "example.internal"; --param domain=..., MERIDIAN_PARAM_DOMAIN
+  functions     fqdn(host), port_for(site, base)
+```
 
 ### `explain`
 

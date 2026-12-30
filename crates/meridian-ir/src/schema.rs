@@ -1011,6 +1011,15 @@ const PARAMETERS: Field = Field {
     role: Role::None,
 };
 
+const FUNCTIONS: Field = Field {
+    name: "functions",
+    doc: "Named calculations, called as `name(...)` in any expression of the document. Each \
+          has `args` and a `result` expression over them, data, param and meridian.",
+    required: false,
+    ty: Type::Params,
+    role: Role::None,
+};
+
 const VARIABLES: Field = Field {
     name: "variables",
     doc: "Named values, worked out once per document and read as `var.<name>`.",
@@ -1124,6 +1133,7 @@ pub const INFRASTRUCTURE_SPEC: Shape = Shape {
         TARGET_VERSION,
         SPEC_WHEN,
         PARAMETERS,
+        FUNCTIONS,
         VARIABLES,
         CONDITIONS,
         SECRETS,
@@ -1152,6 +1162,7 @@ pub const RESOURCE_SET_SPEC: Shape = Shape {
         TARGET_VERSION,
         SPEC_WHEN,
         PARAMETERS,
+        FUNCTIONS,
         VARIABLES,
         CONDITIONS,
         SECRETS,

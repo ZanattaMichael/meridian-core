@@ -1,11 +1,11 @@
-# Parameters
+# Parameters and functions
 
 | | |
 |---|---|
 | Area | Language |
 | Status | **proposed**: issue 448 part 4, after the owner's go-ahead on 2026-12-29 |
 | Made in | issue 448 part 4 |
-| Where it shows | [Parameters](../reference/dsl/parameters.md), [Expressions](../reference/dsl/expressions.md#names), [CLI](../reference/cli.md) |
+| Where it shows | [Parameters](../reference/dsl/parameters.md), [Expressions](../reference/dsl/expressions.md#the-documents-own-functions), [CLI](../reference/cli.md#describe) |
 
 ## Context
 
@@ -29,6 +29,14 @@ outside can run as code.
 - **`sensitive`** has no default and is never taken from the command line, a file or the
   environment. It is given from a secret by a composite's or a step's `with` (parts 5 and 6).
 - **`final`** fixes a parameter to its default.
+- **`spec.functions`**: `args` and a `result` expression (plan 2.4). A result reads its
+  arguments, `data`, `param` and `meridian`, never `var`, `cond`, `secret` or `each`. That
+  keeps a function the same wherever it is called and out of the order variables are
+  worked out in. A function that calls itself, directly or through others, is refused at
+  `validate`. One expression makes at most 100,000 calls, so functions that each call the
+  next twice cannot hang a run.
+- **`meridian describe`** prints a document's declarations without resolving anything (plan
+  9.7).
 
 ## Alternatives
 

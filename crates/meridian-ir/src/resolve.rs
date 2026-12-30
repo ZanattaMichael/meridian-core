@@ -608,7 +608,7 @@ fn order(doc: &Document) -> Result<Vec<Decl>, Vec<Decl>> {
 /// Checks everything about a document's expressions that needs no data.
 pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
     let pos = doc.position();
-    let names = names();
+    let names = crate::functions::into_names(names(), doc.functions());
     let mut fail =
         |pos: &Position, path: String, msg: String| errs.push(Error::new(pos.clone(), path, msg));
 
@@ -641,6 +641,11 @@ pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
 
     for (at, why) in crate::params::problems(doc.parameters()) {
         fail(pos, at, why);
+    }
+    if let Err(problems) = crate::functions::all(doc.functions()) {
+        for (at, why) in problems {
+            fail(pos, at, why);
+        }
     }
     // A default or a rule reads parameters, data and meridian.run.id.
     let param_names = crate::params::names();
@@ -920,7 +925,10 @@ pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
             }
         } else {
             let read = condition(&r.for_each).and_then(|expr| {
-                expr.check(&names_outside_each())?;
+                expr.check(&crate::functions::into_names(
+                    names_outside_each(),
+                    doc.functions(),
+                ))?;
                 declared(&expr.reads(), doc)?;
                 Ok(expr.roots())
             });
@@ -1119,7 +1127,11 @@ fn declarations(
     let pos = doc.position();
     let base = scope_with(data, secrets).with_files(document_dir(doc));
     let params = parameters(doc, data, &base)?;
-    let base = base.with("param", Value::Map(params));
+    let functions = crate::functions::all(doc.functions()).map_err(|problems| {
+        let (at, why) = problems.into_iter().next().unwrap_or_default();
+        Error::new(pos.clone(), at, why)
+    })?;
+    let base = crate::functions::into_scope(base.with("param", Value::Map(params)), &functions);
     if doc.variables().is_empty() && doc.conditions().is_empty() {
         return Ok(base
             .with("var", Value::Map(BTreeMap::new()))

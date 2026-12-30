@@ -26,6 +26,22 @@ pub(crate) struct Trust {
 #[derive(Subcommand)]
 pub(crate) enum Command {
     /// Check documents for errors without loading any plugin
+    /// Print what each document asks for and declares: its parameters,
+    /// with type, default and checks; its functions, variables, conditions,
+    /// secrets and credentials. Nothing is resolved and no secret is read
+    Describe {
+        /// The documents: files, or directories holding them
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Where fetched modules are kept, for a file written @module:path
+        #[arg(
+            long,
+            value_name = "DIR",
+            env = "MERIDIAN_STATE_DIR",
+            default_value = ".meridian"
+        )]
+        state_dir: PathBuf,
+    },
     Validate {
         /// The documents to check: files, or directories holding them
         #[arg(required = true)]
@@ -558,6 +574,7 @@ impl Command {
     pub(crate) fn name(&self) -> String {
         match self {
             Command::Validate { .. } => "validate".to_owned(),
+            Command::Describe { .. } => "describe".to_owned(),
             Command::Compile { .. } => "compile".to_owned(),
             Command::Plan { .. } => "plan".to_owned(),
             Command::Apply { .. } => "apply".to_owned(),

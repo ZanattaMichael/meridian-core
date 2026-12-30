@@ -30,6 +30,12 @@ and protocol numbers are on that page.
   and `deprecated`. Values are given with `--param`, `MERIDIAN_PARAM_<NAME>` or
   `--param-file`. A name no document declares is an error, and every problem is reported at
   once (issue 448 part 4, decision 0099).
+- `spec.functions`: named calculations with `args` and a `result` expression, called like a
+  built-in from any expression of the document. Calls that circle are refused at
+  `validate`, and one expression makes at most 100,000 calls (issue 448 part 4).
+- `meridian describe`: what each document asks for and declares, its parameters with their
+  types, defaults and checks, and its functions, variables, conditions, secrets and
+  credentials, without reading a secret.
 - Layered data and templates are hardened: an id a `forEach` places is letters, digits, `_`,
   `-` and `.`; a `forEach` repeats 10,000 items at most and a template renders 16 MiB at most;
   a layer file is 16 MiB at most and may not be a link out of the repository. A resource that
