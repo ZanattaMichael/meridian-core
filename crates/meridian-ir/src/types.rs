@@ -409,6 +409,12 @@ pub struct InfrastructureSpec {
     pub target_version: String,
     /// `spec.when`: a condition on the whole document; empty means always.
     pub when: String,
+    /// `spec.parameters`: typed values the document asks for, read as
+    /// `param.<name>`; each a declaration, read by [`crate::params`].
+    pub parameters: BTreeMap<String, Value>,
+    /// `spec.functions`: named calculations, called as `name(...)`; each
+    /// read by [`crate::functions`].
+    pub functions: BTreeMap<String, Value>,
     /// `spec.variables`: named values, worked out once per document.
     pub variables: BTreeMap<String, Value>,
     /// `spec.conditions`: named conditions, read as `cond.<name>`.
@@ -417,6 +423,8 @@ pub struct InfrastructureSpec {
     pub secrets: Vec<Secret>,
     /// `spec.credentials`: the identities the document names.
     pub credentials: Vec<Credential>,
+    /// `spec.requires`: what must be true of the run (plan 9.6).
+    pub requires: BTreeMap<String, Value>,
     /// `spec.endpoint`: the cloud the document provisions in, and the
     /// credential it is reached as.
     pub endpoint: Option<Endpoint>,
@@ -452,6 +460,12 @@ pub struct ResourceSetSpec {
     pub target_version: String,
     /// `spec.when`: a condition on the whole document; empty means always.
     pub when: String,
+    /// `spec.parameters`: typed values the document asks for, read as
+    /// `param.<name>`; each a declaration, read by [`crate::params`].
+    pub parameters: BTreeMap<String, Value>,
+    /// `spec.functions`: named calculations, called as `name(...)`; each
+    /// read by [`crate::functions`].
+    pub functions: BTreeMap<String, Value>,
     /// `spec.variables`: named values, worked out once per document.
     pub variables: BTreeMap<String, Value>,
     /// `spec.conditions`: named conditions, read as `cond.<name>`.
@@ -460,6 +474,8 @@ pub struct ResourceSetSpec {
     pub secrets: Vec<Secret>,
     /// `spec.credentials`: the identities the document names.
     pub credentials: Vec<Credential>,
+    /// `spec.requires`: what must be true of the run (plan 9.6).
+    pub requires: BTreeMap<String, Value>,
     pub target_host: Option<TargetHost>,
     /// `spec.endpoint`: the cloud or cluster the document is applied to,
     /// and the credential it is reached as, for a target that reaches no
@@ -548,6 +564,30 @@ impl Document {
         match self {
             Document::Infrastructure(d) => &d.spec.when,
             Document::ResourceSet(d) => &d.spec.when,
+        }
+    }
+
+    /// `spec.parameters`.
+    pub fn parameters(&self) -> &BTreeMap<String, Value> {
+        match self {
+            Document::Infrastructure(d) => &d.spec.parameters,
+            Document::ResourceSet(d) => &d.spec.parameters,
+        }
+    }
+
+    /// `spec.functions`.
+    pub fn functions(&self) -> &BTreeMap<String, Value> {
+        match self {
+            Document::Infrastructure(d) => &d.spec.functions,
+            Document::ResourceSet(d) => &d.spec.functions,
+        }
+    }
+
+    /// `spec.requires`.
+    pub fn requires(&self) -> &BTreeMap<String, Value> {
+        match self {
+            Document::Infrastructure(d) => &d.spec.requires,
+            Document::ResourceSet(d) => &d.spec.requires,
         }
     }
 
@@ -665,4 +705,26 @@ impl From<ResourceSet> for Document {
     fn from(d: ResourceSet) -> Self {
         Document::ResourceSet(d)
     }
+}
+
+/// A `kind: Definitions` document: declarations every document of the run
+/// shares (decision 0100). A document's own declaration of a name is used
+/// over a shared one, unless the shared one is `final`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Definitions {
+    /// `metadata.name`.
+    pub name: String,
+    pub parameters: BTreeMap<String, Value>,
+    pub functions: BTreeMap<String, Value>,
+    pub variables: BTreeMap<String, Value>,
+    pub conditions: BTreeMap<String, String>,
+    pub secrets: Vec<Secret>,
+    pub credentials: Vec<Credential>,
+    /// `spec.requires`: what every run of these documents must have. It
+    /// adds to each document's own.
+    pub requires: BTreeMap<String, Value>,
+    /// The declarations marked `final`, as (kind, name): `parameter`,
+    /// `function`, `variable`, `condition`, `secret` or `credential`.
+    pub finals: std::collections::BTreeSet<(&'static str, String)>,
+    pub pos: Position,
 }

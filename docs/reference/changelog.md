@@ -24,6 +24,28 @@ and protocol numbers are on that page.
   `each.key`, `each.value` and `each.index`; `when` is decided per item. `file('path')` reads
   text beside the document and `template('path', vars)` renders it with `${{ }}`, `for` and
   `if` blocks. Paths may not leave the document's directory (issue 448 part 3, decision 0098).
+- `spec.parameters`: typed values a document asks for, read as `param.<name>`. Each takes
+  a `type` and may add a `default`, `enum`, `pattern`, `min`, `max`, `minLength`,
+  `maxLength`, `items`, `properties`, `required`, `validate` rules, `final`, `sensitive`
+  and `deprecated`. Values are given with `--param`, `MERIDIAN_PARAM_<NAME>` or
+  `--param-file`. A name no document declares is an error, and every problem is reported at
+  once (issue 448 part 4, decision 0099).
+- `spec.functions`: named calculations with `args` and a `result` expression, called like a
+  built-in from any expression of the document. Calls that circle are refused at
+  `validate`, and one expression makes at most 100,000 calls (issue 448 part 4).
+- `kind: Definitions`: parameters, functions, variables, conditions, secrets and credentials
+  every document of a run reads. A document's own declaration is used over a shared one,
+  with a note; `final` refuses it (issue 448 part 4, decision 0100).
+- Variables written in full take `final` and a parameter's checks (`type`, `enum`, `pattern`,
+  `min`, `max`, ...), checked on the worked-out value. Named conditions take a long form with
+  `value`, `description` and `final`.
+- `spec.requires`: the Meridian version, environment variables, data keys, target plugins,
+  a target tool's version range and programs on `PATH` a run must have, checked before
+  anything is resolved, everything unmet named at once. Nothing named is run (issue 448
+  part 4, decision 0100).
+- `meridian describe`: what each document asks for and declares, its parameters with their
+  types, defaults and checks, and its functions, variables, conditions, secrets and
+  credentials, without reading a secret.
 - Layered data and templates are hardened: an id a `forEach` places is letters, digits, `_`,
   `-` and `.`; a `forEach` repeats 10,000 items at most and a template renders 16 MiB at most;
   a layer file is 16 MiB at most and may not be a link out of the repository. A resource that

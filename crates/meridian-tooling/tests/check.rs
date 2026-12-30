@@ -384,3 +384,83 @@ fn the_new_fields_of_the_language_are_accepted_where_they_belong() {
     let text = text.replace("key: TOKEN", "kee: TOKEN");
     assert_eq!(codes(&text), ["invalid-document"]);
 }
+
+/// Checks a workspace of several files against the real plugins.
+fn check_files(files: &[(&str, &str)]) -> Vec<meridian_tooling::check::Diagnostic> {
+    let registry = common::registry();
+    let catalog = meridian_tooling::catalog::Catalog::from_registry(&registry);
+    let ws = common::workspace(files);
+    meridian_tooling::check::check(
+        &ws,
+        &meridian_tooling::check::Env {
+            registry: Some(&registry),
+            catalog: &catalog,
+            data: None,
+        },
+    )
+}
+
+const ORG: &str = "\
+apiVersion: meridian/v1
+kind: Definitions
+metadata:
+  name: org
+spec:
+  variables:
+    region:
+      value: eu-west-1
+      final: true
+";
+
+/// A document in an editor reads a Definitions document of its directory as
+/// a run of that directory does (decision 0100).
+#[test]
+fn a_shared_declaration_is_known_to_the_documents_of_its_directory() {
+    let web = GOOD.replace(
+        "name: nginx\n    - id",
+        "name: \"${{ var.region }}\"\n    - id",
+    );
+    assert_eq!(
+        check_files(&[("site/org.yaml", ORG), ("site/web.yaml", &web)]),
+        []
+    );
+    // Another directory is another run.
+    let found = check_files(&[("site/org.yaml", ORG), ("other/web.yaml", &web)]);
+    assert!(
+        found
+            .iter()
+            .any(|d| d.message.contains("var.region is not declared")),
+        "{found:#?}"
+    );
+}
+
+#[test]
+fn setting_a_final_shared_declaration_again_is_marked_in_the_document() {
+    let web = GOOD.replace(
+        "  resources:\n",
+        "  variables:\n    region: us-east-1\n  resources:\n",
+    );
+    let found = check_files(&[("site/org.yaml", ORG), ("site/web.yaml", &web)]);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].file, "site/web.yaml");
+    assert!(
+        found[0]
+            .message
+            .contains("spec.variables.region: \"region\" is final in Definitions \"org\""),
+        "{}",
+        found[0].message
+    );
+}
+
+#[test]
+fn a_mistake_in_a_definitions_document_is_marked_in_that_file() {
+    let org = ORG.replace("final: true", "final: true\n    root: /srv/${{ var.site }}");
+    let found = check_files(&[("site/org.yaml", &org)]);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].file, "site/org.yaml");
+    assert!(
+        found[0].message.contains("var.site is not declared"),
+        "{}",
+        found[0].message
+    );
+}

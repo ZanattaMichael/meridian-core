@@ -151,6 +151,7 @@ impl Drop for Secrets {
 pub(crate) fn names() -> Names {
     Names::new()
         .allow("data")
+        .allow("param")
         .allow("var")
         .allow("cond")
         .allow("secret")
@@ -162,8 +163,8 @@ pub(crate) fn names() -> Names {
              runtimeWhen on a target that supports it",
         )
         .hint(
-            "an expression reads data.<key>, var.<name>, cond.<name>, secret.<name> or \
-             meridian.run.id; text is quoted",
+            "an expression reads data.<key>, param.<name>, var.<name>, cond.<name>, \
+             secret.<name> or meridian.run.id; text is quoted",
         )
 }
 
@@ -208,12 +209,49 @@ pub fn set_run_id(data: &mut Data, id: &str) {
     );
 }
 
+/// The document's parameters, worked out from what the run was given and
+/// their defaults, or every problem with them as one error.
+fn parameters(doc: &Document, data: &Data, base: &Scope) -> Result<BTreeMap<String, Value>, Error> {
+    if doc.parameters().is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let place_default = |value: &Value, scope: &Scope, at: &str| place(value, scope, None, at);
+    crate::params::values(
+        doc.parameters(),
+        data.get(RESERVED_DATA_KEY),
+        base,
+        &place_default,
+    )
+    .map_err(|problems| {
+        let (path, msg) = if problems.len() == 1 {
+            problems.into_iter().next().unwrap()
+        } else {
+            let lines: Vec<String> = problems
+                .iter()
+                .map(|(at, why)| format!("  {at}: {why}"))
+                .collect();
+            (
+                "spec.parameters".to_owned(),
+                format!("{} problems:\n{}", lines.len(), lines.join("\n")),
+            )
+        };
+        Error::new(doc.position().clone(), path, msg)
+    })
+}
+
 /// The scope before any variable or condition is known.
 pub(crate) fn scope(data: &Data) -> Scope {
     let mut data = data.clone();
-    let meridian = data
+    let mut meridian = data
         .remove(RESERVED_DATA_KEY)
         .unwrap_or_else(|| Value::Map(BTreeMap::new()));
+    // What was given for parameters is read as `param.<name>`, once checked
+    // against the declarations, never as `meridian.*`.
+    if let Value::Map(m) = &mut meridian {
+        m.remove(crate::params::FROM_TEXT);
+        m.remove(crate::params::FROM_ENV);
+        m.remove(crate::params::FROM_FILE);
+    }
     Scope::new()
         .with("data", Value::Map(data))
         .with_unset_hint(
@@ -293,34 +331,106 @@ fn has_reference(text: &str) -> bool {
     false
 }
 
+/// The fields a variable written in full takes besides its checks.
+const VARIABLE_FIELDS: &[&str] = &["value", "description", "final"];
+
+/// The checks a variable written in full takes, the same as a parameter's.
+const VARIABLE_CHECKS: &[&str] = &[
+    "type",
+    "enum",
+    "pattern",
+    "min",
+    "max",
+    "minLength",
+    "maxLength",
+    "items",
+    "properties",
+    "required",
+    "additionalProperties",
+];
+
 /// The value of a variable, from either of its two forms: the value alone,
-/// or a mapping with `value` and a `description`.
+/// or a mapping with `value`, a `description`, `final` and the checks a
+/// parameter takes.
 fn variable_body(value: &Value) -> Result<&Value, String> {
+    variable(value).map(|(body, _)| body)
+}
+
+/// [`variable_body`], with the checks its value must pass when it has any.
+fn variable(value: &Value) -> Result<(&Value, Option<crate::params::Param>), String> {
     let Value::Map(fields) = value else {
-        return Ok(value);
+        return Ok((value, None));
     };
     let Some(body) = fields.get("value") else {
-        return Ok(value);
+        return Ok((value, None));
     };
-    for key in fields.keys() {
-        match key.as_str() {
-            "value" | "description" => {}
-            "type" | "enum" | "final" | "pattern" | "min" | "max" | "sensitive" => {
-                return Err(format!(
-                    "{key:?} on a variable is not available yet; this build takes `value` and \
-                     `description`"
-                ))
-            }
-            other => {
-                return Err(format!(
-                    "unknown field {other:?} (a variable written in full takes `value` and \
-                     `description`; a mapping that is itself the value must not have a key \
-                     named \"value\")"
-                ))
-            }
+    let mut checks = BTreeMap::new();
+    for (key, field) in fields {
+        if VARIABLE_CHECKS.contains(&key.as_str()) {
+            checks.insert(key.clone(), field.clone());
+        } else if !VARIABLE_FIELDS.contains(&key.as_str()) {
+            return Err(format!(
+                "unknown field {key:?} (a variable written in full takes {} and the checks a \
+                 parameter takes: {}; a mapping that is itself the value must not have a key \
+                 named \"value\")",
+                VARIABLE_FIELDS.join(", "),
+                VARIABLE_CHECKS.join(", ")
+            ));
         }
     }
-    Ok(body)
+    if let Some(flag) = fields.get("final") {
+        if !matches!(flag, Value::Bool(_)) {
+            return Err(format!(
+                "final must be true or false, not {}",
+                flag.describe()
+            ));
+        }
+    }
+    if checks.is_empty() {
+        return Ok((body, None));
+    }
+    if !checks.contains_key("type") {
+        if checks.keys().any(|k| k != "enum") {
+            return Err(format!(
+                "a variable's checks need its type ({})",
+                crate::params::TYPES.join(", ")
+            ));
+        }
+        checks.insert("type".to_owned(), Value::String("any".to_owned()));
+    }
+    let param = crate::params::read(&Value::Map(checks), "", true).map_err(|problems| {
+        problems
+            .into_iter()
+            .map(|(at, why)| format!("{}: {why}", at.trim_start_matches('.')))
+            .collect::<Vec<_>>()
+            .join("; ")
+    })?;
+    Ok((body, Some(param)))
+}
+
+/// Checks a `Definitions` document on its own: each declaration reads only
+/// what is shared, since it is read the same into every document
+/// (decision 0100).
+pub(crate) fn check_definitions(def: &crate::types::Definitions, errs: &mut ErrorList) {
+    let alone = Document::ResourceSet(crate::types::ResourceSet {
+        api_version: crate::types::API_VERSION_V1.to_owned(),
+        metadata: crate::types::Metadata {
+            name: def.name.clone(),
+            labels: BTreeMap::new(),
+        },
+        spec: crate::types::ResourceSetSpec {
+            parameters: def.parameters.clone(),
+            functions: def.functions.clone(),
+            variables: def.variables.clone(),
+            conditions: def.conditions.clone(),
+            secrets: def.secrets.clone(),
+            credentials: def.credentials.clone(),
+            requires: def.requires.clone(),
+            ..Default::default()
+        },
+        pos: def.pos.clone(),
+    });
+    check(&alone, errs);
 }
 
 /// Checks that every `var.<name>` and `cond.<name>` an expression reads is
@@ -328,6 +438,7 @@ fn variable_body(value: &Value) -> Result<&Value, String> {
 fn declared(reads: &BTreeSet<(String, Option<String>)>, doc: &Document) -> Result<(), String> {
     for (root, key) in reads {
         let (known, field, noun): (Vec<&String>, _, _) = match root.as_str() {
+            "param" => (doc.parameters().keys().collect(), "parameters", "parameter"),
             "var" => (doc.variables().keys().collect(), "variables", "variable"),
             "cond" => (doc.conditions().keys().collect(), "conditions", "condition"),
             "secret" => (
@@ -569,7 +680,7 @@ fn order(doc: &Document) -> Result<Vec<Decl>, Vec<Decl>> {
 /// Checks everything about a document's expressions that needs no data.
 pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
     let pos = doc.position();
-    let names = names();
+    let names = crate::functions::into_names(names(), doc.functions());
     let mut fail =
         |pos: &Position, path: String, msg: String| errs.push(Error::new(pos.clone(), path, msg));
 
@@ -599,6 +710,65 @@ pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
         }
         Ok(())
     };
+
+    for (at, why) in crate::params::problems(doc.parameters()) {
+        fail(pos, at, why);
+    }
+    if let Err(problems) = crate::requires::read(doc.requires(), "spec.requires") {
+        for (at, why) in problems {
+            fail(pos, at, why);
+        }
+    }
+    if let Err(problems) = crate::functions::all(doc.functions()) {
+        for (at, why) in problems {
+            fail(pos, at, why);
+        }
+    }
+    // A default or a rule reads parameters, data and meridian.run.id.
+    let param_names = crate::params::names();
+    for (name, value) in doc.parameters() {
+        let Value::Map(fields) = value else { continue };
+        let path = format!("spec.parameters.{name}");
+        if let Some(default) = fields.get("default") {
+            let mut problems = Vec::new();
+            each_text(
+                default,
+                &format!("{path}.default"),
+                &mut |text, at, is_key| {
+                    if is_key || !has_interpolation(text) {
+                        return;
+                    }
+                    let checked = Template::parse(text)
+                        .map_err(|e| e.to_string())
+                        .and_then(|t| {
+                            t.check(&param_names).map_err(|e| e.to_string())?;
+                            declared(&t.reads(), doc)
+                        });
+                    if let Err(why) = checked {
+                        problems.push((at.to_owned(), why));
+                    }
+                },
+            );
+            for (at, why) in problems {
+                fail(pos, at, why);
+            }
+        }
+        if let Some(Value::List(rules)) = fields.get("validate") {
+            for (i, rule) in rules.iter().enumerate() {
+                let Value::Map(rule) = rule else { continue };
+                let Some(Value::String(text)) = rule.get("rule") else {
+                    continue;
+                };
+                let checked = condition(text).and_then(|e| {
+                    e.check(&param_names).map_err(|e| e.to_string())?;
+                    declared(&e.reads(), doc)
+                });
+                if let Err(why) = checked {
+                    fail(pos, format!("{path}.validate[{i}].rule"), why);
+                }
+            }
+        }
+    }
 
     let mut seen = BTreeSet::new();
     for (i, secret) in doc.secrets().iter().enumerate() {
@@ -832,7 +1002,10 @@ pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
             }
         } else {
             let read = condition(&r.for_each).and_then(|expr| {
-                expr.check(&names_outside_each())?;
+                expr.check(&crate::functions::into_names(
+                    names_outside_each(),
+                    doc.functions(),
+                ))?;
                 declared(&expr.reads(), doc)?;
                 Ok(expr.roots())
             });
@@ -1030,6 +1203,12 @@ fn declarations(
 ) -> Result<Scope, Error> {
     let pos = doc.position();
     let base = scope_with(data, secrets).with_files(document_dir(doc));
+    let params = parameters(doc, data, &base)?;
+    let functions = crate::functions::all(doc.functions()).map_err(|problems| {
+        let (at, why) = problems.into_iter().next().unwrap_or_default();
+        Error::new(pos.clone(), at, why)
+    })?;
+    let base = crate::functions::into_scope(base.with("param", Value::Map(params)), &functions);
     if doc.variables().is_empty() && doc.conditions().is_empty() {
         return Ok(base
             .with("var", Value::Map(BTreeMap::new()))
@@ -1062,10 +1241,15 @@ fn declarations(
         if decl.root == "var" {
             let path = format!("spec.variables.{}", decl.name);
             let value = &doc.variables()[&decl.name];
-            let body =
-                variable_body(value).map_err(|why| Error::new(pos.clone(), path.clone(), why))?;
+            let (body, checks) =
+                variable(value).map_err(|why| Error::new(pos.clone(), path.clone(), why))?;
             let value = place(body, &scope, None, &path)
                 .map_err(|(at, why)| Error::new(pos.clone(), at, why))?;
+            if let Some(checks) = checks {
+                if let Some((at, why)) = checks.check(&value, &path).into_iter().next() {
+                    return Err(Error::new(pos.clone(), at, why));
+                }
+            }
             vars.insert(decl.name, value);
         } else {
             let path = format!("spec.conditions.{}", decl.name);

@@ -26,6 +26,22 @@ pub(crate) struct Trust {
 #[derive(Subcommand)]
 pub(crate) enum Command {
     /// Check documents for errors without loading any plugin
+    /// Print what each document asks for and declares: its parameters,
+    /// with type, default and checks; its functions, variables, conditions,
+    /// secrets and credentials. Nothing is resolved and no secret is read
+    Describe {
+        /// The documents: files, or directories holding them
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Where fetched modules are kept, for a file written @module:path
+        #[arg(
+            long,
+            value_name = "DIR",
+            env = "MERIDIAN_STATE_DIR",
+            default_value = ".meridian"
+        )]
+        state_dir: PathBuf,
+    },
     Validate {
         /// The documents to check: files, or directories holding them
         #[arg(required = true)]
@@ -558,6 +574,7 @@ impl Command {
     pub(crate) fn name(&self) -> String {
         match self {
             Command::Validate { .. } => "validate".to_owned(),
+            Command::Describe { .. } => "describe".to_owned(),
             Command::Compile { .. } => "compile".to_owned(),
             Command::Plan { .. } => "plan".to_owned(),
             Command::Apply { .. } => "apply".to_owned(),
@@ -1158,6 +1175,17 @@ pub(crate) struct Workflow {
     /// YAML would type it: true, 3 and null are not text, "3" is
     #[arg(long, value_name = "KEY=VALUE")]
     pub(crate) set: Vec<String>,
+    /// A value for a parameter the documents declare, read as
+    /// `param.<name>`, as in `--param replicas=3`; read as the parameter's
+    /// declared type; may be given more than once. It wins over
+    /// MERIDIAN_PARAM_<NAME> and every --param-file
+    #[arg(long = "param", value_name = "NAME=VALUE")]
+    pub(crate) param: Vec<String>,
+    /// A YAML or JSON file of parameter values, by name, each of the type
+    /// the parameter declares; may be given more than once, the later
+    /// winning
+    #[arg(long = "param-file", value_name = "FILE")]
+    pub(crate) param_file: Vec<PathBuf>,
     /// An id documents read as `${{ meridian.run.id }}`, to name and tag
     /// what they make: 1 to 32 lowercase letters, digits and -, starting
     /// with a letter. Give the same id to every command for one environment
