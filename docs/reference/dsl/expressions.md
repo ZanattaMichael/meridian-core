@@ -15,7 +15,9 @@ flowchart LR
 ```
 
 - **It always ends.** No loops or recursion; `map` and `filter` run once per item.
-  Nesting is limited to 64 levels and 1,000 operators, field reads and indexes.
+  Nesting is limited to 64 levels and 1,000 operators, field reads and indexes. A value
+  one expression or one interpolated text builds is at most 16 MiB: bytes of text plus
+  one per list item, map entry and other value.
 - **It is pure.** Only `env` reads outside.
 - **It never guesses.** Unset names, mismatched types and non-boolean conditions are
   errors. Nothing is converted silently.

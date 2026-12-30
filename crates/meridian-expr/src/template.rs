@@ -292,6 +292,15 @@ impl Template {
                     text = &text[rule.text.len() - k..];
                 }
             }
+            if out.len().saturating_add(text.len()) > crate::eval::MAX_VALUE_WEIGHT {
+                return Err(Error::new(
+                    Kind::Limit,
+                    format!(
+                        "the text would be larger than the most an expression may build ({} MiB)",
+                        crate::eval::MAX_VALUE_WEIGHT >> 20
+                    ),
+                ));
+            }
             out.push_str(text);
             last_placed = is_placed;
             Ok(())
