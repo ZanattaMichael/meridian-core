@@ -924,9 +924,10 @@ pub(crate) fn backend(state: &State) -> Result<Arc<dyn Backend>, Failure> {
         }
         return Ok(Arc::new(LocalBackend::new(&state.state_dir)));
     }
-    ExecBackend::find(&state.backend, &plugin_dirs(&state.plugins), settings)
-        .map(|found| Arc::new(found) as Arc<dyn Backend>)
-        .map_err(Failure::Message)
+    let found = ExecBackend::find(&state.backend, &plugin_dirs(&state.plugins), settings)
+        .map_err(Failure::Message)?;
+    check_helper(&state.plugins, "the state backend", found.program())?;
+    Ok(Arc::new(found) as Arc<dyn Backend>)
 }
 
 #[cfg(test)]
