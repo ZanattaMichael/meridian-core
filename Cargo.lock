@@ -1204,6 +1204,7 @@ dependencies = [
  "meridian-secret",
  "meridian-value",
  "meridian-yaml",
+ "regex",
  "saphyr-parser",
  "serde_json",
 ]

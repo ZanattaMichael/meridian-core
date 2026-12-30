@@ -221,6 +221,8 @@ spec:
       Owner: ${{ upper(data.team) }}
     workers:
       value: "${{ cond.is_prod ? data.cpus * 2 : 1 }}"
+      type: integer
+      min: 1
       description: two workers per CPU in production, one anywhere else
 ```
 
@@ -228,13 +230,12 @@ spec:
 |---|---|
 | Name | letters, digits and underscores, not starting with a digit, so that it can be written after `var.` |
 | Value | anything: text, a number, a boolean, a list, a mapping. Text inside it is interpolated, however deep |
-| The long form | a mapping with a `value` key, and optionally a `description`. A mapping without a `value` key is itself the value |
+| The long form | a mapping with a `value` key, and optionally a `description`, `final` and the checks a [parameter](parameters.md#checks) takes: `type`, `enum`, `pattern`, `min`, `max`, `minLength`, `maxLength`, `items`, `properties`, `required`, `additionalProperties`. The value is checked once worked out. Checks other than `enum` need a `type`. A mapping without a `value` key is itself the value |
+| `final` | in a [`Definitions` document](definitions.md): no document may declare the name again |
 | Order | variables may be written in any order. One may read another, and may read a named condition |
 | A circle | variables and conditions that read each other in a circle are refused by `validate`, naming the circle: `var.a -> cond.x -> var.a` |
 | Worked out | every variable, once, before anything else in the document is decided. One that cannot be worked out is an error even if nothing reads it |
-| Not from outside | a variable is not set from the command line. What the caller chooses comes in as data |
-
-`type`, `enum`, `final` and the other long-form checks are not built yet and are refused.
+| Not from outside | a variable is not set from the command line. What the caller chooses is a [parameter](parameters.md) |
 
 A variable keeps its type: `${{ var.ports }}` is a list, `${{ var.ports[0] }}` a number.
 
@@ -262,6 +263,7 @@ spec:
 |---|---|
 | Name | letters, digits and underscores, not starting with a digit |
 | Value | one [expression](expressions.md), written bare, that comes out `true` or `false`. Anything else is an error, never a guess |
+| The long form | a mapping with `value`, and optionally a `description` and `final`: `is_prod: {value: "data.env == 'prod'", description: production only}` |
 | Reads | data, variables and other named conditions, in any order; a circle is refused |
 | Used in | any `when`, and any interpolation: `"${{ cond.is_prod ? 3 : 1 }}"` |
 

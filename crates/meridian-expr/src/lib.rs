@@ -33,9 +33,9 @@ use meridian_secret::SecretTable;
 use meridian_value::Value;
 
 pub use error::{Error, Kind, Span};
-pub use eval::MAX_VALUE_WEIGHT;
+pub use eval::{MAX_FUNCTION_CALLS, MAX_VALUE_WEIGHT};
 pub use files::{MAX_FILE_BYTES, MAX_TEMPLATE_DEPTH, MAX_TEMPLATE_OUTPUT};
-pub use funcs::{function, function_names, functions, FunctionInfo};
+pub use funcs::{function, function_names, functions, version_satisfies, FunctionInfo};
 use parse::Node;
 pub use template::{has_interpolation, Template};
 
@@ -51,6 +51,9 @@ pub struct Expr {
 #[derive(Clone, Debug, Default)]
 pub struct Names {
     roots: BTreeSet<String>,
+    /// The document's own functions, by name, with how many arguments each
+    /// takes.
+    functions: BTreeMap<String, usize>,
     refused: BTreeMap<String, String>,
     hint: String,
 }
@@ -74,6 +77,13 @@ impl Names {
         self
     }
 
+    /// Allows a call of the document's own function `name` with `args`
+    /// arguments.
+    pub fn function(mut self, name: &str, args: usize) -> Self {
+        self.functions.insert(name.to_owned(), args);
+        self
+    }
+
     /// What to say after "unknown name": what this place can read.
     pub fn hint(mut self, hint: &str) -> Self {
         hint.clone_into(&mut self.hint);
@@ -92,6 +102,8 @@ pub struct Scope {
     files: Option<std::path::PathBuf>,
     /// How many templates deep this scope is.
     depth: usize,
+    /// The document's own functions: argument names and the expression.
+    functions: Arc<BTreeMap<String, (Vec<String>, Expr)>>,
 }
 
 impl Scope {
@@ -117,6 +129,13 @@ impl Scope {
     /// it, so the expression itself never holds a secret's bytes.
     pub fn with_secrets(mut self, secrets: Arc<SecretTable>) -> Self {
         self.secrets = Some(secrets);
+        self
+    }
+
+    /// A function of the document's own: `name(args...)` gives `result`,
+    /// with each argument read by its name.
+    pub fn with_function(mut self, name: &str, args: Vec<String>, result: Expr) -> Self {
+        Arc::make_mut(&mut self.functions).insert(name.to_owned(), (args, result));
         self
     }
 
@@ -169,6 +188,14 @@ impl Expr {
     pub fn reads(&self) -> BTreeSet<(String, Option<String>)> {
         let mut out = BTreeSet::new();
         eval::reads(&self.node, &mut Vec::new(), &mut out);
+        out
+    }
+
+    /// Every function the expression calls, by name: built-in and the
+    /// document's own.
+    pub fn calls(&self) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        eval::calls(&self.node, &mut out);
         out
     }
 

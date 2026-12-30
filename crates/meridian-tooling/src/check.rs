@@ -120,6 +120,8 @@ pub struct Parsed {
     pub docs: Vec<ParsedDoc>,
     /// What the parser refused.
     pub errors: Vec<Diagnostic>,
+    /// The file's `Definitions` documents.
+    pub definitions: Vec<meridian_ir::Definitions>,
 }
 
 /// Whether text looks like it holds a Meridian document: some line gives an
@@ -161,17 +163,19 @@ impl Parsed {
             meridian,
             docs: Vec::new(),
             errors: Vec::new(),
+            definitions: Vec::new(),
         };
         if !meridian {
             return parsed;
         }
         if parsed.file.json {
-            match meridian_ir::parse(&source.name, source.text.as_bytes()) {
-                Ok(docs) => {
+            match meridian_ir::parse_all(&source.name, source.text.as_bytes()) {
+                Ok((docs, definitions)) => {
                     parsed.docs = docs
                         .into_iter()
                         .map(|doc| ParsedDoc { index: 0, doc })
                         .collect();
+                    parsed.definitions = definitions;
                 }
                 Err(errors) => {
                     let syntax =
@@ -197,10 +201,13 @@ impl Parsed {
                 text.push_str(line);
                 text.push('\n');
             }
-            match meridian_ir::parse(&source.name, text.as_bytes()) {
-                Ok(docs) => parsed
-                    .docs
-                    .extend(docs.into_iter().map(|doc| ParsedDoc { index, doc })),
+            match meridian_ir::parse_all(&source.name, text.as_bytes()) {
+                Ok((docs, definitions)) => {
+                    parsed
+                        .docs
+                        .extend(docs.into_iter().map(|doc| ParsedDoc { index, doc }));
+                    parsed.definitions.extend(definitions);
+                }
                 Err(errors) => {
                     // Text that is not YAML at all is a syntax error; text
                     // that is YAML but not a Meridian document is not.
@@ -391,19 +398,42 @@ impl Workspace {
                 documents.push(doc.doc.clone());
             }
         }
+        // A mistake in the shared declarations is reported by `shared`.
+        let _ = meridian_ir::definitions::apply(&self.definitions_for(name), &mut documents);
         Bundle::new(documents)
+    }
+
+    /// The `Definitions` documents a file's documents are read with: those
+    /// of the files in its directory, as a run of that directory reads them.
+    pub fn definitions_for(&self, name: &str) -> Vec<meridian_ir::Definitions> {
+        let here = dir_of(name);
+        self.files
+            .iter()
+            .filter(|f| dir_of(&f.name) == here)
+            .flat_map(|f| f.definitions.iter().cloned())
+            .collect()
+    }
+
+    /// What is wrong with the shared declarations as a file's documents
+    /// read them: a mistake in a `Definitions` document, or a document that
+    /// sets a `final` one again.
+    pub fn shared(&self, name: &str) -> Vec<meridian_ir::Error> {
+        let mut own: Vec<Document> = self
+            .file(name)
+            .map(|f| f.docs.iter().map(|d| d.doc.clone()).collect())
+            .unwrap_or_default();
+        match meridian_ir::definitions::apply(&self.definitions_for(name), &mut own) {
+            Ok(_) => Vec::new(),
+            Err(errors) => errors.into_iter().filter(|e| e.pos.file == name).collect(),
+        }
     }
 
     /// The Infrastructure documents of every file but `name`, those in the
     /// same directory first.
     fn lenders(&self, name: &str) -> Vec<(&Parsed, &ParsedDoc)> {
-        let dir = |n: &str| {
-            n.rfind(['/', '\\'])
-                .map_or(String::new(), |i| n[..i].to_owned())
-        };
-        let here = dir(name);
+        let here = dir_of(name);
         let mut others: Vec<&Parsed> = self.files.iter().filter(|f| f.name != name).collect();
-        others.sort_by_key(|f| (dir(&f.name) != here, f.name.clone()));
+        others.sort_by_key(|f| (dir_of(&f.name) != here, f.name.clone()));
         others
             .into_iter()
             .flat_map(|f| f.docs.iter().map(move |d| (f, d)))
@@ -423,6 +453,12 @@ impl Workspace {
         own.chain(self.lenders(from))
             .find(|(_, d)| d.doc.name() == name)
     }
+}
+
+/// The directory part of a file's name.
+fn dir_of(name: &str) -> String {
+    name.rfind(['/', '\\'])
+        .map_or(String::new(), |i| name[..i].to_owned())
 }
 
 /// What the checks may use.
@@ -452,7 +488,13 @@ pub fn check(workspace: &Workspace, env: &Env<'_>) -> Vec<Diagnostic> {
         // refer to, so a reference between files is checked.
         let bundle = workspace.bundle_for(&file.name);
         let mut invalid: Vec<usize> = Vec::new();
-        if let Err(errors) = bundle.validate() {
+        let shared = workspace.shared(&file.name);
+        let validated = match bundle.validate() {
+            Ok(()) if shared.is_empty() => Ok(()),
+            Ok(()) => Err(shared),
+            Err(errors) => Err(shared.into_iter().chain(errors).collect::<Vec<_>>()),
+        };
+        if let Err(errors) = validated {
             for e in &errors {
                 // What is wrong with a lent document is its own file's to
                 // report.

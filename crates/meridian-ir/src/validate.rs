@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::error::{Error, ErrorList, Position};
-use crate::parse::parse_file;
+use crate::parse::parse_file_all;
 use crate::types::*;
 use meridian_value::Value;
 
@@ -17,22 +17,37 @@ pub struct Bundle {
     /// Meridian computed. Empty for a document that destroys from its tool's
     /// own state (decision 0062).
     pub teardowns: BTreeMap<String, ResourceSet>,
+    /// What the run should be told about how the documents were read, such
+    /// as a shared declaration a document uses its own over (decision 0100).
+    pub notes: Vec<String>,
+    /// The run's `Definitions` documents, already read into `documents`.
+    pub definitions: Vec<Definitions>,
 }
 
 /// Parses every path and returns the combined bundle. Parse failures from all
 /// files are reported together, not just those of the first bad file.
 pub fn load<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) -> Result<Bundle, ErrorList> {
     let mut documents = Vec::new();
+    let mut definitions = Vec::new();
     let mut errs = ErrorList::new();
     for path in paths {
-        match parse_file(path) {
-            Ok(parsed) => documents.extend(parsed),
+        match parse_file_all(path) {
+            Ok((parsed, shared)) => {
+                documents.extend(parsed);
+                definitions.extend(shared);
+            }
             Err(e) => errs.extend(e),
         }
     }
-    errs.finish(Bundle {
+    if !errs.is_empty() {
+        return Err(errs);
+    }
+    let notes = crate::definitions::apply(&definitions, &mut documents)?;
+    Ok(Bundle {
         documents,
         teardowns: BTreeMap::new(),
+        notes,
+        definitions,
     })
 }
 
@@ -50,6 +65,8 @@ impl Bundle {
         Bundle {
             documents: documents.into_iter().collect(),
             teardowns: BTreeMap::new(),
+            notes: Vec::new(),
+            definitions: Vec::new(),
         }
     }
 

@@ -148,6 +148,9 @@ pub(crate) fn load(
         }
     }
     bundle.validate().map_err(problems)?;
+    for note in &bundle.notes {
+        eprintln!("note: {note}");
+    }
     // Once per run, however many documents: see the versioning policy.
     if let Some(warning) = bundle.deprecation_warning() {
         eprintln!("warning: {warning}");
@@ -471,7 +474,11 @@ pub(crate) fn attach_teardowns(
         if is_teardown_file(file) {
             continue;
         }
-        let documents = match meridian_ir::parse_file(file) {
+        // Read as `load` read it: with the run's shared declarations.
+        let documents = match meridian_ir::parse_file(file).map(|mut documents| {
+            let _ = meridian_ir::definitions::apply(&bundle.definitions, &mut documents);
+            documents
+        }) {
             Ok(documents) => documents,
             // A document that does not read was already reported by `load`.
             Err(_) => continue,

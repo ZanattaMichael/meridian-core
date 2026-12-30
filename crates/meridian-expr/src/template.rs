@@ -195,6 +195,17 @@ impl Template {
         out
     }
 
+    /// Every function the text's expressions call, by name.
+    pub fn calls(&self) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        for part in &self.parts {
+            if let Part::Expr { expr, .. } = part {
+                out.extend(expr.calls());
+            }
+        }
+        out
+    }
+
     /// The expression's own text, when the whole of the text is one
     /// interpolation. A condition may be written this way, and means the
     /// same as the expression written bare.

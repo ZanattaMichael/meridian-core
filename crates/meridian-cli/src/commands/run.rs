@@ -2,6 +2,7 @@
 //! `rollback`, `status`, `runs`, `events`, `report` and `unlock`.
 
 use crate::*;
+use std::collections::BTreeSet;
 
 /// What a command adds to the workflow it runs.
 #[derive(Default)]
@@ -103,6 +104,9 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
         meridian_ir::check_run_id(id).map_err(|e| Failure::Message(format!("--run-id: {e}")))?;
         given_sets.push(format!("{reserved}.run.id={id:?}"));
     }
+    // Parameters are carried the same way, so a saved plan holds them.
+    let given_params = parameter_sets(&workflow.param, &workflow.param_file)?;
+    given_sets.extend(given_params.sets.iter().cloned());
     // A directory stands for the documents in it, so a plan records the
     // files themselves and an apply of the same directory matches it.
     let given_files = document_files(&workflow.files)?;
@@ -181,6 +185,7 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
         &workflow.state.state_dir,
         Some("give the run id with --run-id"),
     )?;
+    check_parameters(&bundle, &given_params)?;
     if selected(&bundle, &selector, &data) == 0 {
         // Doing nothing and reporting success would read as "all applied".
         return Err(Failure::Message(format!(
@@ -323,6 +328,7 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
         ..Options::new(&workflow.state.state_dir)
     };
     let registry = registry(&workflow.state.plugins)?;
+    check_requirements(&bundle, &selector, &options.data, &registry)?;
     if mode == Mode::Destroy && !how.confirmed {
         confirm_destroy(&bundle, &selector, &options.data, &files)?;
     }
@@ -987,4 +993,208 @@ pub(crate) fn unlock(state: &State, id: &str) -> Result<(), Failure> {
         outln!("removed {removed}");
     }
     Ok(())
+}
+
+/// What `--param`, `--param-file` and `MERIDIAN_PARAM_<NAME>` gave, as the
+/// `--set`s that carry them in the data under Meridian's own key, and the
+/// names each gave, to check against the documents.
+pub(crate) struct GivenParams {
+    pub(crate) sets: Vec<String>,
+    /// `(how it was given, name)`, as given.
+    pub(crate) names: Vec<(String, String)>,
+}
+
+pub(crate) fn parameter_sets(params: &[String], files: &[PathBuf]) -> Result<GivenParams, Failure> {
+    use meridian_ir::params::{env_name, name_ok, FROM_ENV, FROM_FILE, FROM_TEXT};
+    let reserved = meridian_ir::RESERVED_DATA_KEY;
+    let mut given = GivenParams {
+        sets: Vec::new(),
+        names: Vec::new(),
+    };
+    let quoted = |text: &str| serde_json::to_string(text).unwrap_or_default();
+    for file in files {
+        let name = file.display().to_string();
+        let raw = std::fs::read(file)
+            .map_err(|e| Failure::Message(format!("reading the parameter file {name}: {e}")))?;
+        let values = match meridian_ir::parse_value(&name, &raw) {
+            Ok(meridian_ir::Value::Map(map)) => map,
+            Ok(meridian_ir::Value::Null) => Default::default(),
+            Ok(other) => {
+                return Err(Failure::Message(format!(
+                    "the parameter file {name} must hold a mapping of parameter names to \
+                     values, and it holds {}",
+                    other.describe()
+                )))
+            }
+            Err(e) => return Err(Failure::Message(e.to_string())),
+        };
+        for (param, value) in values {
+            if !name_ok(&param) {
+                return Err(Failure::Message(format!(
+                    "the parameter file {name}: {param:?} cannot name a parameter (letters, \
+                     digits and _, starting with a letter)"
+                )));
+            }
+            given.sets.push(format!(
+                "{reserved}.{FROM_FILE}.{param}={}",
+                value.canonical()
+            ));
+            given
+                .names
+                .push((format!("the parameter file {name}"), param));
+        }
+    }
+    let mut env: Vec<(String, String)> = std::env::vars()
+        .filter_map(|(key, value)| Some((key.strip_prefix("MERIDIAN_PARAM_")?.to_owned(), value)))
+        .collect();
+    env.sort();
+    for (suffix, value) in env {
+        if !name_ok(&suffix) {
+            return Err(Failure::Message(format!(
+                "MERIDIAN_PARAM_{suffix} is set, and {suffix:?} cannot name a parameter \
+                 (letters, digits and _, starting with a letter)"
+            )));
+        }
+        given
+            .sets
+            .push(format!("{reserved}.{FROM_ENV}.{suffix}={}", quoted(&value)));
+        given.names.push((env_name(&suffix), suffix));
+    }
+    for param in params {
+        let Some((name, value)) = param.split_once('=') else {
+            return Err(Failure::Message(format!(
+                "--param {param}: expected NAME=VALUE, as in --param replicas=3"
+            )));
+        };
+        if !name_ok(name) {
+            return Err(Failure::Message(format!(
+                "--param {param}: {name:?} cannot name a parameter (letters, digits and _, \
+                 starting with a letter)"
+            )));
+        }
+        given
+            .sets
+            .push(format!("{reserved}.{FROM_TEXT}.{name}={}", quoted(value)));
+        given.names.push(("--param".to_owned(), name.to_owned()));
+    }
+    Ok(given)
+}
+
+/// Refuses a value given for a parameter no document declares, so a
+/// misspelt name is caught, and warns of each deprecated one given.
+pub(crate) fn check_parameters(bundle: &Bundle, given: &GivenParams) -> Result<(), Failure> {
+    let mut declared: BTreeMap<String, String> = BTreeMap::new();
+    let mut deprecated: BTreeMap<String, String> = BTreeMap::new();
+    for doc in &bundle.documents {
+        for (name, value) in doc.parameters() {
+            declared.insert(name.clone(), name.clone());
+            declared.insert(name.to_ascii_uppercase(), name.clone());
+            if let meridian_ir::Value::Map(fields) = value {
+                if let Some(meridian_ir::Value::String(why)) = fields.get("deprecated") {
+                    deprecated.insert(name.clone(), why.clone());
+                }
+            }
+        }
+    }
+    let mut unknown = Vec::new();
+    let mut warned = BTreeSet::new();
+    for (how, name) in &given.names {
+        // The environment names a parameter in capitals.
+        let found = if how.starts_with("MERIDIAN_PARAM_") {
+            declared.get(name)
+        } else {
+            declared.get(name).filter(|d| *d == name)
+        };
+        match found {
+            None => unknown.push(format!("{how} gives {name:?}")),
+            Some(param) => {
+                if let Some(why) = deprecated.get(param) {
+                    if warned.insert(param.clone()) {
+                        eprintln!("warning: the parameter {param:?} is deprecated: {why}");
+                    }
+                }
+            }
+        }
+    }
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    let mut names: Vec<&String> = declared.values().collect();
+    names.dedup();
+    let have = if names.is_empty() {
+        "no document declares any parameters".to_owned()
+    } else {
+        let names: BTreeSet<&String> = names.into_iter().collect();
+        let names: Vec<&str> = names.into_iter().map(String::as_str).collect();
+        format!("the documents declare: {}", names.join(", "))
+    };
+    Err(Failure::Message(format!(
+        "{}, which no document declares as a parameter ({have})",
+        unknown.join("; ")
+    )))
+}
+
+/// Checks what the run's `Definitions` documents and the documents the
+/// selector picks require, before anything is resolved, and says everything
+/// unmet at once (plan 9.6). Nothing a requirement names is run.
+pub(crate) fn check_requirements(
+    bundle: &Bundle,
+    selector: &Selector,
+    data: &meridian_ir::Data,
+    registry: &meridian_plugin_host::Registry,
+) -> Result<(), Failure> {
+    let target = |name: &str| registry.target(name).map(|t| t.info().tool_version.clone());
+    let env = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    let on_path = |name: &str| on_path(name);
+    let run = meridian_ir::requires::Run {
+        meridian: env!("CARGO_PKG_VERSION"),
+        env: &env,
+        data,
+        target: &target,
+        on_path: &on_path,
+    };
+    let mut unmet: Vec<String> = Vec::new();
+    let mut check = |who: String, fields: &BTreeMap<String, meridian_ir::Value>| {
+        // validate has already said what is wrong with how one is written.
+        if let Ok(requires) = meridian_ir::requires::read(fields, "spec.requires") {
+            unmet.extend(
+                requires
+                    .unmet(&run)
+                    .into_iter()
+                    .map(|why| format!("{who}: {why}")),
+            );
+        }
+    };
+    for def in &bundle.definitions {
+        check(format!("Definitions {:?}", def.name), &def.requires);
+    }
+    for doc in meridian_orchestrator::selected_documents(bundle, selector, data) {
+        check(format!("{} {:?}", doc.kind(), doc.name()), doc.requires());
+    }
+    if unmet.is_empty() {
+        return Ok(());
+    }
+    let mut seen = BTreeSet::new();
+    unmet.retain(|line| seen.insert(line.clone()));
+    Err(Failure::Message(format!(
+        "what the documents require is not here:\n  {}",
+        unmet.join("\n  ")
+    )))
+}
+
+/// Whether a program of this name is on `PATH`. It is looked for, never run.
+fn on_path(name: &str) -> bool {
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    let suffixes: &[&str] = if cfg!(windows) {
+        &["", ".exe", ".cmd", ".bat"]
+    } else {
+        &[""]
+    };
+    std::env::split_paths(&path).any(|dir| {
+        suffixes
+            .iter()
+            .any(|suffix| dir.join(format!("{name}{suffix}")).is_file())
+    })
 }

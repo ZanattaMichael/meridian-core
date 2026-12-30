@@ -1,0 +1,33 @@
+# The document's own functions: named calculations any expression calls.
+#
+#   meridian compile examples/language/functions.yaml --out out
+#   meridian compile examples/language/functions.yaml --out out --param domain=corp.net
+#   meridian describe examples/language/functions.yaml
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web-functions
+spec:
+  target: ansible
+  parameters:
+    domain:
+      type: string
+      default: example.internal
+  functions:
+    fqdn:
+      args: [host]
+      result: "host + '.' + param.domain"
+      description: a host's full name
+    port_for:
+      args: [site, base]
+      result: base + length(site)
+  targetHost:
+    from: inline
+    host: web1.example.internal
+  resources:
+    - id: site_${{ each.key }}
+      type: file
+      forEach: "{shop: 'Shop', blog: 'Blog'}"
+      params:
+        path: /etc/sites/${{ fqdn(each.key) }}.conf
+        content: "server_name ${{ fqdn(each.key) }}; listen ${{ port_for(each.key, 8000) }};\n"

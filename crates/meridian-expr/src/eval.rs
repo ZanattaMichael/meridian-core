@@ -87,6 +87,21 @@ pub(crate) fn check(node: &Node, names: &Names, bound: &mut Vec<String>) -> Resu
             }
             Node::List(items) => todo.extend(items.iter().rev()),
             Node::Map(entries) => todo.extend(entries.iter().rev().map(|(_, value)| value)),
+            Node::Call(name, args, at) if names.functions.contains_key(name) => {
+                let wanted = names.functions[name];
+                if args.len() != wanted {
+                    return Err(Error::new(
+                        Kind::Argument,
+                        format!(
+                            "{name}(...) takes {wanted} argument{}, and is given {}",
+                            if wanted == 1 { "" } else { "s" },
+                            args.len()
+                        ),
+                    )
+                    .at(*at));
+                }
+                todo.extend(args.iter().rev());
+            }
             Node::Call(name, args, at) => match check_call_shape(name, args, *at)? {
                 Some(item) => {
                     check(&args[0], names, bound)?;
@@ -267,11 +282,52 @@ pub(crate) fn reads(
     }
 }
 
+/// Every function the expression calls, by name.
+pub(crate) fn calls(node: &Node, out: &mut BTreeSet<String>) {
+    match node {
+        Node::Literal(_) | Node::Name(..) => {}
+        Node::Field(base, _) => calls(base, out),
+        Node::Index(base, index) => {
+            calls(base, out);
+            calls(index, out);
+        }
+        Node::Unary(_, inner) => calls(inner, out),
+        Node::Binary(_, left, right) => {
+            calls(left, out);
+            calls(right, out);
+        }
+        Node::Choice(a, b, c) => {
+            calls(a, out);
+            calls(b, out);
+            calls(c, out);
+        }
+        Node::List(items) => items.iter().for_each(|item| calls(item, out)),
+        Node::Map(entries) => entries.iter().for_each(|(_, v)| calls(v, out)),
+        Node::Call(name, args, _) => {
+            out.insert(name.clone());
+            args.iter().for_each(|arg| calls(arg, out));
+        }
+    }
+}
+
 pub(crate) struct Evaluator<'a> {
     scope: &'a Scope,
     /// Names bound by `map` and `filter`, innermost last.
     bound: Vec<(String, Value)>,
+    /// How many of the document's own functions deep this is.
+    calls: usize,
+    /// How many calls of the document's own functions this evaluation has
+    /// made, shared with every function it calls.
+    made: std::rc::Rc<std::cell::Cell<usize>>,
 }
+
+/// How deep the document's own functions may call each other.
+const MAX_CALL_DEPTH: usize = 32;
+
+/// How many calls of the document's own functions one evaluation may make:
+/// functions that each call the next twice would otherwise double the work
+/// at every level.
+pub const MAX_FUNCTION_CALLS: usize = 100_000;
 
 /// A number, kept as an integer for as long as it is one.
 #[derive(Clone, Copy)]
@@ -423,6 +479,8 @@ impl<'a> Evaluator<'a> {
         Evaluator {
             scope,
             bound: Vec::new(),
+            calls: 0,
+            made: Default::default(),
         }
     }
 
@@ -902,6 +960,48 @@ impl<'a> Evaluator<'a> {
     }
 
     fn call(&mut self, name: &str, args: &[Node]) -> Outcome<Value> {
+        if let Some((params, result)) = self.scope.functions.get(name) {
+            if params.len() != args.len() {
+                return Err(Failure::Other(Error::new(
+                    Kind::Argument,
+                    format!(
+                        "{name}(...) takes {} arguments, and is given {}",
+                        params.len(),
+                        args.len()
+                    ),
+                )));
+            }
+            if self.calls >= MAX_CALL_DEPTH {
+                return Err(Failure::Other(Error::new(
+                    Kind::Argument,
+                    format!(
+                        "{name}(...): functions call each other more than {MAX_CALL_DEPTH} deep"
+                    ),
+                )));
+            }
+            self.made.set(self.made.get() + 1);
+            if self.made.get() > MAX_FUNCTION_CALLS {
+                return Err(Failure::Other(Error::new(
+                    Kind::Argument,
+                    format!(
+                        "{name}(...): the document's functions were called more than \
+                         {MAX_FUNCTION_CALLS} times for one expression"
+                    ),
+                )));
+            }
+            let values = args
+                .iter()
+                .map(|arg| self.value(arg))
+                .collect::<Outcome<Vec<Value>>>()?;
+            let mut inner = Evaluator::new(self.scope);
+            inner.calls = self.calls + 1;
+            inner.made = std::rc::Rc::clone(&self.made);
+            inner.bound = params.iter().cloned().zip(values).collect();
+            return inner.value(&result.node).map_err(|e| match e {
+                Failure::Other(e) => Failure::Other(e.prefixed(&format!("in {name}(...): "))),
+                other => other,
+            });
+        }
         funcs::check_arity(name, args.len())?;
         if !LAZY.contains(&name) {
             let values = args
