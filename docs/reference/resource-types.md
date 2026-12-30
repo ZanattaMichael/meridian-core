@@ -191,17 +191,17 @@ cron type is `native/cron`.
 
 | | |
 |---|---|
-| Params | `path` (the mount point, absolute, required); `device`, `fstype` (required unless `absent`); `options` (default `defaults`). Each is one /etc/fstab field, no spaces |
-| States | `mounted` (default: in /etc/fstab and mounted), `unmounted` (in /etc/fstab, not mounted), `absent` (unmounted and out of /etc/fstab; the mount point is left where it was). Salt: no `unmounted`. cloud-init: `mounted` only |
+| Params | `path` (the mount point, absolute, required); `device`, `fstype` (required unless `absent`); `options` (default `defaults`); `force` (with `absent` only). The first four are one /etc/fstab field each, no spaces |
+| States | `mounted` (default: in /etc/fstab and mounted), `unmounted` (in /etc/fstab, not mounted), `absent` (unmounted and out of /etc/fstab; the mount point stays, unless `force: true` and then it is removed when it is empty, a non-empty one fails the resource). Salt: no `unmounted`. cloud-init: `mounted` only |
 | Can be notified | no |
 
 | Target | Compiles to |
 |---|---|
-| ansible | `ansible.posix.mount` (`src`, `opts`); `absent` is two tasks, `state: unmounted` then `state: absent_from_fstab`, so the mount point is kept; needs the `ansible.posix` collection (in `ansible`, not `ansible-core`) |
-| puppet, openvox | `mount` (`name`, `device`, `fstype`, `options`) |
-| chef | `mount` (`mount_point`); actions `[:mount, :enable]`, `[:umount, :enable]`, `[:umount, :disable]`. `UUID=` and `LABEL=` become `device_type` |
-| salt | `mount.mounted` with `persist: true`, `mkmnt: true`; `absent` is `mount.unmounted` with `persist: true` |
-| cloud-init | a `runcmd` line: `mkdir -p`, the /etc/fstab line appended, `mount` |
+| ansible | `ansible.posix.mount` (`src`, `opts`); `absent` is two tasks, `state: unmounted` then `state: absent_from_fstab`, so the mount point is kept; `force` makes it the module's own `state: absent`, which removes an empty point and fails on a non-empty one; needs the `ansible.posix` collection (in `ansible`, not `ansible-core`) |
+| puppet, openvox | `mount` (`name`, `device`, `fstype`, `options`); with `force`, an `exec` running `rmdir` after it, because `file` with `ensure => absent` cannot remove an empty directory without `force`, and then deletes recursively |
+| chef | `mount` (`mount_point`); actions `[:mount, :enable]`, `[:umount, :enable]`, `[:umount, :disable]`; with `force`, a `directory` with `[:delete]` and no `recursive` after it. `UUID=` and `LABEL=` become `device_type` |
+| salt | `mount.mounted` with `persist: true`, `mkmnt: true`; `absent` is `mount.unmounted` with `persist: true`; with `force`, a `file.pruned` requiring it, whose ID is `remove mount point <id>` |
+| cloud-init | a `runcmd` line: `mkdir -p`, the /etc/fstab line appended, `mount`; `force` is refused, because cloud-init has no state that removes one |
 
 A missing mount point is created on every target (Chef `directory`, Puppet `file`, Salt `mkmnt`). The tool's own mount type is `native/mount`.
 

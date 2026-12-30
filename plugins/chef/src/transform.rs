@@ -327,7 +327,8 @@ fn cron_block(r: &Resource) -> Result<Block, CompileError> {
 
 /// A `mount`: Chef's `mount`, with `:enable` or `:disable` for its line in
 /// /etc/fstab. A mount point that does not exist yet is created first, as
-/// Ansible and cloud-init do. `UUID=` and `LABEL=` are Chef's `device_type`:
+/// Ansible and cloud-init do, and a mount point the document forced away is
+/// removed after. `UUID=` and `LABEL=` are Chef's `device_type`:
 /// a `device` Chef takes as a path must exist.
 fn mount_blocks(r: &Resource) -> Result<Vec<Block>, CompileError> {
     let m = meridian_sdk::schema::mount(r).map_err(|e| CompileError {
@@ -368,7 +369,24 @@ fn mount_blocks(r: &Resource) -> Result<Vec<Block>, CompileError> {
         pos: r.pos.clone(),
     };
     if m.state == "absent" {
-        return Ok(vec![mount]);
+        if !m.force {
+            return Ok(vec![mount]);
+        }
+        // `force`: the point goes too. Chef's `directory` with `[:delete]` and
+        // **no** `recursive` is `Dir.delete`, which fails on a non-empty
+        // directory and leaves it; `recursive true` would `rm_r` whatever the
+        // point holds, which is not what the document made (decision 0099).
+        let point = Block {
+            resource: "directory".to_owned(),
+            name: m.path.clone(),
+            properties: BTreeMap::new(),
+            actions: vec!["delete".to_owned()],
+            only_if: r.runtime_when.clone(),
+            notifies: Vec::new(),
+            resource_id: r.id.clone(),
+            pos: r.pos.clone(),
+        };
+        return Ok(vec![mount, point]);
     }
     let point = Block {
         resource: "directory".to_owned(),

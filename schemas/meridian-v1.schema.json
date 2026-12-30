@@ -2510,6 +2510,13 @@
                       "boolean"
                     ]
                   },
+                  "force": {
+                    "description": "With `state: absent`: also remove the mount point, when it is an empty directory. A non-empty one is left and the resource fails.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
                   "fstype": {
                     "description": "The filesystem type, such as ext4, xfs or nfs.",
                     "type": [
@@ -4832,6 +4839,13 @@
                       "boolean"
                     ]
                   },
+                  "force": {
+                    "description": "With `state: absent`: also remove the mount point, when it is an empty directory. A non-empty one is left and the resource fails.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
                   "fstype": {
                     "description": "The filesystem type, such as ext4, xfs or nfs.",
                     "type": [
@@ -5464,6 +5478,13 @@
                       "string",
                       "number",
                       "boolean"
+                    ]
+                  },
+                  "force": {
+                    "description": "With `state: absent`: also remove the mount point, when it is an empty directory. A non-empty one is left and the resource fails.",
+                    "type": [
+                      "boolean",
+                      "string"
                     ]
                   },
                   "fstype": {
@@ -8383,6 +8404,13 @@
                       "boolean"
                     ]
                   },
+                  "force": {
+                    "description": "With `state: absent`: also remove the mount point, when it is an empty directory. A non-empty one is left and the resource fails.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
                   "fstype": {
                     "description": "The filesystem type, such as ext4, xfs or nfs.",
                     "type": [
@@ -9937,6 +9965,13 @@
                       "boolean"
                     ]
                   },
+                  "force": {
+                    "description": "With `state: absent`: also remove the mount point, when it is an empty directory. A non-empty one is left and the resource fails.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
                   "fstype": {
                     "description": "The filesystem type, such as ext4, xfs or nfs.",
                     "type": [
@@ -10588,6 +10623,13 @@
                       "string",
                       "number",
                       "boolean"
+                    ]
+                  },
+                  "force": {
+                    "description": "With `state: absent`: also remove the mount point, when it is an empty directory. A non-empty one is left and the resource fails.",
+                    "type": [
+                      "boolean",
+                      "string"
                     ]
                   },
                   "fstype": {

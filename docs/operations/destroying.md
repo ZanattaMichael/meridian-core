@@ -66,6 +66,12 @@ place and named. A document whose every resource is left in place — only an `e
 types — stores no teardown at all, because an empty `resources:` list is not a document; `destroy`
 then runs the target's own inverse and names what it cannot remove.
 
+A `mount` that carried `force` is stored without it: `force` is accepted only with `absent`, so
+the apply already removed the mount point, and the inverse keeps to the unmount and the
+`/etc/fstab` line ([decision 0099](../decisions/0099-a-force-lets-an-absent-mount-remove-its-point-when-it-is-empty.md)).
+A stored teardown never removes a mount point; a user who wants it gone at destroy adds
+`force: true` to the stored file by hand, which 0062 allows.
+
 The file's first line records three hashes: the source file it was computed from (`source=`), the
 apply's data without Meridian's own `meridian` key (`data=`), and what Meridian wrote below the
 line (`body=`). No secret is in the data hash. Line endings are ignored, so a CRLF checkout

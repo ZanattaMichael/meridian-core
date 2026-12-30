@@ -116,3 +116,4 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [A Data document lays out the layers and how each key merges](0096-a-data-document-lays-out-the-layers-and-how-each-key-merges.md) | Language | proposed |
 | [Merge rules reach any path](0097-merge-rules-reach-any-path.md) | Language | proposed |
 | [forEach and file templates](0098-foreach-and-file-templates.md) | Language | proposed |
+| [A `force` lets an absent mount remove its point, when it is empty](0099-a-force-lets-an-absent-mount-remove-its-point-when-it-is-empty.md) | Language | proposed |

@@ -257,3 +257,42 @@ spec:
     };
     assert!(meridian_ir::teardown_document(set).is_none());
 }
+
+#[test]
+fn a_forced_mount_stores_a_teardown_without_the_force() {
+    // `force` is accepted only with `absent`, so a document that carried it
+    // already removed the mount point when it was applied, and a stored
+    // teardown never carries it (decisions 0062 and 0099). A user who wants
+    // the point gone at destroy adds `force: true` to the stored file by hand.
+    let text = r#"apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web
+spec:
+  target: ansible
+  targetHost:
+    from: inline
+    host: web01.example.com
+  resources:
+    - id: data
+      type: mount
+      state: absent
+      params:
+        path: /srv/data
+        force: true
+"#;
+    let inverse = stored_for(text, "ansible");
+    assert!(
+        !inverse.contains("force"),
+        "the stored teardown carries no force: {inverse}"
+    );
+    // The teardown therefore compiles to the pair that keeps the point, not
+    // to the module's own removal.
+    let artifact = artifact_of(&inverse, "ansible");
+    let playbook = &artifact.files["playbook.yml"];
+    assert_eq!(
+        mount_states(playbook),
+        ["unmounted", "absent_from_fstab"],
+        "{playbook}"
+    );
+}

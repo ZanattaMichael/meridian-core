@@ -1121,3 +1121,24 @@ fn a_mount_point_is_made_and_absent_needs_only_the_path() {
     assert!(text.contains("mount.unmounted:"), "{text}");
     assert!(!text.contains("mkmnt"), "{text}");
 }
+
+/// A document that forces the mount point away prunes it after the unmount,
+/// with `file.pruned` and a requisite on the mount state: `file.absent`
+/// deletes a directory recursively, which `force` must not become
+/// (decision 0099).
+#[test]
+fn a_forced_absent_mount_prunes_the_point_after_the_unmount() {
+    let text = sls(
+        "    - id: data\n      type: mount\n      state: absent\n      params:\n        path: /srv/data\n        force: true\n",
+    );
+    let unmount = text
+        .find("mount.unmounted:")
+        .unwrap_or_else(|| panic!("{text}"));
+    let pruned = text
+        .find("file.pruned:")
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(unmount < pruned, "{text}");
+    assert!(text.contains("name: /srv/data"), "{text}");
+    assert!(text.contains("mount: data"), "{text}");
+    assert!(!text.contains("file.absent"), "{text}");
+}

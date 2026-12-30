@@ -127,7 +127,7 @@ Unlisted params (`unsupported-param`) and states (`unsupported-state`) are refus
 | `user` | `user` | `present` (`:create`, default), `absent` (`:remove`) | `name` (`username`), `uid`, `home`, `shell`, `system`, `groups` | `name` |
 | `group` | `group` | `present` (`:create`, default), `absent` (`:remove`) | `name` (`group_name`), `gid`, `system` | `name` |
 | `cron` | `cron`, named by `name` | `present` (`:create`, default), `absent` (`:delete`) | `name`, `command`, `user`, `minute`, `hour`, `day`, `month`, `weekday` | `name`, `command` |
-| `mount` | `mount` | `mounted` (`[:mount, :enable]`, default), `unmounted` (`[:umount, :enable]`), `absent` (`[:umount, :disable]`) | `path` (`mount_point`), `device` (`UUID=`/`LABEL=` as `device_type`), `fstype`, `options`; a `directory` for the mount point first | `path`; `device`, `fstype` unless `absent` |
+| `mount` | `mount` | `mounted` (`[:mount, :enable]`, default), `unmounted` (`[:umount, :enable]`), `absent` (`[:umount, :disable]`) | `path` (`mount_point`), `device` (`UUID=`/`LABEL=` as `device_type`), `fstype`, `options`; a `directory` for the mount point first, and with `force` a `directory` with `[:delete]` after; `force` only with `absent` | `path`; `device`, `fstype` unless `absent` |
 | `exec` | `execute` | none; an exec has no state and always has `action :run` | `command`, `chdir` (`cwd`), `creates`, `shell` | `command` |
 
 - The **id is the Chef resource name**; the managed thing comes from `name` or `path`. Two
@@ -282,7 +282,7 @@ Chef keeps no record of what a recipe declared, so `meridian destroy` compiles t
 | `package`, `user`, `group`, `cron`, `apt_repository`, `yum_repository` | `action :remove` |
 | `file`, `template`, `cookbook_file`, `remote_file`, `link` | `action :delete` |
 | `service` | `action [:stop, :disable]` |
-| `mount` | `action [:umount, :disable]`, which removes the mount and its /etc/fstab line |
+| `mount` | `action [:umount, :disable]`, which removes the mount and its /etc/fstab line. A `directory` with `action :delete` is a mount point the forward converge already removed (`force`), so it has no inverse and no `kept` line |
 | `directory` | left in place: `action :delete` fails on a non-empty directory, so Meridian removes only what the document made |
 | `execute`, or a resource with no absent action | left in place, and named in the output with `unsupported-destroy` |
 

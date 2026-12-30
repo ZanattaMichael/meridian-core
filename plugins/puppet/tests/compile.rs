@@ -599,3 +599,25 @@ fn a_mount_requires_its_mount_point() {
     assert!(!site.contains("file {"), "{site}");
     assert!(site.contains("ensure => absent"), "{site}");
 }
+
+/// A document that forces the mount point away gets an `exec` running
+/// `rmdir` after the mount: Puppet's `file` with `ensure => absent` does
+/// nothing on a directory without `force`, and with it deletes recursively
+/// (decision 0099).
+#[test]
+fn a_forced_absent_mount_removes_the_point_with_rmdir() {
+    let site = manifest(
+        "    - id: data\n      type: mount\n      state: absent\n      params:\n        path: /srv/data\n        force: true\n",
+    );
+    let squeezed = site.split_whitespace().collect::<Vec<_>>().join(" ");
+    for line in [
+        "mount { 'data': ensure => absent,",
+        "exec { 'data':",
+        "command => \"rmdir '/srv/data'\",",
+        "onlyif => \"test -d '/srv/data'\",",
+        "require => Mount['data'],",
+    ] {
+        assert!(squeezed.contains(line), "{line} in {site}");
+    }
+    assert!(!site.contains("file {"), "{site}");
+}

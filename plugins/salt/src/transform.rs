@@ -487,6 +487,50 @@ fn quiet_secrets(
     Ok(())
 }
 
+/// The state that removes a mount point a document forced away, written after
+/// the state that unmounted it and took its line out of /etc/fstab.
+///
+/// `file.absent` deletes a directory recursively, which would take files the
+/// document never made; `file.pruned` calls the `file.rmdir` module, which
+/// fails on a non-empty directory and leaves it (Salt 3006 and later, which
+/// the page says this target is tested against). The ID is derived, as a
+/// reaction's is, because one state file cannot hold two states under one ID
+/// (decision 0099).
+fn mount_point_removal(r: &Resource) -> Result<Option<State>, CompileError> {
+    if r.r#type != "mount" || native_function(r)?.is_some() {
+        return Ok(None);
+    }
+    let m = meridian_sdk::schema::mount(r).map_err(|e| CompileError {
+        target: NAME.to_owned(),
+        ..e
+    })?;
+    if !m.force {
+        return Ok(None);
+    }
+    Ok(Some(State {
+        id: mount_point_id(&r.id),
+        module: "file".to_owned(),
+        function: "pruned".to_owned(),
+        args: vec![("name".to_owned(), Value::String(m.path.clone()))],
+        require: vec![Reference {
+            module: "mount".to_owned(),
+            id: r.id.clone(),
+        }],
+        watch: Vec::new(),
+        onchanges: Vec::new(),
+        when: r.runtime_when.clone(),
+        native: false,
+        resource_id: r.id.clone(),
+        pos: r.pos.clone(),
+    }))
+}
+
+/// The ID of the state that removes a forced mount point. Derived from the
+/// resource's own ID, so it cannot collide with another resource's.
+fn mount_point_id(resource: &str) -> String {
+    format!("remove mount point {resource}")
+}
+
 /// A `mount`: `mount.mounted`, or `mount.unmounted` with `persist: true`
 /// for `absent`, which also takes its line out of /etc/fstab. Salt has no
 /// state that keeps the line while the filesystem stays unmounted.
@@ -682,6 +726,9 @@ pub(crate) fn transform(graph: &ResourceGraph) -> Result<(Sls, Vec<Warning>), Co
             ..e
         })?;
         states.push(state_for(resource, &resource.state, Some(&mut warnings))?);
+        if let Some(removal) = mount_point_removal(resource)? {
+            states.push(removal);
+        }
     }
     let reactions = notifications(graph, &mut states)?;
     Ok((

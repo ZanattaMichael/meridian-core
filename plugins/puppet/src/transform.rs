@@ -324,6 +324,9 @@ pub(crate) fn transform(graph: &ResourceGraph) -> Result<Manifest, CompileError>
             resources.push(point);
         }
         resources.push(declaration);
+        if let Some(removal) = mount_removal(resource)? {
+            resources.push(removal);
+        }
     }
     let mut notify = notifications(graph, &resources)?;
     for declaration in &mut resources {
@@ -611,6 +614,48 @@ fn mount_point(r: &Resource, d: &Declaration) -> Option<Declaration> {
         resource_id: r.id.clone(),
         pos: r.pos.clone(),
     })
+}
+
+/// The `exec` that removes a mount point a document forced away, after the
+/// mount itself.
+///
+/// A `file` with `ensure => absent` does nothing on a directory unless it also
+/// carries `force => true`, and then it is `FileUtils.rmtree`, which deletes
+/// whatever the point holds; a path such as `/srv` may hold files the document
+/// never made. Puppet's `exec` running `rmdir` is the removal that fails on a
+/// non-empty point and leaves it, which is the shape every other target here
+/// gives `force` (decision 0099).
+fn mount_removal(r: &Resource) -> Result<Option<Declaration>, CompileError> {
+    if r.r#type != "mount" || native_type(r)?.is_some() {
+        return Ok(None);
+    }
+    let m = meridian_sdk::schema::mount(r).map_err(|e| CompileError {
+        target: NAME.to_owned(),
+        ..e
+    })?;
+    if !m.force {
+        return Ok(None);
+    }
+    let text = |s: &str| Attr::Value(Value::String(s.to_owned()));
+    Ok(Some(Declaration {
+        r#type: "exec".to_owned(),
+        title: r.id.clone(),
+        attrs: BTreeMap::from([
+            ("command".to_owned(), text(&format!("rmdir '{}'", m.path))),
+            // `rmdir` is not an absolute path, so Puppet requires the search
+            // path, and a point that is already gone is not an error.
+            ("path".to_owned(), text("/usr/bin:/bin:/usr/sbin:/sbin")),
+            ("onlyif".to_owned(), text(&format!("test -d '{}'", m.path))),
+        ]),
+        require: vec![Reference {
+            r#type: "mount".to_owned(),
+            title: r.id.clone(),
+        }],
+        notify: Vec::new(),
+        native: false,
+        resource_id: r.id.clone(),
+        pos: r.pos.clone(),
+    }))
 }
 
 /// A `packageRepository`: a yum repository is Puppet's `yumrepo`. Puppet
