@@ -1,0 +1,24 @@
+# A composite the module ships. A project uses it as
+# `composite: acme/hardening::login_banner`.
+apiVersion: meridian/v1
+kind: Composite
+metadata:
+  name: login_banner
+spec:
+  parameters:
+    owner:
+      type: string
+  functions:
+    banner:
+      from: acme/hardening::banner
+  resources:
+    - id: motd
+      type: file
+      params:
+        path: /etc/motd
+        content: ${{ banner(param.owner) }}
+    - id: issue_net
+      type: file
+      params:
+        path: /etc/issue.net
+        content: ${{ banner(param.owner) }}

@@ -733,6 +733,7 @@ fn field_json(field: &Field, depth: usize) -> Value {
         Type::StringList => ("list of strings", None),
         Type::StringMap => ("mapping of strings", None),
         Type::Params => ("mapping; its keys belong to the resource type", None),
+        Type::Values => ("mapping, or one expression that gives one", None),
         Type::Enum(choices) => (
             "one of",
             Some(Value::Array(

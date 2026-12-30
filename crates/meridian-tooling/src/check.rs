@@ -122,6 +122,8 @@ pub struct Parsed {
     pub errors: Vec<Diagnostic>,
     /// The file's `Definitions` documents.
     pub definitions: Vec<meridian_ir::Definitions>,
+    /// The file's `Composite` documents.
+    pub composites: Vec<meridian_ir::Composite>,
 }
 
 /// Whether text looks like it holds a Meridian document: some line gives an
@@ -164,18 +166,21 @@ impl Parsed {
             docs: Vec::new(),
             errors: Vec::new(),
             definitions: Vec::new(),
+            composites: Vec::new(),
         };
         if !meridian {
             return parsed;
         }
         if parsed.file.json {
             match meridian_ir::parse_all(&source.name, source.text.as_bytes()) {
-                Ok((docs, definitions)) => {
-                    parsed.docs = docs
+                Ok(stream) => {
+                    parsed.docs = stream
+                        .documents
                         .into_iter()
                         .map(|doc| ParsedDoc { index: 0, doc })
                         .collect();
-                    parsed.definitions = definitions;
+                    parsed.definitions = stream.definitions;
+                    parsed.composites = stream.composites;
                 }
                 Err(errors) => {
                     let syntax =
@@ -202,11 +207,15 @@ impl Parsed {
                 text.push('\n');
             }
             match meridian_ir::parse_all(&source.name, text.as_bytes()) {
-                Ok((docs, definitions)) => {
-                    parsed
-                        .docs
-                        .extend(docs.into_iter().map(|doc| ParsedDoc { index, doc }));
-                    parsed.definitions.extend(definitions);
+                Ok(stream) => {
+                    parsed.docs.extend(
+                        stream
+                            .documents
+                            .into_iter()
+                            .map(|doc| ParsedDoc { index, doc }),
+                    );
+                    parsed.definitions.extend(stream.definitions);
+                    parsed.composites.extend(stream.composites);
                 }
                 Err(errors) => {
                     // Text that is not YAML at all is a syntax error; text
@@ -360,13 +369,86 @@ impl Parsed {
 #[derive(Clone, Debug, Default)]
 pub struct Workspace {
     pub files: Vec<Parsed>,
+    /// What the modules of each project ship, named `<module>::<name>`, by
+    /// the project's directory as a prefix of file names (`""` for every
+    /// file).
+    pub shipped: Vec<(String, meridian_ir::shipped::Shipped)>,
+}
+
+/// The directory of the project a file belongs to: the nearest one above it
+/// holding a `meridian.yaml`.
+pub fn project_of(file: &std::path::Path) -> Option<std::path::PathBuf> {
+    file.ancestors()
+        .skip(1)
+        .find(|dir| dir.join(meridian_module::MANIFEST_FILE).is_file())
+        .map(std::path::Path::to_path_buf)
+}
+
+/// What the pinned modules of the project at `dir` ship. A project with no
+/// modules, or whose modules are not installed, ships nothing here; the
+/// documents that name something then say it is unknown.
+pub fn shipped_in(dir: &std::path::Path) -> meridian_ir::shipped::Shipped {
+    if !dir.join(meridian_module::MANIFEST_FILE).is_file() {
+        return meridian_ir::shipped::Shipped::default();
+    }
+    let state_dir = dir.join(".meridian");
+    let project = meridian_module::Project {
+        dir,
+        state_dir: &state_dir,
+        core_version: env!("CARGO_PKG_VERSION"),
+        signatures: &meridian_module::NO_SIGNATURES,
+    };
+    let mut roots: Vec<(String, std::path::PathBuf)> = meridian_module::Modules::load(&project)
+        .map(|modules| {
+            modules
+                .roots()
+                .map(|(n, p)| (n.to_owned(), p.to_path_buf()))
+                .collect()
+        })
+        .unwrap_or_default();
+    // A module's own files use what it ships.
+    if let Ok(manifest) = meridian_module::Manifest::load(dir) {
+        if dir.join("composites").is_dir() || dir.join("functions").is_dir() {
+            roots.push((manifest.name, dir.to_path_buf()));
+        }
+    }
+    meridian_ir::shipped::load(&roots).unwrap_or_default()
 }
 
 impl Workspace {
     pub fn new(sources: &[Source]) -> Workspace {
         Workspace {
             files: sources.iter().map(Parsed::new).collect(),
+            shipped: Vec::new(),
         }
+    }
+
+    /// The workspace, knowing what the modules of the project at `dir`
+    /// ship: `dir` is a prefix of the names of the project's files, `""`
+    /// for every file.
+    pub fn with_shipped(
+        mut self,
+        dir: impl Into<String>,
+        shipped: meridian_ir::shipped::Shipped,
+    ) -> Workspace {
+        let mut dir = dir.into();
+        if !dir.is_empty() && !dir.ends_with('/') {
+            dir.push('/');
+        }
+        self.shipped.push((dir, shipped));
+        self
+    }
+
+    /// What the modules of the project a file belongs to ship.
+    fn shipped_for(&self, name: &str) -> &meridian_ir::shipped::Shipped {
+        static NONE: std::sync::OnceLock<meridian_ir::shipped::Shipped> =
+            std::sync::OnceLock::new();
+        self.shipped
+            .iter()
+            .filter(|(dir, _)| name.starts_with(dir.as_str()))
+            .max_by_key(|(dir, _)| dir.len())
+            .map(|(_, s)| s)
+            .unwrap_or_else(|| NONE.get_or_init(Default::default))
     }
 
     pub fn file(&self, name: &str) -> Option<&Parsed> {
@@ -398,8 +480,11 @@ impl Workspace {
                 documents.push(doc.doc.clone());
             }
         }
-        // A mistake in the shared declarations is reported by `shared`.
+        // A mistake in the shared declarations or a composite is reported by
+        // `shared`.
+        let _ = meridian_ir::shipped::apply(self.shipped_for(name), &mut documents);
         let _ = meridian_ir::definitions::apply(&self.definitions_for(name), &mut documents);
+        let _ = meridian_ir::composites::attach(&self.composites_for(name), &mut documents);
         Bundle::new(documents)
     }
 
@@ -414,6 +499,26 @@ impl Workspace {
             .collect()
     }
 
+    /// The `Composite` documents a file's documents may use: those of the
+    /// files in its directory.
+    pub fn composites_for(&self, name: &str) -> Vec<meridian_ir::Composite> {
+        let here = dir_of(name);
+        self.files
+            .iter()
+            .filter(|f| dir_of(&f.name) == here)
+            .flat_map(|f| f.composites.iter().cloned())
+            .map(|mut c| {
+                // A mistake in what it takes in is reported by `attach`.
+                let _ = meridian_ir::shipped::apply_composites(
+                    self.shipped_for(name),
+                    std::slice::from_mut(&mut c),
+                );
+                c
+            })
+            .chain(self.shipped_for(name).composites.iter().cloned())
+            .collect()
+    }
+
     /// What is wrong with the shared declarations as a file's documents
     /// read them: a mistake in a `Definitions` document, or a document that
     /// sets a `final` one again.
@@ -422,10 +527,20 @@ impl Workspace {
             .file(name)
             .map(|f| f.docs.iter().map(|d| d.doc.clone()).collect())
             .unwrap_or_default();
-        match meridian_ir::definitions::apply(&self.definitions_for(name), &mut own) {
-            Ok(_) => Vec::new(),
-            Err(errors) => errors.into_iter().filter(|e| e.pos.file == name).collect(),
+        let mut found: Vec<meridian_ir::Error> =
+            match meridian_ir::shipped::apply(self.shipped_for(name), &mut own) {
+                Ok(()) => Vec::new(),
+                Err(errors) => errors.into_iter().collect(),
+            };
+        if let Err(errors) = meridian_ir::definitions::apply(&self.definitions_for(name), &mut own)
+        {
+            found.extend(errors);
         }
+        if let Err(errors) = meridian_ir::composites::attach(&self.composites_for(name), &mut own) {
+            found.extend(errors);
+        }
+        found.retain(|e| e.pos.file == name);
+        found
     }
 
     /// The Infrastructure documents of every file but `name`, those in the
@@ -623,7 +738,13 @@ fn schema_problems(file: &Parsed, parsed: &ParsedDoc, catalog: &Catalog) -> Vec<
         .iter()
         .map(|r| (r.id.as_str(), r.r#type.as_str()))
         .collect();
-    for r in doc.resources() {
+    // An instance of a composite has no type: its resources are checked
+    // once it is expanded, when the document compiles.
+    for r in doc
+        .resources()
+        .iter()
+        .filter(|r| r.composite.is_empty() && r.include.is_empty())
+    {
         let at = |sub: &str| file.resource_span(parsed.index, &r.id, sub);
         let Some(schema) = target.resource(&r.r#type) else {
             out.push(problem(
@@ -991,6 +1112,14 @@ fn without_conditions(doc: &Document) -> Document {
     doc
 }
 
+/// Whether a document holds an instance of a composite or an `include`,
+/// which only resolving expands.
+fn has_instances(doc: &Document) -> bool {
+    doc.resources()
+        .iter()
+        .any(|r| !r.composite.is_empty() || !r.include.is_empty())
+}
+
 fn compile(file: &Parsed, parsed: &ParsedDoc, bundle: &Bundle, env: &Env<'_>) -> Vec<Diagnostic> {
     let index = parsed.index;
     let mut out = Vec::new();
@@ -1009,7 +1138,14 @@ fn compile(file: &Parsed, parsed: &ParsedDoc, bundle: &Bundle, env: &Env<'_>) ->
     let empty = Data::new();
     let data = env.data.unwrap_or(&empty);
     let mut compilable = true;
-    let resolved = match meridian_ir::resolve(&parsed.doc, data) {
+    // The bundle's copy holds what the run reads in beside the document:
+    // shared declarations and the composites it uses.
+    let source = bundle
+        .documents
+        .iter()
+        .find(|d| d.position() == parsed.doc.position() && d.name() == parsed.doc.name())
+        .unwrap_or(&parsed.doc);
+    let resolved = match meridian_ir::resolve(source, data) {
         Ok(Resolution::Kept { document, .. }) => *document,
         Ok(Resolution::Skipped { .. }) => return out,
         Err(e) if env.data.is_some() => {
@@ -1022,8 +1158,8 @@ fn compile(file: &Parsed, parsed: &ParsedDoc, bundle: &Bundle, env: &Env<'_>) ->
             )]
         }
         Err(_) => {
-            compilable = !file.interpolates(index);
-            without_conditions(&parsed.doc)
+            compilable = !file.interpolates(index) && !has_instances(source);
+            without_conditions(source)
         }
     };
     let doc = &resolved;

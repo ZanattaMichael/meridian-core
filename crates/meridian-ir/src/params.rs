@@ -630,6 +630,7 @@ pub fn problems(parameters: &BTreeMap<String, Value>) -> Vec<(String, String)> {
 
 /// What the run was given for parameters, as the command line keeps it in
 /// the data.
+#[derive(Clone, Debug, Default)]
 pub struct Given {
     /// `--param`, by name.
     pub text: BTreeMap<String, Value>,
@@ -637,6 +638,11 @@ pub struct Given {
     pub env: BTreeMap<String, Value>,
     /// Each `--param-file`, merged in order, by name.
     pub file: BTreeMap<String, Value>,
+    /// A composite instance's `with`, by name: typed, and the one source a
+    /// sensitive parameter may be given by.
+    pub with: BTreeMap<String, Value>,
+    /// Whether `with` is the only source, as it is for a composite.
+    pub only_with: bool,
 }
 
 /// Reads what the run was given for parameters from Meridian's own key in
@@ -653,6 +659,8 @@ pub fn given(meridian: Option<&Value>) -> Given {
         text: part(FROM_TEXT),
         env: part(FROM_ENV),
         file: part(FROM_FILE),
+        with: BTreeMap::new(),
+        only_with: false,
     }
 }
 
@@ -692,6 +700,16 @@ pub fn values(
     scope: &Scope,
     place: &Place<'_>,
 ) -> Result<BTreeMap<String, Value>, Vec<(String, String)>> {
+    values_given(parameters, given(meridian), scope, place)
+}
+
+/// [`values`], from what is given.
+pub fn values_given(
+    parameters: &BTreeMap<String, Value>,
+    given: Given,
+    scope: &Scope,
+    place: &Place<'_>,
+) -> Result<BTreeMap<String, Value>, Vec<(String, String)>> {
     let mut problems = Vec::new();
     let mut declared = BTreeMap::new();
     for (name, value) in parameters {
@@ -705,7 +723,13 @@ pub fn values(
     if !problems.is_empty() {
         return Err(problems);
     }
-    let Given { text, env, file } = given(meridian);
+    let Given {
+        text,
+        env,
+        file,
+        with,
+        only_with,
+    } = given;
     let mut out: BTreeMap<String, Value> = BTreeMap::new();
     let mut waiting: Vec<(&String, &Param)> = Vec::new();
     for (name, p) in &declared {
@@ -716,7 +740,8 @@ pub fn values(
             .map(|v| (v, "given by --param"))
             .or_else(|| from_env.map(|v| (v, "given by the environment")));
         let from_file = file.get(name);
-        if p.fixed && (from_text.is_some() || from_file.is_some()) {
+        let from_with = with.get(name);
+        if p.fixed && (from_text.is_some() || from_file.is_some() || from_with.is_some()) {
             problems.push((
                 at.clone(),
                 "is final: it is always its default, and cannot be given".to_owned(),
@@ -734,6 +759,7 @@ pub fn values(
             continue;
         }
         let given = match (from_text, from_file) {
+            _ if from_with.is_some() => from_with.map(|v| (v.clone(), "given by with")),
             (Some((Value::String(t), by)), _) => match p.from_text(t) {
                 Ok(v) => Some((v, by)),
                 Err(why) => {
@@ -754,6 +780,12 @@ pub fn values(
                 } else {
                     problems.extend(found.into_iter().map(|(a, w)| (a, format!("{w} ({by})"))));
                 }
+            }
+            None if p.default.is_none() && only_with => {
+                problems.push((
+                    at,
+                    "required, and the instance's with does not give it".to_owned(),
+                ));
             }
             None if p.default.is_none() => {
                 let how = if p.sensitive {

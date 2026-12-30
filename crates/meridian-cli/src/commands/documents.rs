@@ -128,7 +128,26 @@ pub(crate) fn load(
     // not read stops every command, as a document that does not read does.
     find_data_document(files, state_dir)?;
     let files = in_modules(&document_files(files)?, state_dir)?;
-    let mut bundle = meridian_ir::load(&files).map_err(problems)?;
+    // A module's composites and functions, named `<module>::<name>`; the
+    // modules are opened only when a document names one.
+    let roots = || -> Result<Vec<(String, PathBuf)>, String> {
+        let modules =
+            meridian_module::Modules::load(&project(state_dir)).map_err(|e| e.to_string())?;
+        warn_about_modules(modules.warnings());
+        let mut roots: Vec<(String, PathBuf)> = modules
+            .roots()
+            .map(|(name, root)| (name.to_owned(), root.to_path_buf()))
+            .collect();
+        // A module's own documents and tests use what it ships.
+        let here = Path::new(".");
+        if here.join("composites").is_dir() || here.join("functions").is_dir() {
+            if let Ok(manifest) = meridian_module::Manifest::load(here) {
+                roots.push((manifest.name, here.to_path_buf()));
+            }
+        }
+        Ok(roots)
+    };
+    let mut bundle = meridian_ir::load_with(&files, &roots).map_err(problems)?;
     if !allow_teardown {
         let before = bundle.documents.len();
         bundle.documents.retain(|doc| {
@@ -477,6 +496,7 @@ pub(crate) fn attach_teardowns(
         // Read as `load` read it: with the run's shared declarations.
         let documents = match meridian_ir::parse_file(file).map(|mut documents| {
             let _ = meridian_ir::definitions::apply(&bundle.definitions, &mut documents);
+            let _ = meridian_ir::composites::attach(&bundle.composites, &mut documents);
             documents
         }) {
             Ok(documents) => documents,

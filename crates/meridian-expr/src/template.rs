@@ -381,6 +381,12 @@ impl Template {
 const REFERENCE: &str = concat!("$", "{");
 const ESCAPED: &str = concat!("$$", "{");
 
+/// A value made literal, as a placed one is: no text in it opens a
+/// reference, an interpolation or one of the tool's own expressions.
+pub fn literal_value(value: Value, rules: &[PlacedEscape]) -> Value {
+    escape(value, rules)
+}
+
 /// Makes every reference opening in a placed value literal, however deep,
 /// and every opening of the target's own with it.
 fn escape(value: Value, rules: &[PlacedEscape]) -> Value {

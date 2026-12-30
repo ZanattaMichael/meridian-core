@@ -164,6 +164,18 @@ pub struct Resource {
     /// which the tool takes under management instead of creating it. Empty
     /// for a resource that is created as usual.
     pub adopt: String,
+    /// `composite`: the [`Composite`] this resource is an instance of, used
+    /// in place of `type` and `params`. A resolved document holds none.
+    pub composite: String,
+    /// `with`: the composite's parameters, for an instance: a mapping, or
+    /// one expression that gives one.
+    pub with: Option<Value>,
+    /// `include`: an expression giving a list of resources, placed here.
+    /// The entry has no other field. A resolved document holds none.
+    pub include: String,
+    /// Whether the resource came from an `include`: its values are data,
+    /// placed literally, never read as interpolations or references.
+    pub included: bool,
     /// Position in the document's declaration order. It is the sole tiebreak
     /// for topological sort, so downstream ordering never depends on anything
     /// but what the author wrote.
@@ -425,6 +437,10 @@ pub struct InfrastructureSpec {
     pub credentials: Vec<Credential>,
     /// `spec.requires`: what must be true of the run (plan 9.6).
     pub requires: BTreeMap<String, Value>,
+    /// The composites the document's resources are instances of, by name,
+    /// with those they use in turn: read in when the run is loaded, not
+    /// written in the document.
+    pub composites: BTreeMap<String, Composite>,
     /// `spec.endpoint`: the cloud the document provisions in, and the
     /// credential it is reached as.
     pub endpoint: Option<Endpoint>,
@@ -476,6 +492,10 @@ pub struct ResourceSetSpec {
     pub credentials: Vec<Credential>,
     /// `spec.requires`: what must be true of the run (plan 9.6).
     pub requires: BTreeMap<String, Value>,
+    /// The composites the document's resources are instances of, by name,
+    /// with those they use in turn: read in when the run is loaded, not
+    /// written in the document.
+    pub composites: BTreeMap<String, Composite>,
     pub target_host: Option<TargetHost>,
     /// `spec.endpoint`: the cloud or cluster the document is applied to,
     /// and the credential it is reached as, for a target that reaches no
@@ -580,6 +600,22 @@ impl Document {
         match self {
             Document::Infrastructure(d) => &d.spec.functions,
             Document::ResourceSet(d) => &d.spec.functions,
+        }
+    }
+
+    /// `spec.functions`, to change.
+    pub fn functions_mut(&mut self) -> &mut BTreeMap<String, Value> {
+        match self {
+            Document::Infrastructure(d) => &mut d.spec.functions,
+            Document::ResourceSet(d) => &mut d.spec.functions,
+        }
+    }
+
+    /// The composites the document's resources use, by name.
+    pub fn composites(&self) -> &BTreeMap<String, Composite> {
+        match self {
+            Document::Infrastructure(d) => &d.spec.composites,
+            Document::ResourceSet(d) => &d.spec.composites,
         }
     }
 
@@ -726,5 +762,23 @@ pub struct Definitions {
     /// The declarations marked `final`, as (kind, name): `parameter`,
     /// `function`, `variable`, `condition`, `secret` or `credential`.
     pub finals: std::collections::BTreeSet<(&'static str, String)>,
+    pub pos: Position,
+}
+
+/// A `kind: Composite` document: a named group of resources with
+/// parameters, used inside a document as if it were one resource (plan 8,
+/// issue 448 part 5).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Composite {
+    /// `metadata.name`, which an instance names in `composite:`.
+    pub name: String,
+    /// `spec.targets`: the targets it can be used with; empty for any.
+    pub targets: Vec<String>,
+    /// `spec.parameters`, given by an instance's `with`.
+    pub parameters: BTreeMap<String, Value>,
+    /// `spec.functions`, its own.
+    pub functions: BTreeMap<String, Value>,
+    /// `spec.resources`.
+    pub resources: Vec<Resource>,
     pub pos: Position,
 }

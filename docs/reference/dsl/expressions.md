@@ -334,6 +334,7 @@ spec:
 | `args` | the arguments' names, at most 16. Not `data`, `param`, `var`, `cond`, `secret`, `meridian` or `each` |
 | `result` | one expression, written bare, over the arguments, `data`, `param`, `meridian` and other functions. Not `var`, `cond`, `secret` or `each`: pass them in as arguments |
 | `description` | shown by [`meridian describe`](../cli.md#describe) |
+| `from` | in place of the others: a function a module ships, as `{from: acme/web::port_files}`. See [what a module ships](../modules.md#composites-and-functions-a-module-ships) |
 
 | Rule | |
 |---|---|

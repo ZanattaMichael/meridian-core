@@ -1,0 +1,12 @@
+# Functions the module ships. A document takes one in as
+# `banner: {from: acme/hardening::banner}`.
+apiVersion: meridian/v1
+kind: Definitions
+metadata:
+  name: acme-hardening-functions
+spec:
+  functions:
+    banner:
+      args:
+        - owner
+      result: "format('Authorised use only. Owner: %s\n', owner)"

@@ -1170,10 +1170,11 @@ fn examples() -> Vec<(String, String)> {
             // A document that decides by `when` needs its data and the
             // condition stage before a tree can be built; `examples.rs`
             // compiles those through the command, with their data.
-            if text
-                .lines()
-                .any(|line| line.trim_start().starts_with("when:"))
-            {
+            if text.lines().any(|line| {
+                let line = line.trim_start();
+                // `include` is decided while resolving, as `when` is.
+                line.starts_with("when:") || line.starts_with("- include:")
+            }) {
                 continue;
             }
             // So does one that interpolates: its values are worked out from

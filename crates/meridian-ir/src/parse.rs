@@ -17,16 +17,28 @@ pub const DATA_KIND: &str = "Data";
 /// shares (decision 0100).
 pub const DEFINITIONS_KIND: &str = "Definitions";
 
+/// The kind of a document that names a group of resources with parameters,
+/// used in a document as one resource (issue 448 part 5).
+pub const COMPOSITE_KIND: &str = "Composite";
+
+/// What a stream holds: the documents that compile, and those the run reads
+/// beside them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stream {
+    pub documents: Vec<Document>,
+    pub definitions: Vec<Definitions>,
+    pub composites: Vec<Composite>,
+}
+
 /// Reads `path` and parses every document it contains. The file extension is
 /// not trusted: the content decides between JSON and YAML.
 pub fn parse_file(path: impl AsRef<Path>) -> Result<Vec<Document>, ErrorList> {
-    parse_file_all(path).map(|(documents, _)| documents)
+    parse_file_all(path).map(|stream| stream.documents)
 }
 
-/// [`parse_file`], with the file's `Definitions` documents as well.
-pub fn parse_file_all(
-    path: impl AsRef<Path>,
-) -> Result<(Vec<Document>, Vec<Definitions>), ErrorList> {
+/// [`parse_file`], with the file's `Definitions` and `Composite` documents
+/// as well.
+pub fn parse_file_all(path: impl AsRef<Path>) -> Result<Stream, ErrorList> {
     let path = path.as_ref();
     let name = path.to_string_lossy();
     match std::fs::read(path) {
@@ -44,12 +56,13 @@ pub fn parse_file_all(
 /// diagnostics. A YAML stream may hold several `---`-separated documents; a
 /// JSON stream may be one object or a top-level array of objects.
 pub fn parse(name: &str, data: &[u8]) -> Result<Vec<Document>, ErrorList> {
-    parse_all(name, data).map(|(documents, _)| documents)
+    parse_all(name, data).map(|stream| stream.documents)
 }
 
-/// [`parse`], with the stream's `Definitions` documents as well, which hold
-/// declarations every document of the run shares (decision 0100).
-pub fn parse_all(name: &str, data: &[u8]) -> Result<(Vec<Document>, Vec<Definitions>), ErrorList> {
+/// [`parse`], with the stream's `Definitions` documents, which hold
+/// declarations every document of the run shares (decision 0100), and its
+/// `Composite` documents.
+pub fn parse_all(name: &str, data: &[u8]) -> Result<Stream, ErrorList> {
     let text = match std::str::from_utf8(data) {
         Ok(text) => text.strip_prefix('\u{feff}').unwrap_or(text),
         Err(e) => {
@@ -72,6 +85,7 @@ pub fn parse_all(name: &str, data: &[u8]) -> Result<(Vec<Document>, Vec<Definiti
     let mut errs = ErrorList::new();
     let mut docs = Vec::with_capacity(roots.len());
     let mut definitions = Vec::new();
+    let mut composites = Vec::new();
     for (doc_idx, root) in roots.iter().enumerate() {
         let mut d = Decoder {
             file: name,
@@ -80,6 +94,7 @@ pub fn parse_all(name: &str, data: &[u8]) -> Result<(Vec<Document>, Vec<Definiti
             errs: ErrorList::new(),
             finals: BTreeSet::new(),
             definitions: None,
+            composite: None,
         };
         let doc = d.document(root);
         if !d.errs.is_empty() {
@@ -88,8 +103,13 @@ pub fn parse_all(name: &str, data: &[u8]) -> Result<(Vec<Document>, Vec<Definiti
         }
         docs.extend(doc);
         definitions.extend(d.definitions);
+        composites.extend(d.composite);
     }
-    errs.finish((docs, definitions))
+    errs.finish(Stream {
+        documents: docs,
+        definitions,
+        composites,
+    })
 }
 
 /// Parses a free-form YAML or JSON document, such as a hierarchy data layer,
@@ -117,6 +137,7 @@ pub fn parse_value(name: &str, data: &[u8]) -> Result<Value, ErrorList> {
         errs: ErrorList::new(),
         finals: BTreeSet::new(),
         definitions: None,
+        composite: None,
     };
     if roots.len() > 1 {
         d.doc_idx = 1;
@@ -161,6 +182,7 @@ pub fn parse_stream(name: &str, data: &[u8]) -> Result<Vec<Value>, ErrorList> {
             errs: ErrorList::new(),
             finals: BTreeSet::new(),
             definitions: None,
+            composite: None,
         };
         values.push(d.value(root, ""));
         errs.extend(d.errs);
@@ -266,6 +288,8 @@ struct Decoder<'a> {
     finals: BTreeSet<(&'static str, String)>,
     /// A `Definitions` document, when that is what was read.
     definitions: Option<Definitions>,
+    /// A `Composite` document, when that is what was read.
+    composite: Option<Composite>,
 }
 
 impl Decoder<'_> {
@@ -406,6 +430,10 @@ impl Decoder<'_> {
             self.definitions = Some(self.definitions_document(root, pos));
             return None;
         }
+        if kind == COMPOSITE_KIND && unsupported.is_none() {
+            self.composite = Some(self.composite_document(root, pos));
+            return None;
+        }
         let kind = match (api_version.as_str(), kind.as_str()) {
             ("", _) => Err(("apiVersion", "missing required field".to_owned())),
             (_, _) if unsupported.is_some() => Err((
@@ -450,6 +478,7 @@ impl Decoder<'_> {
                     secrets: self.secrets(f.get("secrets"), &pos),
                     credentials: self.credentials(f.get("credentials"), &pos),
                     requires: self.value_map(f.get("requires"), "spec.requires"),
+                    composites: BTreeMap::new(),
                     endpoint: self.endpoint(f.get("endpoint"), &pos),
                     settings: self.value_map(f.get("settings"), "spec.settings"),
                     imports: self.imports(f.get("imports"), &pos),
@@ -476,6 +505,7 @@ impl Decoder<'_> {
                     secrets: self.secrets(f.get("secrets"), &pos),
                     credentials: self.credentials(f.get("credentials"), &pos),
                     requires: self.value_map(f.get("requires"), "spec.requires"),
+                    composites: BTreeMap::new(),
                     target_host: self.target_host(f.get("targetHost"), &pos),
                     endpoint: self.endpoint(f.get("endpoint"), &pos),
                     settings: self.value_map(f.get("settings"), "spec.settings"),
@@ -543,6 +573,29 @@ impl Decoder<'_> {
         Definitions {
             finals,
             ..definitions
+        }
+    }
+
+    /// A `Composite` document (issue 448 part 5).
+    fn composite_document(&mut self, root: &Node, pos: Position) -> Composite {
+        let top = self.fields(Some(root), "", &schema::COMPOSITE.names());
+        let metadata = self.metadata(top.get("metadata"));
+        let f = self.fields(top.get("spec"), "spec", &schema::COMPOSITE_SPEC.names());
+        let mut targets = Vec::new();
+        for (i, item) in self
+            .list(f.get("targets"), "spec.targets")
+            .iter()
+            .enumerate()
+        {
+            targets.push(self.string(Some(item), &format!("spec.targets[{i}]")));
+        }
+        Composite {
+            name: metadata.name,
+            targets,
+            parameters: self.value_map(f.get("parameters"), "spec.parameters"),
+            functions: self.value_map(f.get("functions"), "spec.functions"),
+            resources: self.resources(f.get("resources"), &pos),
+            pos,
         }
     }
 
@@ -697,6 +750,13 @@ impl Decoder<'_> {
                 runtime_when: self.string(f.get("runtimeWhen"), &join(&path, "runtimeWhen")),
                 for_each: self.string(f.get("forEach"), &join(&path, "forEach")),
                 adopt: self.string(f.get("adopt"), &join(&path, "adopt")),
+                composite: self.string(f.get("composite"), &join(&path, "composite")),
+                with: match f.get("with") {
+                    Some(node) if !node.is_null() => Some(self.value(node, &join(&path, "with"))),
+                    _ => None,
+                },
+                include: self.string(f.get("include"), &join(&path, "include")),
+                included: false,
                 index,
                 pos,
             });

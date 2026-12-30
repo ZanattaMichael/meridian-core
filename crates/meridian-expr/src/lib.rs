@@ -37,7 +37,7 @@ pub use eval::MAX_FUNCTION_CALLS;
 pub use files::{MAX_FILE_BYTES, MAX_TEMPLATE_DEPTH, MAX_TEMPLATE_OUTPUT};
 pub use funcs::{function, function_names, functions, version_satisfies, FunctionInfo};
 use parse::Node;
-pub use template::{has_interpolation, Template};
+pub use template::{has_interpolation, literal_value, Template};
 
 /// A parsed expression. Parsing checks the grammar; [`Expr::check`] checks
 /// the names against what a place allows; [`Expr::eval`] decides it.

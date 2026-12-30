@@ -510,7 +510,17 @@ fn workspace(files: &[(PathBuf, String)]) -> Workspace {
         .iter()
         .map(|(path, text)| Source::new(path.to_string_lossy(), text))
         .collect();
-    Workspace::new(&sources)
+    // What the modules of each file's project ship.
+    let projects: std::collections::BTreeSet<PathBuf> = files
+        .iter()
+        .filter_map(|(path, _)| meridian_tooling::check::project_of(path))
+        .collect();
+    let mut workspace = Workspace::new(&sources);
+    for dir in projects {
+        let shipped = meridian_tooling::check::shipped_in(&dir);
+        workspace = workspace.with_shipped(dir.to_string_lossy(), shipped);
+    }
+    workspace
 }
 
 fn to_json(d: &Diagnostic) -> serde_json::Value {

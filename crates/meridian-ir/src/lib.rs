@@ -7,10 +7,12 @@
 //! validation pass reports every problem it found, not only the first.
 
 mod api;
+pub mod composites;
 mod condition;
 pub mod definitions;
 mod error;
 pub mod functions;
+pub mod include;
 mod migrate;
 mod node;
 pub mod params;
@@ -19,6 +21,7 @@ pub mod requires;
 mod resolve;
 mod retarget;
 pub mod schema;
+pub mod shipped;
 mod teardown;
 mod types;
 mod validate;
@@ -29,8 +32,8 @@ pub use error::{Error, ErrorList, Position};
 pub use meridian_value::{canonical_map, PlacedEscape, Value};
 pub use migrate::{migrate, Decisions, MigrateError, Migrated, Step, STEPS};
 pub use parse::{
-    parse, parse_all, parse_file, parse_file_all, parse_stream, parse_value, DATA_KIND,
-    DEFINITIONS_KIND,
+    parse, parse_all, parse_file, parse_file_all, parse_stream, parse_value, Stream,
+    COMPOSITE_KIND, DATA_KIND, DEFINITIONS_KIND,
 };
 pub use resolve::{
     check_run_id, resolve, resolve_for, resolve_with, resolved_labels, set_run_id, Removed,
@@ -43,15 +46,16 @@ pub use teardown::{
     TARGETS as TEARDOWN_TARGETS,
 };
 pub use types::{
-    cluster_outputs, Credential, Definitions, Dependency, Document, Endpoint, IfMissing, Import,
-    Infrastructure, InfrastructureSpec, Kind, Metadata, Notification, Output, Resource,
+    cluster_outputs, Composite, Credential, Definitions, Dependency, Document, Endpoint, IfMissing,
+    Import, Infrastructure, InfrastructureSpec, Kind, Metadata, Notification, Output, Resource,
     ResourceSet, ResourceSetSpec, Secret, TargetHost, API_VERSION_V1, CREDENTIAL_FROM_AMBIENT,
     ENDPOINT_FROM_INFRASTRUCTURE, ENDPOINT_TYPE_CLOUD, ENDPOINT_TYPE_CLUSTER, ENDPOINT_TYPE_HYPERV,
     ENDPOINT_TYPE_VCENTER, IMPORT_FROM_ARTIFACT, IMPORT_FROM_OUTPUT, NOTIFY_ON_CHANGED,
     TARGET_HOST_FROM_INFRASTRUCTURE, TARGET_HOST_FROM_INLINE,
 };
 pub use validate::{
-    endpoint_credential_types, endpoint_takes_server, is_document_name, load, secret_reference,
-    validate, Bundle, CLOUD_CREDENTIAL_TYPES, CLUSTER_CREDENTIAL_TYPES, ENDPOINT_TYPES,
-    HOST_CREDENTIAL_TYPES, HYPERV_CREDENTIAL_TYPES, MAX_DOCUMENT_NAME, VCENTER_CREDENTIAL_TYPES,
+    endpoint_credential_types, endpoint_takes_server, is_document_name, load, load_with,
+    secret_reference, validate, Bundle, CLOUD_CREDENTIAL_TYPES, CLUSTER_CREDENTIAL_TYPES,
+    ENDPOINT_TYPES, HOST_CREDENTIAL_TYPES, HYPERV_CREDENTIAL_TYPES, MAX_DOCUMENT_NAME,
+    VCENTER_CREDENTIAL_TYPES,
 };

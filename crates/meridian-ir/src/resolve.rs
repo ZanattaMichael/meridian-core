@@ -433,6 +433,451 @@ pub(crate) fn check_definitions(def: &crate::types::Definitions, errs: &mut Erro
     check(&alone, errs);
 }
 
+/// Checks a `Composite` document on its own: its parameters, functions and
+/// resources as a document's, and that it reads only its parameters, its
+/// own functions, `meridian` and `each`, so it means the same wherever it
+/// is used (plan 8.3).
+pub(crate) fn check_composite(c: &crate::types::Composite, errs: &mut ErrorList) {
+    if c.resources.is_empty() {
+        errs.push(Error::new(
+            c.pos.clone(),
+            "spec.resources",
+            "a composite needs at least one resource",
+        ));
+    }
+    let alone = Document::ResourceSet(crate::types::ResourceSet {
+        api_version: crate::types::API_VERSION_V1.to_owned(),
+        metadata: crate::types::Metadata {
+            name: c.name.clone(),
+            labels: BTreeMap::new(),
+        },
+        spec: crate::types::ResourceSetSpec {
+            parameters: c.parameters.clone(),
+            functions: c.functions.clone(),
+            resources: c.resources.clone(),
+            ..Default::default()
+        },
+        pos: c.pos.clone(),
+    });
+    check(&alone, errs);
+    crate::validate::check_resources(&alone, errs);
+    let outside = |root: &str| -> Option<&'static str> {
+        match root {
+            "data" => Some(
+                "a composite reads only its parameters, its own functions and meridian, so it \
+                 means the same wherever it is used: give the value to it in with",
+            ),
+            "secret" => Some(
+                "a composite reads only its parameters: give the secret to it in with, as a \
+                 sensitive parameter",
+            ),
+            _ => None,
+        }
+    };
+    for (i, r) in c.resources.iter().enumerate() {
+        let path = format!("spec.resources[{i}]");
+        let mut texts: Vec<(String, &str, bool)> = vec![
+            (format!("{path}.id"), &r.id, false),
+            (format!("{path}.state"), &r.state, false),
+            (format!("{path}.adopt"), &r.adopt, false),
+            (format!("{path}.when"), &r.when, true),
+            (format!("{path}.forEach"), &r.for_each, true),
+            (format!("{path}.include"), &r.include, true),
+        ];
+        let mut values: Vec<(String, &Value)> = Vec::new();
+        for (name, value) in &r.params {
+            values.push((format!("{path}.params.{name}"), value));
+        }
+        if let Some(with) = &r.with {
+            values.push((format!("{path}.with"), with));
+        }
+        let mut found: Vec<(String, String)> = Vec::new();
+        for (at, value) in &values {
+            each_text(value, at, &mut |text, at, is_key| {
+                if !is_key {
+                    found.push((at.to_owned(), text.to_owned()));
+                }
+            });
+        }
+        for (at, text) in &found {
+            texts.push((at.clone(), text, false));
+        }
+        for (j, dep) in r.depends_on.iter().enumerate() {
+            texts.push((format!("{path}.dependsOn[{j}].when"), &dep.when, true));
+            if !dep.document.is_empty() {
+                errs.push(Error::new(
+                    dep.pos.clone(),
+                    format!("{path}.dependsOn[{j}].document"),
+                    "a composite's resources depend on each other; give the instance the \
+                     dependsOn on another document",
+                ));
+            }
+        }
+        for (j, n) in r.notifies.iter().enumerate() {
+            texts.push((format!("{path}.notifies[{j}].when"), &n.when, true));
+            if !n.document.is_empty() {
+                errs.push(Error::new(
+                    n.pos.clone(),
+                    format!("{path}.notifies[{j}].document"),
+                    "a composite's resources notify each other; give the instance the \
+                     notifies on another document",
+                ));
+            }
+        }
+        for (at, text, bare) in texts {
+            if text.is_empty() {
+                continue;
+            }
+            let roots: BTreeSet<String> = if bare {
+                match condition(text) {
+                    Ok(expr) => expr.roots().into_iter().collect(),
+                    Err(_) => continue,
+                }
+            } else if has_interpolation(text) {
+                match Template::parse(text) {
+                    Ok(t) => t.reads().into_iter().map(|(root, _)| root).collect(),
+                    Err(_) => continue,
+                }
+            } else {
+                continue;
+            };
+            if let Some(why) = roots.iter().find_map(|root| outside(root)) {
+                errs.push(Error::new(r.pos.clone(), at, why));
+            }
+        }
+    }
+}
+
+/// Per resource, the scope its fields are placed in, when it is not the
+/// document's: an item of a `forEach`, or a resource of a composite.
+type Scopes = BTreeMap<String, Scope>;
+
+/// The scope a composite's resources are placed in: its parameters, its own
+/// functions and `meridian`, and no data, variable, condition or secret of
+/// the document using it. A secret given in `with` still reaches it as a
+/// parameter, held in the run's table.
+fn sealed(
+    c: &crate::types::Composite,
+    data: &Data,
+    secrets: &Secrets,
+    given: BTreeMap<String, Value>,
+    at: &str,
+) -> Result<Scope, (String, String)> {
+    let dir = std::path::Path::new(&c.pos.file)
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_default();
+    let base = scope_with(data, secrets)
+        .with("data", Value::Map(BTreeMap::new()))
+        .with("secret", Value::Map(BTreeMap::new()))
+        .with("var", Value::Map(BTreeMap::new()))
+        .with("cond", Value::Map(BTreeMap::new()))
+        .with_files(dir);
+    let place_default = |value: &Value, scope: &Scope, at: &str| place(value, scope, None, at);
+    let params = crate::params::values_given(
+        &c.parameters,
+        crate::params::Given {
+            with: given,
+            only_with: true,
+            ..Default::default()
+        },
+        &base,
+        &place_default,
+    )
+    .map_err(|problems| {
+        let lines: Vec<String> = problems
+            .iter()
+            .map(|(p, why)| format!("{p}: {why}"))
+            .collect();
+        (
+            at.to_owned(),
+            format!("composite {:?} ({}): {}", c.name, c.pos, lines.join("; ")),
+        )
+    })?;
+    let functions = crate::functions::all(&c.functions).map_err(|problems| {
+        let (p, why) = problems.into_iter().next().unwrap_or_default();
+        (at.to_owned(), format!("composite {:?}: {p}: {why}", c.name))
+    })?;
+    Ok(crate::functions::into_scope(
+        base.with("param", Value::Map(params)),
+        &functions,
+    ))
+}
+
+/// Writes `${id.path}` references to the resources `inner` names with
+/// `prefix` in front of the id.
+fn prefix_references(value: &mut Value, inner: &BTreeSet<String>, prefix: &str) {
+    match value {
+        Value::String(text) => {
+            if !has_reference(text) {
+                return;
+            }
+            let mut out = String::with_capacity(text.len());
+            let mut rest = text.as_str();
+            while let Some(at) = rest.find("${") {
+                let (before, after) = rest.split_at(at);
+                out.push_str(before);
+                let body = &after[2..];
+                let escaped = before.ends_with('$') || body.starts_with('{');
+                let end = body.find(['.', '}']).unwrap_or(body.len());
+                let id = &body[..end];
+                out.push_str("${");
+                if !escaped && inner.contains(id) {
+                    out.push_str(prefix);
+                }
+                rest = body;
+            }
+            out.push_str(rest);
+            *text = out;
+        }
+        Value::List(items) => items
+            .iter_mut()
+            .for_each(|v| prefix_references(v, inner, prefix)),
+        Value::Map(map) => map
+            .values_mut()
+            .for_each(|v| prefix_references(v, inner, prefix)),
+        _ => {}
+    }
+}
+
+/// Expands every instance of a composite among `resources` into the
+/// composite's resources, each named `<instance>_<id>` and placed in the
+/// composite's sealed scope. The instance's `dependsOn` and `notifies` go
+/// on every one of them, and an edge to the instance becomes an edge to
+/// each (plan 8.3). Gives the resources and the scope each is placed in.
+#[allow(clippy::too_many_arguments)]
+fn instantiate(
+    resources: Vec<crate::types::Resource>,
+    bound: &BTreeMap<String, Value>,
+    outer: &Scope,
+    composites: &BTreeMap<String, crate::types::Composite>,
+    data: &Data,
+    secrets: &Secrets,
+    removed: &mut Vec<Removed>,
+    depth: usize,
+) -> Result<(Vec<crate::types::Resource>, Scopes), Error> {
+    let mut out = Vec::with_capacity(resources.len());
+    let mut scopes = Scopes::new();
+    let mut members: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for r in resources {
+        let here = bound
+            .get(&r.id)
+            .map(|each| outer.clone().with("each", each.clone()));
+        let here = here.as_ref().unwrap_or(outer);
+        if r.composite.is_empty() {
+            if bound.contains_key(&r.id) || depth > 0 {
+                scopes.insert(r.id.clone(), here.clone());
+            }
+            out.push(r);
+            continue;
+        }
+        let path = format!("spec.resources[{}]", r.index);
+        let fail = |at: String, why: String| {
+            Error::new(r.pos.clone(), at, format!("resource {:?}: {why}", r.id))
+        };
+        if depth >= crate::composites::MAX_DEPTH {
+            return Err(fail(
+                format!("{path}.composite"),
+                format!(
+                    "composites are used inside one another more than {} deep",
+                    crate::composites::MAX_DEPTH
+                ),
+            ));
+        }
+        let Some(c) = composites.get(&r.composite) else {
+            return Err(fail(
+                format!("{path}.composite"),
+                format!("unknown composite {:?}", r.composite),
+            ));
+        };
+        if !r.when.is_empty() {
+            let keep = decide(&r.when, here).map_err(|why| fail(format!("{path}.when"), why))?;
+            if !keep {
+                removed.push(Removed {
+                    subject: format!("resource {:?}", r.id),
+                    condition: r.when.clone(),
+                });
+                continue;
+            }
+        }
+        let at = format!("{path}.with");
+        let with = r.with.clone().unwrap_or(Value::Null);
+        let given = match place(&with, here, None, &at).map_err(|(at, why)| fail(at, why))? {
+            Value::Null => BTreeMap::new(),
+            Value::Map(given) => given,
+            other => {
+                return Err(fail(
+                    at,
+                    format!(
+                        "with gives {}, and a composite's parameters are a mapping",
+                        other.describe()
+                    ),
+                ))
+            }
+        };
+        for name in given.keys() {
+            if !c.parameters.contains_key(name) {
+                let names: Vec<&str> = c.parameters.keys().map(String::as_str).collect();
+                return Err(fail(
+                    format!("{path}.with.{name}"),
+                    format!(
+                        "composite {:?} has no parameter {name:?} ({})",
+                        c.name,
+                        if names.is_empty() {
+                            "it takes none".to_owned()
+                        } else {
+                            format!("it takes: {}", names.join(", "))
+                        }
+                    ),
+                ));
+            }
+        }
+        let inner_scope = sealed(c, data, secrets, given, &format!("{path}.with"))
+            .map_err(|(at, why)| fail(at, why))?;
+        let mut inner_removed = Vec::new();
+        let (inner, inner_bound) =
+            expand(&c.resources, &inner_scope, &mut inner_removed).map_err(|e| {
+                fail(
+                    format!("{path}.composite"),
+                    format!("composite {:?}: {}: {}", c.name, e.path, e.msg),
+                )
+            })?;
+        let (inner, inner_scopes) = instantiate(
+            inner,
+            &inner_bound,
+            &inner_scope,
+            composites,
+            data,
+            secrets,
+            &mut inner_removed,
+            depth + 1,
+        )
+        .map_err(|e| {
+            fail(
+                format!("{path}.composite"),
+                format!("composite {:?}: {}: {}", c.name, e.path, e.msg),
+            )
+        })?;
+        let prefix = format!("{}_", r.id);
+        let ids: BTreeSet<String> = inner.iter().map(|i| i.id.clone()).collect();
+        for gone in inner_removed {
+            let subject = gone
+                .subject
+                .strip_prefix("resource \"")
+                .map_or(gone.subject.clone(), |rest| {
+                    format!("resource \"{prefix}{rest}")
+                });
+            removed.push(Removed {
+                subject,
+                condition: gone.condition,
+            });
+        }
+        let mut kept = Vec::new();
+        for mut ir in inner {
+            let scope = inner_scopes
+                .get(&ir.id)
+                .cloned()
+                .unwrap_or_else(|| inner_scope.clone());
+            let new_id = format!("{prefix}{}", ir.id);
+            if !placed_id_ok(&new_id) {
+                return Err(fail(
+                    format!("{path}.id"),
+                    format!(
+                        "the composite's resource {:?} would be named {new_id:?}; an id is \
+                         letters, digits, _, - and ., at most 128 long",
+                        ir.id
+                    ),
+                ));
+            }
+            if !ir.when.is_empty() {
+                let keep = decide(&ir.when, &scope).map_err(|why| {
+                    fail(
+                        format!("{path}.composite"),
+                        format!("composite {:?}: resource {:?}: when: {why}", c.name, ir.id),
+                    )
+                })?;
+                if !keep {
+                    removed.push(Removed {
+                        subject: format!("resource {new_id:?}"),
+                        condition: ir.when.clone(),
+                    });
+                    continue;
+                }
+                ir.when = String::new();
+            }
+            for dep in &mut ir.depends_on {
+                if ids.contains(&dep.resource) {
+                    dep.resource = format!("{prefix}{}", dep.resource);
+                }
+            }
+            for n in &mut ir.notifies {
+                if ids.contains(&n.resource) {
+                    n.resource = format!("{prefix}{}", n.resource);
+                }
+            }
+            if !ir.included {
+                for value in ir.params.values_mut() {
+                    prefix_references(value, &ids, &prefix);
+                }
+            }
+            ir.depends_on.extend(r.depends_on.iter().cloned());
+            ir.notifies.extend(r.notifies.iter().cloned());
+            ir.index = r.index;
+            ir.id = new_id;
+            scopes.insert(ir.id.clone(), scope);
+            kept.push(ir);
+        }
+        members.insert(r.id.clone(), kept.iter().map(|k| k.id.clone()).collect());
+        out.extend(kept);
+        if out.len() > crate::composites::MAX_RESOURCES {
+            return Err(fail(
+                format!("{path}.composite"),
+                format!(
+                    "the document expands to more than {} resources, through forEach and \
+                     composites",
+                    crate::composites::MAX_RESOURCES
+                ),
+            ));
+        }
+    }
+    // An edge to an instance is an edge to each of its resources.
+    if !members.is_empty() {
+        for r in &mut out {
+            if let Some(n) = r
+                .notifies
+                .iter()
+                .find(|n| n.document.is_empty() && members.contains_key(&n.resource))
+            {
+                return Err(Error::new(
+                    n.pos.clone(),
+                    format!("spec.resources[{}].notifies", r.index),
+                    format!(
+                        "resource {:?} notifies {:?}, an instance of a composite: notify one of \
+                         its resources, such as {:?}",
+                        r.id,
+                        n.resource,
+                        members[&n.resource].first().cloned().unwrap_or_default()
+                    ),
+                ));
+            }
+            let mut deps = Vec::with_capacity(r.depends_on.len());
+            for dep in r.depends_on.drain(..) {
+                match members.get(&dep.resource) {
+                    Some(all) if dep.document.is_empty() => {
+                        deps.extend(all.iter().map(|id| crate::types::Dependency {
+                            resource: id.clone(),
+                            ..dep.clone()
+                        }));
+                    }
+                    _ => deps.push(dep),
+                }
+            }
+            r.depends_on = deps;
+        }
+    }
+    Ok((out, scopes))
+}
+
 /// Checks that every `var.<name>` and `cond.<name>` an expression reads is
 /// declared.
 fn declared(reads: &BTreeSet<(String, Option<String>)>, doc: &Document) -> Result<(), String> {
@@ -992,6 +1437,28 @@ pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
             }
             Ok(())
         };
+        if !r.include.is_empty() {
+            let read = condition(&r.include).and_then(|expr| {
+                expr.check(&crate::functions::into_names(
+                    names_outside_each(),
+                    doc.functions(),
+                ))?;
+                declared(&expr.reads(), doc)?;
+                Ok(expr.roots())
+            });
+            match read {
+                Err(why) => fail(&r.pos, format!("{path}.include"), why),
+                Ok(roots) if roots.contains("secret") => fail(
+                    &r.pos,
+                    format!("{path}.include"),
+                    "include reads a secret; what it gives is placed as written, so a secret \
+                     belongs in a written resource's params"
+                        .into(),
+                ),
+                Ok(_) => {}
+            }
+            continue;
+        }
         if r.for_each.is_empty() {
             if has_interpolation(&r.id) {
                 fail(
@@ -1062,6 +1529,70 @@ pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
                     problems.push((at.to_owned(), why));
                 }
             });
+        }
+        for (at, why) in problems {
+            fail(&r.pos, at, why);
+        }
+        let mut problems = Vec::new();
+        match &r.with {
+            None | Some(Value::Map(_)) => {}
+            Some(Value::String(text)) if has_interpolation(text) => {}
+            Some(other) => problems.push((
+                format!("{path}.with"),
+                format!(
+                    "with is a mapping of the composite's parameters, or one expression that \
+                     gives one, not {}",
+                    other.describe()
+                ),
+            )),
+        }
+        if let Some(with) = &r.with {
+            let at = format!("{path}.with");
+            each_text(with, &at, &mut |text, at, is_key| {
+                if is_key {
+                    if has_interpolation(text) {
+                        problems.push((at.to_owned(), format!("a mapping key {SKELETON}")));
+                    }
+                } else if has_reference(text) {
+                    problems.push((
+                        at.to_owned(),
+                        "a composite's parameters are worked out before the tool runs, so \
+                         with cannot hold a ${id.path} reference"
+                            .to_owned(),
+                    ));
+                } else if let Err(why) = check_text(text) {
+                    problems.push((at.to_owned(), why));
+                }
+            });
+        }
+        if !r.composite.is_empty() {
+            if !r.r#type.is_empty() {
+                problems.push((
+                    format!("{path}.type"),
+                    "an instance of a composite has no type: its resources have theirs".to_owned(),
+                ));
+            }
+            if !r.params.is_empty() {
+                problems.push((
+                    format!("{path}.params"),
+                    "an instance of a composite gives its values in with, not params".to_owned(),
+                ));
+            }
+            if !r.adopt.is_empty() || !r.runtime_when.is_empty() || !r.state.is_empty() {
+                problems.push((
+                    path.clone(),
+                    "an instance of a composite takes no state, adopt or runtimeWhen: set them \
+                     on the composite's resources"
+                        .to_owned(),
+                ));
+            }
+        } else if r.with.is_some() {
+            problems.push((
+                format!("{path}.with"),
+                "with gives a composite's parameters, and this resource is not an instance of \
+                 one; give a resource's settings in params"
+                    .to_owned(),
+            ));
         }
         for (at, why) in problems {
             fail(&r.pos, at, why);
@@ -1308,6 +1839,42 @@ fn expand(
     // Which item gave each id, to name both when two collide.
     let mut from: BTreeMap<String, String> = BTreeMap::new();
     for r in resources {
+        if !r.include.is_empty() {
+            let path = format!("spec.resources[{}].include", r.index);
+            let fail = |why: String| Error::new(r.pos.clone(), path.clone(), why);
+            let given = condition(&r.include)
+                .and_then(|expr| Ok(expr.eval(scope)?))
+                .map_err(&fail)?;
+            if holds_secret(&given) {
+                return Err(fail(
+                    "include gives a secret; what it gives is placed as written, so a secret \
+                     belongs in a written resource's params"
+                        .to_owned(),
+                ));
+            }
+            for item in crate::include::resources(given, r).map_err(&fail)? {
+                if !placed_id_ok(&item.id) {
+                    return Err(fail(format!(
+                        "include gives the id {:?}; an id is letters, digits, _, - and ., \
+                         starting with a letter or digit, at most 128 long",
+                        item.id
+                    )));
+                }
+                let taken = from.contains_key(&item.id)
+                    || resources
+                        .iter()
+                        .any(|o| o.for_each.is_empty() && o.include.is_empty() && o.id == item.id);
+                if taken {
+                    return Err(fail(format!(
+                        "include gives the id {:?}, which another resource has",
+                        item.id
+                    )));
+                }
+                from.insert(item.id.clone(), "include".to_owned());
+                out.push(item);
+            }
+            continue;
+        }
         if r.for_each.is_empty() {
             out.push(r.clone());
             continue;
@@ -1399,7 +1966,7 @@ fn expand(
             }
             if resources
                 .iter()
-                .any(|o| o.for_each.is_empty() && o.id == item.id)
+                .any(|o| o.for_each.is_empty() && o.include.is_empty() && o.id == item.id)
             {
                 return Err(fail(
                     "id",
@@ -1499,6 +2066,16 @@ pub fn resolve_for(
 
     let mut removed = Vec::new();
     let (expanded, bound) = expand(doc.resources(), &scope, &mut removed)?;
+    let (expanded, scopes) = instantiate(
+        expanded,
+        &bound,
+        &scope,
+        doc.composites(),
+        data,
+        secrets,
+        &mut removed,
+        0,
+    )?;
     let left_out: std::collections::HashSet<String> = removed
         .iter()
         .filter_map(|r| {
@@ -1511,14 +2088,20 @@ pub fn resolve_for(
     let mut resources = condition::prune_in(&expanded, &scope, &mut removed, &left_out)?;
     for r in &mut resources {
         let i = r.index;
-        let item_scope = bound
-            .get(&r.id)
-            .map(|each| scope.clone().with("each", each.clone()));
-        let scope = item_scope.as_ref().unwrap_or(&scope);
+        let scope = scopes.get(&r.id).unwrap_or(&scope);
         let path = format!("spec.resources[{i}]");
         let fail = |at: String, why: String| {
             Error::new(r.pos.clone(), at, format!("resource {:?}: {why}", r.id))
         };
+        if r.included {
+            // Data, not document text: nothing in it is an interpolation
+            // or a reference, and nothing opens one of the tool's own.
+            r.params = std::mem::take(&mut r.params)
+                .into_iter()
+                .map(|(name, value)| (name, meridian_expr::literal_value(value, &escapes)))
+                .collect();
+            continue;
+        }
         place_text(&mut r.state, scope, None).map_err(|why| fail(format!("{path}.state"), why))?;
         // The identifier is written into the tool's own file, so what is
         // placed in it is made literal for that tool, as a param is.
