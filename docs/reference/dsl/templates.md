@@ -40,6 +40,50 @@ resources:
 
 An `id` with `${{ }}` is refused outside a `forEach`.
 
+## `include`
+
+An entry with `include` places the resources an expression builds, usually a call of one
+of the document's [functions](expressions.md#the-documents-own-functions)
+([decision 0102](../../decisions/0102-include.md)).
+
+```yaml
+spec:
+  functions:
+    port_files:
+      args: [ports]
+      result: >-
+        map(ports, 'p', {
+          id: format('port_%d', p),
+          type: 'file',
+          params: {path: format('/etc/ports/%d', p), content: 'open'},
+          dependsOn: ['ports_dir']
+        })
+  resources:
+    - id: ports_dir
+      type: file
+      state: directory
+      params: {path: /etc/ports}
+    - include: port_files(data.ports)
+```
+
+| Rule | |
+|---|---|
+| `include` | an expression, written bare, giving a list of resources or `null`. Reads what `forEach` reads; not `secret`. The entry has no other field |
+| a resource it gives | a mapping of `id`, `type`, `state`, `params`, `dependsOn` and `notifies`. `dependsOn` is a list of ids, or of `{resource}`; `notifies` a list of `{resource, action, on}`. `id` and `type` are required |
+| refused in it | `when`, `forEach`, `runtimeWhen`, `adopt`, `composite`: expressions and the tool's own code |
+| values | placed literally, as a placed value is: text in them is never an interpolation, a `${id.attr}` reference or an expression of the tool's |
+| ids | a placed id, as for `forEach`. One that another resource has is an error |
+| order | the resources take the entry's place |
+| edges | written resources may depend on, and notify, the ids it gives |
+| in a composite | allowed. Its resources are named `<instance>_<id>`, as the composite's others |
+| items | 10,000 at most per `include` |
+
+| You want | Use |
+|---|---|
+| the same resources with different values | a [composite](composites.md) |
+| one resource repeated per item | `forEach` |
+| resources whose number and shape are computed | a function with `include` |
+
 ## `file()`
 
 ```yaml

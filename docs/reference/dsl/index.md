@@ -48,7 +48,7 @@ flowchart TD
 | [Composites](composites.md) | the `Composite` document: a group of resources with parameters, used as one resource with `composite:` and `with:` |
 | [Requirements](requires.md) | `spec.requires`: what a run must have, checked before anything is resolved |
 | [Parameters](parameters.md) | `spec.parameters`: typed values a document asks for, read as `param.<name>`, given with `--param`, `MERIDIAN_PARAM_<NAME>` or a `--param-file`, every check |
-| [Repeating resources and templates](templates.md) | `forEach`, `file()`, `template()` with `for` and `if` blocks |
+| [Repeating resources and templates](templates.md) | `forEach`, `include`, `file()`, `template()` with `for` and `if` blocks |
 | [Layered data](data.md) | the `Data` document: layers least specific first and how each key merges (like Datum's `Datum.yml`), one file or a repository, `meridian explain` |
 | [Secrets](secrets.md) | `spec.secrets`: declaring a secret by where it comes from, reading it as `secret.<name>`, what an expression may do with one, and when it is fetched |
 | [Credentials](credentials.md) | `spec.credentials`: an identity declared by name and type, its secret fields, and reaching a host as one with `targetHost.credential` |
@@ -417,10 +417,11 @@ in `targetHost.credential` or here. See
 
 | Field | Required | Value |
 |---|---|---|
-| `id` | yes | the resource's name inside the document. Unique in the document. `dependsOn`, `notifies` and `${...}` use it, and plans and errors report it |
+| `id` | yes, unless `include` | the resource's name inside the document. Unique in the document. `dependsOn`, `notifies` and `${...}` use it, and plans and errors report it |
 | `type` | yes, unless `composite` | what kind of thing. Its meaning belongs to the [flavour](#the-meridian-language) |
 | `composite` | no | the [`Composite`](composites.md) this resource is an instance of, in place of `type` and `params` |
 | `with` | no | an instance's values for the composite's parameters: a mapping, or one expression giving one |
+| `include` | no | an expression giving a list of resources, placed here; the entry has no other field. See [`include`](templates.md#include) |
 | `state` | no | what "as it should be" means for this type, such as `present` or `absent`. The values, and whether there are any, belong to the flavour |
 | `params` | no | a mapping: the type's settings. Free-form as far as the core is concerned; the target checks it |
 | `dependsOn` | no | a list. See [`dependsOn`](#dependson) |

@@ -170,6 +170,12 @@ pub struct Resource {
     /// `with`: the composite's parameters, for an instance: a mapping, or
     /// one expression that gives one.
     pub with: Option<Value>,
+    /// `include`: an expression giving a list of resources, placed here.
+    /// The entry has no other field. A resolved document holds none.
+    pub include: String,
+    /// Whether the resource came from an `include`: its values are data,
+    /// placed literally, never read as interpolations or references.
+    pub included: bool,
     /// Position in the document's declaration order. It is the sole tiebreak
     /// for topological sort, so downstream ordering never depends on anything
     /// but what the author wrote.

@@ -482,6 +482,7 @@ pub(crate) fn check_composite(c: &crate::types::Composite, errs: &mut ErrorList)
             (format!("{path}.adopt"), &r.adopt, false),
             (format!("{path}.when"), &r.when, true),
             (format!("{path}.forEach"), &r.for_each, true),
+            (format!("{path}.include"), &r.include, true),
         ];
         let mut values: Vec<(String, &Value)> = Vec::new();
         for (name, value) in &r.params {
@@ -814,8 +815,10 @@ fn instantiate(
                     n.resource = format!("{prefix}{}", n.resource);
                 }
             }
-            for value in ir.params.values_mut() {
-                prefix_references(value, &ids, &prefix);
+            if !ir.included {
+                for value in ir.params.values_mut() {
+                    prefix_references(value, &ids, &prefix);
+                }
             }
             ir.depends_on.extend(r.depends_on.iter().cloned());
             ir.notifies.extend(r.notifies.iter().cloned());
@@ -1434,6 +1437,28 @@ pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
             }
             Ok(())
         };
+        if !r.include.is_empty() {
+            let read = condition(&r.include).and_then(|expr| {
+                expr.check(&crate::functions::into_names(
+                    names_outside_each(),
+                    doc.functions(),
+                ))?;
+                declared(&expr.reads(), doc)?;
+                Ok(expr.roots())
+            });
+            match read {
+                Err(why) => fail(&r.pos, format!("{path}.include"), why),
+                Ok(roots) if roots.contains("secret") => fail(
+                    &r.pos,
+                    format!("{path}.include"),
+                    "include reads a secret; what it gives is placed as written, so a secret \
+                     belongs in a written resource's params"
+                        .into(),
+                ),
+                Ok(_) => {}
+            }
+            continue;
+        }
         if r.for_each.is_empty() {
             if has_interpolation(&r.id) {
                 fail(
@@ -1814,6 +1839,42 @@ fn expand(
     // Which item gave each id, to name both when two collide.
     let mut from: BTreeMap<String, String> = BTreeMap::new();
     for r in resources {
+        if !r.include.is_empty() {
+            let path = format!("spec.resources[{}].include", r.index);
+            let fail = |why: String| Error::new(r.pos.clone(), path.clone(), why);
+            let given = condition(&r.include)
+                .and_then(|expr| Ok(expr.eval(scope)?))
+                .map_err(&fail)?;
+            if holds_secret(&given) {
+                return Err(fail(
+                    "include gives a secret; what it gives is placed as written, so a secret \
+                     belongs in a written resource's params"
+                        .to_owned(),
+                ));
+            }
+            for item in crate::include::resources(given, r).map_err(&fail)? {
+                if !placed_id_ok(&item.id) {
+                    return Err(fail(format!(
+                        "include gives the id {:?}; an id is letters, digits, _, - and ., \
+                         starting with a letter or digit, at most 128 long",
+                        item.id
+                    )));
+                }
+                let taken = from.contains_key(&item.id)
+                    || resources
+                        .iter()
+                        .any(|o| o.for_each.is_empty() && o.include.is_empty() && o.id == item.id);
+                if taken {
+                    return Err(fail(format!(
+                        "include gives the id {:?}, which another resource has",
+                        item.id
+                    )));
+                }
+                from.insert(item.id.clone(), "include".to_owned());
+                out.push(item);
+            }
+            continue;
+        }
         if r.for_each.is_empty() {
             out.push(r.clone());
             continue;
@@ -1905,7 +1966,7 @@ fn expand(
             }
             if resources
                 .iter()
-                .any(|o| o.for_each.is_empty() && o.id == item.id)
+                .any(|o| o.for_each.is_empty() && o.include.is_empty() && o.id == item.id)
             {
                 return Err(fail(
                     "id",
@@ -2032,6 +2093,15 @@ pub fn resolve_for(
         let fail = |at: String, why: String| {
             Error::new(r.pos.clone(), at, format!("resource {:?}: {why}", r.id))
         };
+        if r.included {
+            // Data, not document text: nothing in it is an interpolation
+            // or a reference, and nothing opens one of the tool's own.
+            r.params = std::mem::take(&mut r.params)
+                .into_iter()
+                .map(|(name, value)| (name, meridian_expr::literal_value(value, &escapes)))
+                .collect();
+            continue;
+        }
         place_text(&mut r.state, scope, None).map_err(|why| fail(format!("{path}.state"), why))?;
         // The identifier is written into the tool's own file, so what is
         // placed in it is made literal for that tool, as a param is.

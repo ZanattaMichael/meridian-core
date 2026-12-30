@@ -653,7 +653,11 @@ fn schema_problems(file: &Parsed, parsed: &ParsedDoc, catalog: &Catalog) -> Vec<
         .collect();
     // An instance of a composite has no type: its resources are checked
     // once it is expanded, when the document compiles.
-    for r in doc.resources().iter().filter(|r| r.composite.is_empty()) {
+    for r in doc
+        .resources()
+        .iter()
+        .filter(|r| r.composite.is_empty() && r.include.is_empty())
+    {
         let at = |sub: &str| file.resource_span(parsed.index, &r.id, sub);
         let Some(schema) = target.resource(&r.r#type) else {
             out.push(problem(
@@ -1021,10 +1025,12 @@ fn without_conditions(doc: &Document) -> Document {
     doc
 }
 
-/// Whether a document holds an instance of a composite, which only
-/// resolving expands.
+/// Whether a document holds an instance of a composite or an `include`,
+/// which only resolving expands.
 fn has_instances(doc: &Document) -> bool {
-    doc.resources().iter().any(|r| !r.composite.is_empty())
+    doc.resources()
+        .iter()
+        .any(|r| !r.composite.is_empty() || !r.include.is_empty())
 }
 
 fn compile(file: &Parsed, parsed: &ParsedDoc, bundle: &Bundle, env: &Env<'_>) -> Vec<Diagnostic> {

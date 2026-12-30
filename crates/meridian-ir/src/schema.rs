@@ -320,10 +320,11 @@ pub const RESOURCE: Shape = Shape {
     fields: &[
         text(
             "id",
-            true,
+            false,
             Role::ResourceId,
             "The resource's name within the document. `dependsOn`, `notifies` and \
-             `${id.param}` references use it, so it must be unique.",
+             `${id.param}` references use it, so it must be unique. Required, unless the \
+             entry is an `include`.",
         ),
         text(
             "type",
@@ -347,6 +348,14 @@ pub const RESOURCE: Shape = Shape {
             ty: Type::Values,
             role: Role::None,
         },
+        text(
+            "include",
+            false,
+            Role::Condition,
+            "An expression giving a list of resources, such as a call of one of the \
+             document's functions: `open_ports(data.ports)`. The entry has no other field. \
+             What it gives is placed literally.",
+        ),
         text(
             "state",
             false,

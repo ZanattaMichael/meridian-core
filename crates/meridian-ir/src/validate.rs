@@ -750,6 +750,37 @@ pub(crate) fn check_resources(doc: &Document, errs: &mut ErrorList) {
         .collect();
     for (i, r) in resources.iter().enumerate() {
         let path = format!("spec.resources[{i}]");
+        if !r.include.is_empty() {
+            let given: Vec<&str> = [
+                ("id", !r.id.is_empty()),
+                ("type", !r.r#type.is_empty()),
+                ("composite", !r.composite.is_empty()),
+                ("with", r.with.is_some()),
+                ("state", !r.state.is_empty()),
+                ("params", !r.params.is_empty()),
+                ("dependsOn", !r.depends_on.is_empty()),
+                ("notifies", !r.notifies.is_empty()),
+                ("forEach", !r.for_each.is_empty()),
+                ("when", !r.when.is_empty()),
+                ("runtimeWhen", !r.runtime_when.is_empty()),
+                ("adopt", !r.adopt.is_empty()),
+            ]
+            .into_iter()
+            .filter_map(|(name, set)| set.then_some(name))
+            .collect();
+            if !given.is_empty() {
+                fail(
+                    &r.pos,
+                    format!("{path}.include"),
+                    format!(
+                        "an include entry has no other field; the resources it gives carry \
+                         their own. Remove: {}",
+                        given.join(", ")
+                    ),
+                );
+            }
+            continue;
+        }
         if r.id.is_empty() {
             fail(
                 &r.pos,
@@ -1541,10 +1572,12 @@ fn dependency_cycle(resources: &[Resource]) -> Option<(usize, Vec<String>)> {
 /// around each interpolation matches, and each interpolation gives at least
 /// one character. The resolve stage checks the ids it really gives.
 pub(crate) fn repeated_gives(resources: &[Resource], name: &str) -> bool {
-    resources
-        .iter()
-        .filter(|r| !r.for_each.is_empty())
-        .any(|r| shape_matches(&id_pieces(&r.id), name))
+    // What an include gives is known only once resolved.
+    resources.iter().any(|r| !r.include.is_empty())
+        || resources
+            .iter()
+            .filter(|r| !r.for_each.is_empty())
+            .any(|r| shape_matches(&id_pieces(&r.id), name))
 }
 
 /// The text of an id around its interpolations.

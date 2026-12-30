@@ -41,10 +41,11 @@ fn examples() -> Vec<(String, String)> {
                 .collect();
             // A document that decides by `when` cannot become a tree
             // without its data; `examples.rs` compiles those.
-            if text
-                .lines()
-                .any(|line| line.trim_start().starts_with("when:"))
-            {
+            if text.lines().any(|line| {
+                let line = line.trim_start();
+                // `include` is decided while resolving, as `when` is.
+                line.starts_with("when:") || line.starts_with("- include:")
+            }) {
                 continue;
             }
             // Nor can one that interpolates outside its comments: its

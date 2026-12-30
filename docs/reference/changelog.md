@@ -39,6 +39,9 @@ and protocol numbers are on that page.
 - Variables written in full take `final` and a parameter's checks (`type`, `enum`, `pattern`,
   `min`, `max`, ...), checked on the worked-out value. Named conditions take a long form with
   `value`, `description` and `final`.
+- `include`: a resources entry that places the resources an expression, usually one of the
+  document's functions, builds. What it gives is placed literally; `when`, `forEach`,
+  `runtimeWhen`, `adopt` and `composite` are refused in it (issue 448 part 5, decision 0102).
 - `kind: Composite`: a named group of resources with parameters, used in a document as one
   resource with `composite:` and `with:`. Its resources are named `<instance>_<id>`; edges
   to and from the instance reach all of them; a composite reads only its parameters, its

@@ -221,6 +221,14 @@ fn define(
     if !required.is_empty() {
         definition.insert("required".into(), required.into());
     }
+    // A resource needs an id, unless it is an `include`, which has no
+    // other field.
+    if shape.name == "Resource" {
+        definition.insert(
+            "anyOf".into(),
+            json!([{ "required": ["id"] }, { "required": ["include"] }]),
+        );
+    }
     definition.insert("properties".into(), properties.into());
 
     // A spec's resources follow the rules of the target the spec names.
@@ -519,12 +527,16 @@ mod tests {
         }
         let resource = &definitions["Resource"];
         assert_eq!(resource["additionalProperties"], false);
-        // A composite's instance has no type.
-        assert_eq!(resource["required"], json!(["id"]));
+        // A composite's instance has no type; an include has no id.
+        assert_eq!(resource.get("required"), None);
+        assert_eq!(
+            resource["anyOf"],
+            json!([{ "required": ["id"] }, { "required": ["include"] }])
+        );
         // The order the formatter writes fields in is the order they are
         // listed in.
         let fields: Vec<&String> = resource["properties"].as_object().unwrap().keys().collect();
-        assert_eq!(fields[..5], ["id", "type", "composite", "with", "state"]);
+        assert_eq!(fields[..5], ["id", "type", "composite", "with", "include"]);
         // Infrastructure, ResourceSet, Data, Definitions and Composite.
         assert_eq!(schema["allOf"].as_array().unwrap().len(), 5);
         assert!(definitions.contains_key("DataDocument"));

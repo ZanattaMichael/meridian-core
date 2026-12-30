@@ -755,6 +755,8 @@ impl Decoder<'_> {
                     Some(node) if !node.is_null() => Some(self.value(node, &join(&path, "with"))),
                     _ => None,
                 },
+                include: self.string(f.get("include"), &join(&path, "include")),
+                included: false,
                 index,
                 pos,
             });

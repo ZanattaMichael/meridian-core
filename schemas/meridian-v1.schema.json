@@ -731,14 +731,22 @@
       "description": "One unit of desired state.",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "id"
+      "anyOf": [
+        {
+          "required": [
+            "id"
+          ]
+        },
+        {
+          "required": [
+            "include"
+          ]
+        }
       ],
       "properties": {
         "id": {
-          "description": "The resource's name within the document. `dependsOn`, `notifies` and `${id.param}` references use it, so it must be unique.",
-          "type": "string",
-          "minLength": 1
+          "description": "The resource's name within the document. `dependsOn`, `notifies` and `${id.param}` references use it, so it must be unique. Required, unless the entry is an `include`.",
+          "type": "string"
         },
         "type": {
           "description": "What kind of thing the resource is. The target decides which types exist. Required, unless the resource is an instance of a `composite`.",
@@ -754,6 +762,10 @@
             "object",
             "string"
           ]
+        },
+        "include": {
+          "description": "An expression giving a list of resources, such as a call of one of the document's functions: `open_ports(data.ports)`. The entry has no other field. What it gives is placed literally.",
+          "type": "string"
         },
         "state": {
           "description": "The state the resource should be left in, such as `present` or `running`. Each type has a default, used when this is left out.",
