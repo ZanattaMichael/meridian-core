@@ -22,12 +22,15 @@ fn meridian(dir: &Path, args: &[&str]) -> Output {
     command.output().expect("meridian runs")
 }
 
+/// What the command said, with Windows' path separators read as `/`, so
+/// one expectation fits every platform.
 fn text(output: &Output) -> String {
     format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     )
+    .replace('\\', "/")
 }
 
 fn site(name: &str, files: &[(&str, &str)]) -> PathBuf {
