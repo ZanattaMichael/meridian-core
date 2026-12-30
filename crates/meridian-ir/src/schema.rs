@@ -1001,6 +1001,16 @@ const SPEC_WHEN: Field = text(
     "A condition on the whole document. When it is false the document is skipped.",
 );
 
+const PARAMETERS: Field = Field {
+    name: "parameters",
+    doc: "Typed values the document asks for, given with --param, MERIDIAN_PARAM_<NAME> or \
+          a --param-file, and read as `param.<name>`. Each takes a type, a default and \
+          checks.",
+    required: false,
+    ty: Type::Params,
+    role: Role::None,
+};
+
 const VARIABLES: Field = Field {
     name: "variables",
     doc: "Named values, worked out once per document and read as `var.<name>`.",
@@ -1113,6 +1123,7 @@ pub const INFRASTRUCTURE_SPEC: Shape = Shape {
         TARGET,
         TARGET_VERSION,
         SPEC_WHEN,
+        PARAMETERS,
         VARIABLES,
         CONDITIONS,
         SECRETS,
@@ -1140,6 +1151,7 @@ pub const RESOURCE_SET_SPEC: Shape = Shape {
         TARGET,
         TARGET_VERSION,
         SPEC_WHEN,
+        PARAMETERS,
         VARIABLES,
         CONDITIONS,
         SECRETS,

@@ -11,6 +11,7 @@ mod condition;
 mod error;
 mod migrate;
 mod node;
+pub mod params;
 mod parse;
 mod resolve;
 mod retarget;

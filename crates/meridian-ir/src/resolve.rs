@@ -151,6 +151,7 @@ impl Drop for Secrets {
 pub(crate) fn names() -> Names {
     Names::new()
         .allow("data")
+        .allow("param")
         .allow("var")
         .allow("cond")
         .allow("secret")
@@ -162,8 +163,8 @@ pub(crate) fn names() -> Names {
              runtimeWhen on a target that supports it",
         )
         .hint(
-            "an expression reads data.<key>, var.<name>, cond.<name>, secret.<name> or \
-             meridian.run.id; text is quoted",
+            "an expression reads data.<key>, param.<name>, var.<name>, cond.<name>, \
+             secret.<name> or meridian.run.id; text is quoted",
         )
 }
 
@@ -208,12 +209,49 @@ pub fn set_run_id(data: &mut Data, id: &str) {
     );
 }
 
+/// The document's parameters, worked out from what the run was given and
+/// their defaults, or every problem with them as one error.
+fn parameters(doc: &Document, data: &Data, base: &Scope) -> Result<BTreeMap<String, Value>, Error> {
+    if doc.parameters().is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let place_default = |value: &Value, scope: &Scope, at: &str| place(value, scope, None, at);
+    crate::params::values(
+        doc.parameters(),
+        data.get(RESERVED_DATA_KEY),
+        base,
+        &place_default,
+    )
+    .map_err(|problems| {
+        let (path, msg) = if problems.len() == 1 {
+            problems.into_iter().next().unwrap()
+        } else {
+            let lines: Vec<String> = problems
+                .iter()
+                .map(|(at, why)| format!("  {at}: {why}"))
+                .collect();
+            (
+                "spec.parameters".to_owned(),
+                format!("{} problems:\n{}", lines.len(), lines.join("\n")),
+            )
+        };
+        Error::new(doc.position().clone(), path, msg)
+    })
+}
+
 /// The scope before any variable or condition is known.
 pub(crate) fn scope(data: &Data) -> Scope {
     let mut data = data.clone();
-    let meridian = data
+    let mut meridian = data
         .remove(RESERVED_DATA_KEY)
         .unwrap_or_else(|| Value::Map(BTreeMap::new()));
+    // What was given for parameters is read as `param.<name>`, once checked
+    // against the declarations, never as `meridian.*`.
+    if let Value::Map(m) = &mut meridian {
+        m.remove(crate::params::FROM_TEXT);
+        m.remove(crate::params::FROM_ENV);
+        m.remove(crate::params::FROM_FILE);
+    }
     Scope::new()
         .with("data", Value::Map(data))
         .with_unset_hint(
@@ -328,6 +366,7 @@ fn variable_body(value: &Value) -> Result<&Value, String> {
 fn declared(reads: &BTreeSet<(String, Option<String>)>, doc: &Document) -> Result<(), String> {
     for (root, key) in reads {
         let (known, field, noun): (Vec<&String>, _, _) = match root.as_str() {
+            "param" => (doc.parameters().keys().collect(), "parameters", "parameter"),
             "var" => (doc.variables().keys().collect(), "variables", "variable"),
             "cond" => (doc.conditions().keys().collect(), "conditions", "condition"),
             "secret" => (
@@ -599,6 +638,55 @@ pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
         }
         Ok(())
     };
+
+    for (at, why) in crate::params::problems(doc.parameters()) {
+        fail(pos, at, why);
+    }
+    // A default or a rule reads parameters, data and meridian.run.id.
+    let param_names = crate::params::names();
+    for (name, value) in doc.parameters() {
+        let Value::Map(fields) = value else { continue };
+        let path = format!("spec.parameters.{name}");
+        if let Some(default) = fields.get("default") {
+            let mut problems = Vec::new();
+            each_text(
+                default,
+                &format!("{path}.default"),
+                &mut |text, at, is_key| {
+                    if is_key || !has_interpolation(text) {
+                        return;
+                    }
+                    let checked = Template::parse(text)
+                        .map_err(|e| e.to_string())
+                        .and_then(|t| {
+                            t.check(&param_names).map_err(|e| e.to_string())?;
+                            declared(&t.reads(), doc)
+                        });
+                    if let Err(why) = checked {
+                        problems.push((at.to_owned(), why));
+                    }
+                },
+            );
+            for (at, why) in problems {
+                fail(pos, at, why);
+            }
+        }
+        if let Some(Value::List(rules)) = fields.get("validate") {
+            for (i, rule) in rules.iter().enumerate() {
+                let Value::Map(rule) = rule else { continue };
+                let Some(Value::String(text)) = rule.get("rule") else {
+                    continue;
+                };
+                let checked = condition(text).and_then(|e| {
+                    e.check(&param_names).map_err(|e| e.to_string())?;
+                    declared(&e.reads(), doc)
+                });
+                if let Err(why) = checked {
+                    fail(pos, format!("{path}.validate[{i}].rule"), why);
+                }
+            }
+        }
+    }
 
     let mut seen = BTreeSet::new();
     for (i, secret) in doc.secrets().iter().enumerate() {
@@ -1030,6 +1118,8 @@ fn declarations(
 ) -> Result<Scope, Error> {
     let pos = doc.position();
     let base = scope_with(data, secrets).with_files(document_dir(doc));
+    let params = parameters(doc, data, &base)?;
+    let base = base.with("param", Value::Map(params));
     if doc.variables().is_empty() && doc.conditions().is_empty() {
         return Ok(base
             .with("var", Value::Map(BTreeMap::new()))

@@ -31,7 +31,7 @@ resources:
 
 | Rule | |
 |---|---|
-| `forEach` | an expression, written bare. Reads `data`, `var`, `cond`, `meridian`; not `secret`, not `each` |
+| `forEach` | an expression, written bare. Reads `data`, `param`, `var`, `cond`, `meridian`; not `secret`, not `each` |
 | `id` | must read `each`, and give a different id for every item. Two items with one id, or an item with the id of another resource, are an error naming the items. A placed id is letters, digits, `_`, `-` and `.`, starting with a letter or digit, at most 128 long |
 | items | 10,000 at most |
 | `when` | decided per item, with `each`. A false one leaves that item out |

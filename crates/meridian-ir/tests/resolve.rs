@@ -213,7 +213,10 @@ fn what_a_variable_cannot_be_is_refused_by_validate() {
     );
     refused(
         &with("  a: ${{ param.x }}\n"),
-        &["spec.variables.a", "unknown name \"param\""],
+        &[
+            "spec.variables.a",
+            "param.x is not declared (spec.parameters declares none)",
+        ],
     );
     refused(
         &with("  a: \"${{ data.env\"\n"),

@@ -409,6 +409,9 @@ pub struct InfrastructureSpec {
     pub target_version: String,
     /// `spec.when`: a condition on the whole document; empty means always.
     pub when: String,
+    /// `spec.parameters`: typed values the document asks for, read as
+    /// `param.<name>`; each a declaration, read by [`crate::params`].
+    pub parameters: BTreeMap<String, Value>,
     /// `spec.variables`: named values, worked out once per document.
     pub variables: BTreeMap<String, Value>,
     /// `spec.conditions`: named conditions, read as `cond.<name>`.
@@ -452,6 +455,9 @@ pub struct ResourceSetSpec {
     pub target_version: String,
     /// `spec.when`: a condition on the whole document; empty means always.
     pub when: String,
+    /// `spec.parameters`: typed values the document asks for, read as
+    /// `param.<name>`; each a declaration, read by [`crate::params`].
+    pub parameters: BTreeMap<String, Value>,
     /// `spec.variables`: named values, worked out once per document.
     pub variables: BTreeMap<String, Value>,
     /// `spec.conditions`: named conditions, read as `cond.<name>`.
@@ -548,6 +554,14 @@ impl Document {
         match self {
             Document::Infrastructure(d) => &d.spec.when,
             Document::ResourceSet(d) => &d.spec.when,
+        }
+    }
+
+    /// `spec.parameters`.
+    pub fn parameters(&self) -> &BTreeMap<String, Value> {
+        match self {
+            Document::Infrastructure(d) => &d.spec.parameters,
+            Document::ResourceSet(d) => &d.spec.parameters,
         }
     }
 

@@ -87,6 +87,21 @@ pub(crate) fn check(node: &Node, names: &Names, bound: &mut Vec<String>) -> Resu
             }
             Node::List(items) => todo.extend(items.iter().rev()),
             Node::Map(entries) => todo.extend(entries.iter().rev().map(|(_, value)| value)),
+            Node::Call(name, args, at) if names.functions.contains_key(name) => {
+                let wanted = names.functions[name];
+                if args.len() != wanted {
+                    return Err(Error::new(
+                        Kind::Argument,
+                        format!(
+                            "{name}(...) takes {wanted} argument{}, and is given {}",
+                            if wanted == 1 { "" } else { "s" },
+                            args.len()
+                        ),
+                    )
+                    .at(*at));
+                }
+                todo.extend(args.iter().rev());
+            }
             Node::Call(name, args, at) => match check_call_shape(name, args, *at)? {
                 Some(item) => {
                     check(&args[0], names, bound)?;
@@ -271,7 +286,12 @@ pub(crate) struct Evaluator<'a> {
     scope: &'a Scope,
     /// Names bound by `map` and `filter`, innermost last.
     bound: Vec<(String, Value)>,
+    /// How many of the document's own functions deep this is.
+    calls: usize,
 }
+
+/// How deep the document's own functions may call each other.
+const MAX_CALL_DEPTH: usize = 32;
 
 /// A number, kept as an integer for as long as it is one.
 #[derive(Clone, Copy)]
@@ -375,6 +395,7 @@ impl<'a> Evaluator<'a> {
         Evaluator {
             scope,
             bound: Vec::new(),
+            calls: 0,
         }
     }
 
@@ -848,6 +869,37 @@ impl<'a> Evaluator<'a> {
     }
 
     fn call(&mut self, name: &str, args: &[Node]) -> Outcome<Value> {
+        if let Some((params, result)) = self.scope.functions.get(name) {
+            if params.len() != args.len() {
+                return Err(Failure::Other(Error::new(
+                    Kind::Argument,
+                    format!(
+                        "{name}(...) takes {} arguments, and is given {}",
+                        params.len(),
+                        args.len()
+                    ),
+                )));
+            }
+            if self.calls >= MAX_CALL_DEPTH {
+                return Err(Failure::Other(Error::new(
+                    Kind::Argument,
+                    format!(
+                        "{name}(...): functions call each other more than {MAX_CALL_DEPTH} deep"
+                    ),
+                )));
+            }
+            let values = args
+                .iter()
+                .map(|arg| self.value(arg))
+                .collect::<Outcome<Vec<Value>>>()?;
+            let mut inner = Evaluator::new(self.scope);
+            inner.calls = self.calls + 1;
+            inner.bound = params.iter().cloned().zip(values).collect();
+            return inner.value(&result.node).map_err(|e| match e {
+                Failure::Other(e) => Failure::Other(e.prefixed(&format!("in {name}(...): "))),
+                other => other,
+            });
+        }
         funcs::check_arity(name, args.len())?;
         if !LAZY.contains(&name) {
             let values = args

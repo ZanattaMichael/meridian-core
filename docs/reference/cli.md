@@ -4,14 +4,14 @@
 meridian init     [DIR] --cloud aws|azure|gcp|local [--region R] [--project P] [--subscription ID] [--tool PROGRAM] [--force]
 meridian doctor   [<files>...]
 meridian validate <files>... [--portable]
-meridian compile  <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--out DIR]
-meridian plan     <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--strict-secrets] [--detailed-exitcode] [--out FILE | --destroy] [--endpoint HOST]... [--resource ID]... [--exact]
-meridian apply    <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--strict-secrets] [--resume | --resume=RUN] [--on-failure stop|rollback] [--stage-timeout DURATION] [--yes]
+meridian compile  <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--param NAME=VALUE] [--param-file FILE] [--run-id ID] [--out DIR]
+meridian plan     <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--param NAME=VALUE] [--param-file FILE] [--run-id ID] [--strict-secrets] [--detailed-exitcode] [--out FILE | --destroy] [--endpoint HOST]... [--resource ID]... [--exact]
+meridian apply    <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--param NAME=VALUE] [--param-file FILE] [--run-id ID] [--strict-secrets] [--resume | --resume=RUN] [--on-failure stop|rollback] [--stage-timeout DURATION] [--yes]
 meridian apply    [<files>...] --plan FILE [--accept-unknown] [--yes]
 meridian apply    <files>... [--endpoint HOST]... [--resource ID]... [--exact] [--yes]
-meridian drift    <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID]
+meridian drift    <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--param NAME=VALUE] [--param-file FILE] [--run-id ID]
 meridian rollback <files>... [--run RUN]
-meridian destroy  <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--yes]
+meridian destroy  <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--param NAME=VALUE] [--param-file FILE] [--run-id ID] [--yes]
 meridian status
 meridian runs
 meridian events   [RUN] [--type TYPE]
@@ -884,6 +884,8 @@ meridian signing verify --trusted-key acme.pub meridian-target-acme
 | `--data FILE` | | no data | `compile`, `plan`, `apply`: a YAML or JSON mapping of values that [`when`](dsl/index.md#when-and-runtimewhen) conditions and [interpolations](dsl/interpolation.md) read as `data.<key>`. May be repeated; a later file's key replaces an earlier file's |
 | `--strict-secrets` | `MERIDIAN_STRICT_SECRETS` | off | `plan`, `apply`: stop a stage whose secret cannot be [locked in memory](#secrets), instead of warning once and going on |
 | `--set KEY=VALUE` | | | `compile`, `plan`, `apply`: one value for `when` conditions and interpolations, applied after every `--data` file, so it wins. `KEY` may be dotted to set one key inside a mapping (`region.name=eu-west-1`). The value is typed as YAML types it. May be repeated. See [giving the data](dsl/conditions.md#giving-the-data) |
+| `--param NAME=VALUE` | | | `compile`, `plan`, `apply`, `drift`, `destroy`, `rollback`: a value for a [parameter](dsl/parameters.md) the documents declare, read as its declared type. Wins over `MERIDIAN_PARAM_<NAME>` and every `--param-file`. A name no document declares is an error. May be repeated |
+| `--param-file FILE` | | | the same commands: a YAML or JSON file of parameter values by name, each of its declared type; the later file wins. May be repeated |
 | `--run-id ID` | `MERIDIAN_RUN_ID` | unset | `compile`, `plan`, `apply`, `drift`, `destroy`: what documents read as `meridian.run.id`, to name and tag what one environment makes. 1 to 32 lowercase letters, digits and `-`, starting with a letter. Kept in a saved plan. `data.meridian` is reserved for it: a `--data` file or `--set` that sets it is refused |
 | `--annotations MODE` | `MERIDIAN_ANNOTATIONS` | `auto` | any command: inside a [pipeline engine](#inside-a-pipeline-engine), also write each problem in the engine's annotation syntax and the run's report as the job's summary. `auto` does so when standard output is not a terminal, `on` does so regardless, `off` never does |
 

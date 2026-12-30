@@ -24,6 +24,12 @@ and protocol numbers are on that page.
   `each.key`, `each.value` and `each.index`; `when` is decided per item. `file('path')` reads
   text beside the document and `template('path', vars)` renders it with `${{ }}`, `for` and
   `if` blocks. Paths may not leave the document's directory (issue 448 part 3, decision 0098).
+- `spec.parameters`: typed values a document asks for, read as `param.<name>`. Each takes
+  a `type` and may add a `default`, `enum`, `pattern`, `min`, `max`, `minLength`,
+  `maxLength`, `items`, `properties`, `required`, `validate` rules, `final`, `sensitive`
+  and `deprecated`. Values are given with `--param`, `MERIDIAN_PARAM_<NAME>` or
+  `--param-file`. A name no document declares is an error, and every problem is reported at
+  once (issue 448 part 4, decision 0099).
 - Layered data and templates are hardened: an id a `forEach` places is letters, digits, `_`,
   `-` and `.`; a `forEach` repeats 10,000 items at most and a template renders 16 MiB at most;
   a layer file is 16 MiB at most and may not be a link out of the repository. A resource that

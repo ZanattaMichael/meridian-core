@@ -1158,6 +1158,17 @@ pub(crate) struct Workflow {
     /// YAML would type it: true, 3 and null are not text, "3" is
     #[arg(long, value_name = "KEY=VALUE")]
     pub(crate) set: Vec<String>,
+    /// A value for a parameter the documents declare, read as
+    /// `param.<name>`, as in `--param replicas=3`; read as the parameter's
+    /// declared type; may be given more than once. It wins over
+    /// MERIDIAN_PARAM_<NAME> and every --param-file
+    #[arg(long = "param", value_name = "NAME=VALUE")]
+    pub(crate) param: Vec<String>,
+    /// A YAML or JSON file of parameter values, by name, each of the type
+    /// the parameter declares; may be given more than once, the later
+    /// winning
+    #[arg(long = "param-file", value_name = "FILE")]
+    pub(crate) param_file: Vec<PathBuf>,
     /// An id documents read as `${{ meridian.run.id }}`, to name and tag
     /// what they make: 1 to 32 lowercase letters, digits and -, starting
     /// with a letter. Give the same id to every command for one environment

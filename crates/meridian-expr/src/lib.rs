@@ -50,6 +50,9 @@ pub struct Expr {
 #[derive(Clone, Debug, Default)]
 pub struct Names {
     roots: BTreeSet<String>,
+    /// The document's own functions, by name, with how many arguments each
+    /// takes.
+    functions: BTreeMap<String, usize>,
     refused: BTreeMap<String, String>,
     hint: String,
 }
@@ -73,6 +76,13 @@ impl Names {
         self
     }
 
+    /// Allows a call of the document's own function `name` with `args`
+    /// arguments.
+    pub fn function(mut self, name: &str, args: usize) -> Self {
+        self.functions.insert(name.to_owned(), args);
+        self
+    }
+
     /// What to say after "unknown name": what this place can read.
     pub fn hint(mut self, hint: &str) -> Self {
         hint.clone_into(&mut self.hint);
@@ -91,6 +101,8 @@ pub struct Scope {
     files: Option<std::path::PathBuf>,
     /// How many templates deep this scope is.
     depth: usize,
+    /// The document's own functions: argument names and the expression.
+    functions: Arc<BTreeMap<String, (Vec<String>, Expr)>>,
 }
 
 impl Scope {
@@ -116,6 +128,13 @@ impl Scope {
     /// it, so the expression itself never holds a secret's bytes.
     pub fn with_secrets(mut self, secrets: Arc<SecretTable>) -> Self {
         self.secrets = Some(secrets);
+        self
+    }
+
+    /// A function of the document's own: `name(args...)` gives `result`,
+    /// with each argument read by its name.
+    pub fn with_function(mut self, name: &str, args: Vec<String>, result: Expr) -> Self {
+        Arc::make_mut(&mut self.functions).insert(name.to_owned(), (args, result));
         self
     }
 

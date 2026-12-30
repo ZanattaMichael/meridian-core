@@ -44,6 +44,7 @@ flowchart TD
 | [Conditions](conditions.md) | `runtimeWhen` and `when` |
 | [Expressions and functions](expressions.md) | the language a `when` and an interpolation are written in: values, operators, every function, every error |
 | [Interpolation, variables and named conditions](interpolation.md) | an expression inside a value, `spec.variables`, `spec.conditions`, and what is decided in which order |
+| [Parameters](parameters.md) | `spec.parameters`: typed values a document asks for, read as `param.<name>`, given with `--param`, `MERIDIAN_PARAM_<NAME>` or a `--param-file`, every check |
 | [Repeating resources and templates](templates.md) | `forEach`, `file()`, `template()` with `for` and `if` blocks |
 | [Layered data](data.md) | the `Data` document: layers least specific first and how each key merges (like Datum's `Datum.yml`), one file or a repository, `meridian explain` |
 | [Secrets](secrets.md) | `spec.secrets`: declaring a secret by where it comes from, reading it as `secret.<name>`, what an expression may do with one, and when it is fetched |
@@ -237,6 +238,7 @@ All comma-separated requirements, and every `-l`, must hold.
 | `target` | yes | the name of the plugin that compiles and runs the document, such as `terraform`. `meridian plugins` lists what is installed |
 | `targetVersion` | no | text: the version of the tool to compile for. See [`targetVersion`](#targetversion) |
 | `when` | no | a [condition](conditions.md#where-a-when-can-be-written) on the whole document. False, and the document is skipped |
+| `parameters` | no | a mapping of typed values the document asks for, read as `param.<name>`. See [parameters](parameters.md) |
 | `variables` | no | a mapping of named values, read as `var.<name>`. See [variables](interpolation.md#variables) |
 | `conditions` | no | a mapping of named conditions, read as `cond.<name>`. See [named conditions](interpolation.md#named-conditions) |
 | `secrets` | no | a list of secrets, each a name and where it comes from, read as `secret.<name>`. See [secrets](secrets.md) |
@@ -256,6 +258,7 @@ All comma-separated requirements, and every `-l`, must hold.
 | `target` | yes | the plugin, such as `ansible` |
 | `targetVersion` | no | text: the version of the tool to compile for. See [`targetVersion`](#targetversion) |
 | `when` | no | a [condition](conditions.md#where-a-when-can-be-written) on the whole document. False, and the document is skipped |
+| `parameters` | no | a mapping of typed values the document asks for, read as `param.<name>`. See [parameters](parameters.md) |
 | `variables` | no | a mapping of named values, read as `var.<name>`. See [variables](interpolation.md#variables) |
 | `conditions` | no | a mapping of named conditions, read as `cond.<name>`. See [named conditions](interpolation.md#named-conditions) |
 | `secrets` | no | a list of secrets, each a name and where it comes from, read as `secret.<name>`. See [secrets](secrets.md) |
