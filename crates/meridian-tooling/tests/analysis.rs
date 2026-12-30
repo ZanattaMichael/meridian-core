@@ -86,6 +86,9 @@ fn fields_come_from_the_language_and_leave_out_what_is_already_there() {
     assert_eq!(
         labels(&format!("{HEAD}      |")),
         [
+            "composite",
+            "with",
+            "include",
             "state",
             "forEach",
             "when",

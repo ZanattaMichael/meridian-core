@@ -14,6 +14,7 @@ use lsp_types as lsp;
 use lsp_types::notification::Notification as _;
 use lsp_types::request::Request as _;
 use lsp_types::Uri;
+use meridian_ir::shipped::Shipped;
 use meridian_plugin_host::{Registry, Signature, StartOptions};
 use meridian_tooling::analysis::{self, CompletionKind, SymbolKind};
 use meridian_tooling::catalog::Catalog;
@@ -204,6 +205,7 @@ pub fn serve(connection: &Connection, plugins: Plugins) -> Result<(), Error> {
             .unwrap_or_else(|| PathBuf::from(DEFAULT_STATE_DIR)),
         cache_stamp: Vec::new(),
         workspace: Workspace::default(),
+        shipped: Vec::new(),
         stale: true,
     };
     for problem in problems {
@@ -290,6 +292,9 @@ struct Server<'a> {
     /// again only when a sync wrote it.
     cache_stamp: Vec<(PathBuf, Option<std::time::SystemTime>)>,
     workspace: Workspace,
+    /// What the modules of each project ship, by the project's directory,
+    /// read with the files from disk.
+    shipped: Vec<(String, Shipped)>,
     /// Whether `workspace` is behind the text.
     stale: bool,
 }
@@ -570,6 +575,24 @@ impl Server<'_> {
             visit(root, &mut found, &mut budget);
         }
         self.disk = found;
+        // What the modules ship, read with the files from disk rather than
+        // at each keystroke.
+        // Each project under the roots: a directory with a meridian.yaml
+        // that holds a file.
+        let mut projects: BTreeSet<PathBuf> = self.roots.iter().cloned().collect();
+        projects.extend(
+            self.disk
+                .keys()
+                .filter_map(|name| check::project_of(Path::new(name))),
+        );
+        self.shipped = projects
+            .into_iter()
+            .map(|dir| {
+                let shipped = check::shipped_in(&dir);
+                (dir.to_string_lossy().into_owned(), shipped)
+            })
+            .filter(|(_, s)| !s.composites.is_empty() || !s.functions.is_empty())
+            .collect();
         self.stale = true;
         self.read_schemas(false);
     }
@@ -587,7 +610,11 @@ impl Server<'_> {
                     sources.push(Source::new(name.clone(), text));
                 }
             }
-            self.workspace = Workspace::new(&sources);
+            let mut workspace = Workspace::new(&sources);
+            for (dir, shipped) in &self.shipped {
+                workspace = workspace.with_shipped(dir.clone(), shipped.clone());
+            }
+            self.workspace = workspace;
             self.stale = false;
         }
         &self.workspace

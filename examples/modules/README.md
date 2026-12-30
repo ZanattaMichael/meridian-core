@@ -8,6 +8,8 @@ modules/
     meridian.yaml
     documents/ssh.yaml    a ResourceSet anyone can apply
     data/defaults.yaml    the values its conditions read
+    composites/           composites it ships, used as acme/hardening::<name>
+    functions/            functions it ships, taken in as {from: acme/hardening::<name>}
   site/                   the project that uses it
     meridian.yaml         requires the module
     meridian.lock         written by `meridian module install`
@@ -32,3 +34,7 @@ meridian compile web.yaml @acme/hardening:documents/ssh.yaml \
 `@acme/hardening:documents/ssh.yaml` is the file `documents/ssh.yaml` in the module
 `acme/hardening`. The module's data says root may not log in over SSH; `data.yaml`
 does not change that, so the rule is compiled in.
+
+`web.yaml` uses the module's composite `acme/hardening::login_banner`, which takes in the
+module's function `acme/hardening::banner`. Its resources come out as `login_motd` and
+`login_issue_net`.

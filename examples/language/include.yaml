@@ -1,0 +1,31 @@
+# include: resources a function builds, placed where the entry is.
+# The list comes from data here; a literal list works the same.
+#
+#   meridian compile examples/language/include.yaml --set 'ports=[22,443]' --out out
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web-include
+spec:
+  target: ansible
+  functions:
+    port_files:
+      args:
+        - ports
+      result: >-
+        map(ports, 'p', {
+          id: format('port_%d', p),
+          type: 'file',
+          params: {path: format('/etc/ports/%d', p), content: 'open'},
+          dependsOn: ['ports_dir']
+        })
+  targetHost:
+    from: inline
+    host: web1.example.internal
+  resources:
+    - id: ports_dir
+      type: file
+      state: directory
+      params:
+        path: /etc/ports
+    - include: port_files(data.ports ?? [22])
