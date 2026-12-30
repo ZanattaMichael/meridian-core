@@ -230,6 +230,22 @@ spec:
             "an entry that removes a resource gives only id and remove",
         ),
         (
+            "remove-with-depends-on",
+            PROD.replace(
+                "id: debug\n      remove: true",
+                "id: debug\n      remove: true\n      dependsOn: [{resource: nginx}]",
+            ),
+            "an entry that removes a resource gives only id and remove",
+        ),
+        (
+            "include-on-an-existing-id",
+            PROD.replace(
+                "- id: conf\n      params:\n        owner: www",
+                "- id: conf\n      include: data.more",
+            ),
+            "cannot give include",
+        ),
+        (
             "type",
             PROD.replace(
                 "- id: conf\n      params:",
@@ -306,4 +322,75 @@ fn an_overlays_values_are_read_as_the_base_reads_its_own() {
     let out = meridian(&dir, &["compile", ".", "--out", "out"]);
     assert!(!out.status.success(), "{}", text(&out));
     assert!(!playbook(&dir, "prod").contains(&std::env::var("HOME").unwrap_or("/root".into())));
+}
+
+#[test]
+fn an_overlay_cannot_declare_again_what_its_base_marks_final() {
+    // Each: what the base declares final, and the overlay's declaration.
+    let cases: &[(&str, &str, &str, &str)] = &[
+        (
+            "parameter",
+            "  parameters:\n    region: {type: string, default: eastus, final: true}\n",
+            "  parameters:\n    region: {type: string, default: westus}\n",
+            "parameter \"region\" is final in document \"base\"",
+        ),
+        (
+            "variable",
+            "  variables:\n    port: {value: 80, type: integer, final: true}\n",
+            "  variables:\n    port: 443\n",
+            "variable \"port\" is final in document \"base\"",
+        ),
+        (
+            "condition",
+            "  conditions:\n    audited: {value: \"true\", final: true}\n",
+            "  conditions:\n    audited: \"false\"\n",
+            "condition \"audited\" is final in document \"base\"",
+        ),
+        (
+            "function",
+            "  functions:\n    port_of: {args: [x], result: x, final: true}\n",
+            "  functions:\n    port_of: {args: [x], result: 1}\n",
+            "function \"port_of\" is final in document \"base\"",
+        ),
+    ];
+    for (name, base_decl, over_decl, expected) in cases {
+        let base = BASE.replace("  variables:\n    port: 80\n", base_decl);
+        let prod = PROD.replace("  variables:\n    port: 443\n", over_decl);
+        let dir = site(
+            &format!("final-{name}"),
+            &[("base.yaml", &base), ("prod.yaml", &prod)],
+        );
+        let out = meridian(&dir, &["validate", "base.yaml", "prod.yaml"]);
+        assert!(!out.status.success(), "{name}: {}", text(&out));
+        assert!(text(&out).contains(expected), "{name}: {}", text(&out));
+    }
+    // A chain keeps it: final in the first base, declared in the third.
+    let base = BASE.replace(
+        "  variables:\n    port: 80\n",
+        "  parameters:\n    region: {type: string, default: eastus, final: true}\n  variables:\n    port: 80\n",
+    );
+    let mid = PROD.replace("name: prod", "name: mid");
+    let top = PROD
+        .replace("name: prod", "name: top")
+        .replace("extends: base", "extends: mid")
+        .replace("    - id: debug\n      remove: true\n", "")
+        .replace(
+            "  variables:\n    port: 443\n",
+            "  parameters:\n    region: {type: string, default: westus}\n",
+        );
+    let dir = site(
+        "final-chain",
+        &[("base.yaml", &base), ("mid.yaml", &mid), ("top.yaml", &top)],
+    );
+    let out = meridian(&dir, &["validate", "base.yaml", "mid.yaml", "top.yaml"]);
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(
+        text(&out).contains("parameter \"region\" is final"),
+        "{}",
+        text(&out)
+    );
+    // What is not final is still overridden.
+    let dir = site("final-not", &[("base.yaml", BASE), ("prod.yaml", PROD)]);
+    let out = meridian(&dir, &["validate", "base.yaml", "prod.yaml"]);
+    assert!(out.status.success(), "{}", text(&out));
 }

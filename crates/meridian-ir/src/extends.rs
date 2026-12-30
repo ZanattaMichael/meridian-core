@@ -157,9 +157,53 @@ fn removed_without_base_one(document: &Document) -> Result<(), Error> {
 /// The fields both kinds share: a scalar the overlay sets is used over the
 /// base's; a named entry the overlay declares replaces the base's.
 macro_rules! merge_common {
-    ($b:expr, $o:expr) => {{
+    ($b:expr, $o:expr, $base:expr, $at:expr) => {{
         let o = &$o;
         let b = &mut $b;
+        // A base's `final` declaration stays as the base wrote it.
+        let declared = o
+            .parameters
+            .keys()
+            .map(|n| ("parameter", n.clone(), "spec.parameters"))
+            .chain(
+                o.functions
+                    .keys()
+                    .map(|n| ("function", n.clone(), "spec.functions")),
+            )
+            .chain(
+                o.variables
+                    .keys()
+                    .map(|n| ("variable", n.clone(), "spec.variables")),
+            )
+            .chain(
+                o.conditions
+                    .keys()
+                    .map(|n| ("condition", n.clone(), "spec.conditions")),
+            )
+            .chain(
+                o.secrets
+                    .iter()
+                    .map(|s| ("secret", s.name.clone(), "spec.secrets")),
+            )
+            .chain(
+                o.credentials
+                    .iter()
+                    .map(|c| ("credential", c.name.clone(), "spec.credentials")),
+            );
+        for (kind, name, field) in declared {
+            if b.finals.contains(&(kind, name.clone())) {
+                return Err(Error::new(
+                    $at.clone(),
+                    format!("{field}.{name}"),
+                    format!(
+                        "{kind} {name:?} is final in document {:?}, which this one extends, and \
+                         cannot be declared again here",
+                        $base
+                    ),
+                ));
+            }
+        }
+        b.finals.extend(o.finals.iter().cloned());
         for (to, from) in [
             (&mut b.target, &o.target),
             (&mut b.target_version, &o.target_version),
@@ -186,9 +230,11 @@ macro_rules! merge_common {
 }
 
 fn merge(base: Document, overlay: &Document) -> Result<Document, Error> {
+    let base_name = base.name().to_owned();
+    let at = overlay.position().clone();
     Ok(match (base, overlay) {
         (Document::Infrastructure(mut b), Document::Infrastructure(o)) => {
-            merge_common!(b.spec, o.spec);
+            merge_common!(b.spec, o.spec, base_name, at);
             if o.spec.endpoint.is_some() {
                 b.spec.endpoint = o.spec.endpoint.clone();
             }
@@ -201,7 +247,7 @@ fn merge(base: Document, overlay: &Document) -> Result<Document, Error> {
             Document::Infrastructure(b)
         }
         (Document::ResourceSet(mut b), Document::ResourceSet(o)) => {
-            merge_common!(b.spec, o.spec);
+            merge_common!(b.spec, o.spec, base_name, at);
             if o.spec.endpoint.is_some() {
                 b.spec.endpoint = o.spec.endpoint.clone();
             }
@@ -275,7 +321,7 @@ fn resources(base: &[Resource], overlay: &[Resource]) -> Result<Vec<Resource>, E
             .flatten();
         match (found, o.remove) {
             (Some(at), true) => {
-                if o.r#type.is_empty() && o.params.is_empty() {
+                if only_id_and_remove(o) {
                     out.remove(at);
                 } else {
                     return Err(Error::new(
@@ -312,6 +358,17 @@ fn resources(base: &[Resource], overlay: &[Resource]) -> Result<Vec<Resource>, E
                         ),
                     ));
                 }
+                if !o.include.is_empty() {
+                    return Err(Error::new(
+                        o.pos.clone(),
+                        format!("spec.resources[{i}].include"),
+                        format!(
+                            "{:?}: an overlay entry for a resource of the document this one \
+                             extends cannot give include; add the include as an entry of its own",
+                            o.id
+                        ),
+                    ));
+                }
                 refine(b, o);
             }
             (None, false) => out.push(o.clone()),
@@ -321,6 +378,22 @@ fn resources(base: &[Resource], overlay: &[Resource]) -> Result<Vec<Resource>, E
         r.index = index;
     }
     Ok(out)
+}
+
+/// Whether an entry with `remove: true` gives nothing but its id.
+fn only_id_and_remove(o: &Resource) -> bool {
+    o.r#type.is_empty()
+        && o.params.is_empty()
+        && o.state.is_empty()
+        && o.when.is_empty()
+        && o.runtime_when.is_empty()
+        && o.for_each.is_empty()
+        && o.adopt.is_empty()
+        && o.composite.is_empty()
+        && o.include.is_empty()
+        && o.with.is_none()
+        && o.depends_on.is_empty()
+        && o.notifies.is_empty()
 }
 
 /// Lays the overlay's entry for a resource over the base's: params (and an

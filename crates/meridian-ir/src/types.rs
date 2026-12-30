@@ -446,6 +446,9 @@ pub struct InfrastructureSpec {
     /// with those they use in turn: read in when the run is loaded, not
     /// written in the document.
     pub composites: BTreeMap<String, Composite>,
+    /// The declarations marked `final`, as (kind, name): an overlay that
+    /// extends this document may not declare them again (decision 0106).
+    pub finals: std::collections::BTreeSet<(&'static str, String)>,
     /// `spec.endpoint`: the cloud the document provisions in, and the
     /// credential it is reached as.
     pub endpoint: Option<Endpoint>,
@@ -504,6 +507,9 @@ pub struct ResourceSetSpec {
     /// with those they use in turn: read in when the run is loaded, not
     /// written in the document.
     pub composites: BTreeMap<String, Composite>,
+    /// The declarations marked `final`, as (kind, name): an overlay that
+    /// extends this document may not declare them again (decision 0106).
+    pub finals: std::collections::BTreeSet<(&'static str, String)>,
     pub target_host: Option<TargetHost>,
     /// `spec.endpoint`: the cloud or cluster the document is applied to,
     /// and the credential it is reached as, for a target that reaches no

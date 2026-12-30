@@ -43,7 +43,8 @@ and protocol numbers are on that page.
   condition with `when`, over the command line's values as `input.<key>` (issue 448 part 6, decision 0105).
 - `spec.extends`: a document written as an overlay on another of the run. Resources merge by
   `id` (params deep, `remove: true` drops one), declarations by name; a base that is extended
-  is not run on its own (issue 448 part 6, decision 0106).
+  is not run on its own; a base's `final` declarations cannot be declared again (issue 448
+  part 6, decision 0106).
 - A parameter nothing gives is looked up in the data as `data.<document>.<name>`, before its
   default. The data never gives a `final` or `sensitive` one (issue 448 part 6, decision 0107).
 - Modules ship composites (`composites/`) and functions (`functions/`), named

@@ -22,7 +22,12 @@ included (2026-12-30).
 - **Resources by `id`**: `params` and `with` merge deep; other fields the overlay gives
   replace; `remove: true` drops one; new ids go last. A changed `type` is refused.
 - **Declarations by name**, overlay's entry first; `settings` merge deep; scalars and
-  `targetHost`/`endpoint` are the overlay's when given.
+  `targetHost`/`endpoint` are the overlay's when given, so an overlay cannot clear them.
+- **`final` holds**: an overlay may not declare a name a base in its chain marks `final`
+  (parameter, function, variable, condition, secret, credential), as decision 0100 refuses
+  it from a more specific document.
+- **`remove: true`** entries give only `id`; an overlay entry for an existing id may not
+  give `include`.
 - **A base that is extended is not run on its own.** A run that wants both writes a
   second overlay with no changes.
 - **Chains** at most 16 long; a loop is refused, naming it.

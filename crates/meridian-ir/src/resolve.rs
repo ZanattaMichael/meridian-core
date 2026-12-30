@@ -220,7 +220,11 @@ fn parameters(doc: &Document, data: &Data, base: &Scope) -> Result<BTreeMap<Stri
     // A parameter nothing gives is looked up under the document's name in
     // the data (decision 0107). Only declared names are read; the rest of
     // the mapping is data like any other.
-    if let Some(Value::Map(mine)) = data.get(doc.name()) {
+    // Meridian's own key holds the command line's values, not a document's.
+    let mine = (doc.name() != crate::RESERVED_DATA_KEY)
+        .then(|| data.get(doc.name()))
+        .flatten();
+    if let Some(Value::Map(mine)) = mine {
         given.data = mine
             .iter()
             .filter(|(k, _)| doc.parameters().contains_key(*k))

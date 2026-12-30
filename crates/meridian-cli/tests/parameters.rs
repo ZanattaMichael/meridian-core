@@ -799,3 +799,16 @@ fn a_value_looked_up_in_the_data_never_runs() {
         "Jinja is live:\n{book}"
     );
 }
+
+#[test]
+fn a_document_named_meridian_never_reads_meridians_own_key() {
+    // data.meridian holds the run id and the command line's parameters; a
+    // document of that name does not look its parameters up there.
+    let params = "    run:\n      type: string\n      default: own\n";
+    let doc = document(params, "${{ param.run }}").replace("name: web", "name: meridian");
+    let dir = site("lookup-reserved", &[("web.yaml", &doc)]);
+    let out = compile(&dir, &[], &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    let book = fs::read_to_string(dir.join("out/meridian/playbook.yml")).unwrap();
+    assert!(book.contains("content: own"), "{book}");
+}
