@@ -45,7 +45,11 @@ target tool.
 ### 1.3 Adversaries assumed
 
 Someone who can read CI logs, someone who can read the repository containing emitted
-artifacts, and someone who can read Meridian's run-state file. Not assumed: an
+artifacts, and someone who can read Meridian's run-state file. Someone who can change the
+project, such as by pushing a branch, does not choose the programs a target runs or their
+arguments: `spec.settings` in `meridian.yaml` sets those only when the operator trusts the
+project's settings. Running `plan` on a branch still runs what its documents declare, such
+as an `exec` secret provider. Not assumed: an
 adversary with live memory access to the running Meridian process. Protecting plaintext
 in process memory from a local root adversary is not a goal, and claiming it would
 require guarantees a general-purpose process does not offer. (The Rust core zeroizes

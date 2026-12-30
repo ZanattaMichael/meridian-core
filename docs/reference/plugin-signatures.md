@@ -26,6 +26,14 @@ who signed the binary, not that it is safe.
 | `warn` | started | started, with a warning on stderr |
 | `off` | started | started; signatures are not looked at |
 
+The same check is made before `meridian` starts the other programs it finds in a plugin
+directory: a [state backend](state.md#writing-a-backend) (`meridian-backend-<name>`), a
+[policy engine](policy.md) (`meridian-policy-<name>`), an [analyzer](analyzers.md)
+(`meridian-analyze-<name>`) and a [notify sink](reporting.md) (`meridian-notify-<name>`).
+A `command` sink runs the program its own setting names and is not checked. A release
+signs only the plugins it ships, so a backend, engine, analyzer or sink installed beside
+it needs its own `.sig` and trusted key, or `--plugin-signatures warn`.
+
 Default: `require` for a release, `off` for a source build. The
 [language server](../tooling/language-server.md#plugin-signatures) follows it too, and holds
 editor-named plugin directories to `require` unless given `--trust-editor-plugin-dirs`.

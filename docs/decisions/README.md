@@ -119,5 +119,6 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [Parameters and functions](0099-parameters-and-functions.md) | Language | proposed |
 | [Definitions, `final` and requirements](0100-definitions-and-final.md) | Language | proposed |
 | [Composites](0101-composites.md) | Language | proposed |
+| [A project chooses what runs only when trusted](0102-a-project-chooses-what-runs-only-when-trusted.md) | Plugins | proposed |
 | [Composites and functions a module ships](0103-module-composites-and-functions.md) | Language, modules | proposed |
 | [`include`](0104-include.md) | Language | proposed |

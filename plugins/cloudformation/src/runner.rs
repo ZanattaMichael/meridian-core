@@ -38,13 +38,13 @@ pub fn settings() -> Vec<Setting> {
             PROGRAM_VARIABLE,
             "aws",
             "The AWS CLI program to run, when it is not `aws` on `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "args",
             ARGS_VARIABLE,
             "",
             "Extra arguments for every `aws` call, split like a shell command line: `--profile prod --region eu-west-1`.",
-        ),
+        ).takes_arguments(),
     ]
 }
 

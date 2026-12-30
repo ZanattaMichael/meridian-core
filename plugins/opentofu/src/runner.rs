@@ -32,13 +32,13 @@ pub fn settings() -> Vec<Setting> {
             PROGRAM_VARIABLE,
             "tofu",
             "The `tofu` program to run, when it is not on `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "args",
             ARGS_VARIABLE,
             "",
             "Extra arguments for `tofu init`, `tofu plan` and `tofu apply`, split like a shell command line: `-parallelism=4`, `-lock-timeout=30s`. The calls that read a saved plan or the outputs get none.",
-        ),
+        ).takes_arguments(),
     ]
 }
 

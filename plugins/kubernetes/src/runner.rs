@@ -41,13 +41,13 @@ pub fn settings() -> Vec<Setting> {
             PROGRAM_VARIABLE,
             "kubectl",
             "The `kubectl` program to run, when it is not on `PATH`. Shared with the helm target.",
-        ),
+        ).runs_program(),
         Setting::new(
             "args",
             ARGS_VARIABLE,
             "",
             "Extra arguments for every `kubectl` call, split like a shell command line: `--context prod`. Shared with the helm target.",
-        ),
+        ).takes_arguments(),
         Setting::new(
             "output-wait",
             OUTPUT_WAIT_VARIABLE,

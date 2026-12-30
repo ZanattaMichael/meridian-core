@@ -33,7 +33,7 @@ use meridian_secret::SecretTable;
 use meridian_value::Value;
 
 pub use error::{Error, Kind, Span};
-pub use eval::MAX_FUNCTION_CALLS;
+pub use eval::{MAX_FUNCTION_CALLS, MAX_VALUE_WEIGHT};
 pub use files::{MAX_FILE_BYTES, MAX_TEMPLATE_DEPTH, MAX_TEMPLATE_OUTPUT};
 pub use funcs::{function, function_names, functions, version_satisfies, FunctionInfo};
 use parse::Node;

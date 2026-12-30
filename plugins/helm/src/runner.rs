@@ -82,31 +82,31 @@ pub fn settings() -> Vec<Setting> {
             HELM_VARIABLE,
             "helm",
             "The `helm` program to run, when it is not on `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "helm-args",
             HELM_ARGS_VARIABLE,
             "",
             "Extra arguments for every `helm` call, split like a shell command line: `--kube-context prod`.",
-        ),
+        ).takes_arguments(),
         Setting::new(
             "kustomize",
             KUSTOMIZE_VARIABLE,
             "kustomize build",
             "The command that builds an overlay, when it is not `kustomize build`: `kubectl kustomize` uses the copy built into kubectl.",
-        ),
+        ).takes_arguments(),
         Setting::new(
             "kubectl",
             KUBECTL_VARIABLE,
             "kubectl",
             "The `kubectl` program that reads outputs, when it is not on `PATH`. Shared with the kubernetes target.",
-        ),
+        ).runs_program(),
         Setting::new(
             "kubectl-args",
             KUBECTL_ARGS_VARIABLE,
             "",
             "Extra arguments for every `kubectl` call, split like a shell command line: `--context prod`. Shared with the kubernetes target.",
-        ),
+        ).takes_arguments(),
     ]
 }
 

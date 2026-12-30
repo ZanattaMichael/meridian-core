@@ -210,6 +210,11 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
         &plugin_dirs(&workflow.state.plugins),
     )
     .map_err(Failure::Message)?;
+    // A `command` sink runs the program its own setting names, which the
+    // operator typed; a named sink is a program found in a plugin directory.
+    for spec in sinks.iter().filter(|s| s.name != "command") {
+        check_helper(&workflow.state.plugins, "the notify sink", &spec.program)?;
+    }
     // What was typed, for the record: the files and the selection. Backend
     // settings are left out, because one of them can be a credential.
     let mut command = vec![mode.as_str().to_owned()];
@@ -262,14 +267,18 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
             }
         )));
     } else {
-        Some(
-            Policy::find(
-                &workflow.policy_engine,
-                &plugin_dirs(&workflow.state.plugins),
-                workflow.policy.clone(),
-            )
-            .map_err(Failure::Message)?,
+        let policy = Policy::find(
+            &workflow.policy_engine,
+            &plugin_dirs(&workflow.state.plugins),
+            workflow.policy.clone(),
         )
+        .map_err(Failure::Message)?;
+        check_helper(
+            &workflow.state.plugins,
+            "the policy engine",
+            &policy.program,
+        )?;
+        Some(policy)
     };
     let (analyzers, baseline) = analyzers(workflow, mode, &mut command)?;
     let options = Options {
@@ -733,7 +742,9 @@ fn analyzers(
         if analyzers.iter().any(|a: &Analyzer| a.name == name) {
             continue;
         }
-        analyzers.push(Analyzer::find(name, &dirs).map_err(Failure::Message)?);
+        let analyzer = Analyzer::find(name, &dirs).map_err(Failure::Message)?;
+        check_helper(&workflow.state.plugins, "the analyzer", &analyzer.program)?;
+        analyzers.push(analyzer);
     }
     for text in &workflow.analyze_config {
         let (name, key, value) = Analyzer::parse_setting(text).map_err(Failure::Message)?;

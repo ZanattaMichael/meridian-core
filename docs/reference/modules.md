@@ -262,6 +262,12 @@ environment variable would be.
 
 - **The environment wins** when non-blank.
 - **Undeclared names are refused.**
+- **Programs and arguments need trust.** A setting of kind *program* or *arguments*
+  ([reference](plugin-settings.md)) other than its default is refused unless the operator
+  passes `--trust-project-settings` or sets `MERIDIAN_TRUST_PROJECT_SETTINGS=1`, since
+  whoever can change the project would choose what runs. `program: tofu` for terraform, an
+  absolute path outside the project to a program of the default's name, and the quick
+  start's tools directory are taken without it.
 - **No secrets**; use [`spec.secrets`](dsl/secrets.md#handing-a-secret-to-a-tool).
 
 Only the current directory's manifest is read; an unreadable one stops the command.

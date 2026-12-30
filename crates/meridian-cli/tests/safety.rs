@@ -524,6 +524,57 @@ fn the_record_can_live_in_a_backend_program() {
 }
 
 #[test]
+fn a_backend_program_is_held_to_the_plugin_signature_policy() {
+    let dir = scratch("backend-signature", "welcome");
+    let (secret, public) = (dir.join("k.key"), dir.join("k.pub"));
+    let keygen = meridian(
+        &dir,
+        &[
+            "signing",
+            "keygen",
+            "--secret",
+            &secret.to_string_lossy(),
+            "--public",
+            &public.to_string_lossy(),
+        ],
+    );
+    assert!(keygen.status.success(), "{}", stderr(&keygen));
+    let shared = dir.join("shared");
+    let config = format!("path={}", shared.display());
+    let with = |policy: &str| {
+        meridian(
+            &dir,
+            &[
+                "status",
+                "--backend",
+                "dir",
+                "--backend-config",
+                &config,
+                "--plugin-signatures",
+                policy,
+                "--trusted-key",
+                &public.to_string_lossy(),
+            ],
+        )
+    };
+    let refused = with("require");
+    assert_eq!(refused.status.code(), Some(1), "{}", stderr(&refused));
+    assert!(
+        stderr(&refused).contains("the state backend")
+            && stderr(&refused).contains("was not started"),
+        "{}",
+        stderr(&refused)
+    );
+    let warned = with("warn");
+    assert!(warned.status.success(), "{}", stderr(&warned));
+    assert!(
+        stderr(&warned).contains("is not signed"),
+        "{}",
+        stderr(&warned)
+    );
+}
+
+#[test]
 fn a_backend_that_is_missing_or_misconfigured_is_refused_before_anything_runs() {
     let dir = scratch("backend-errors", "welcome");
 

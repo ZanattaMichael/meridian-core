@@ -366,6 +366,54 @@ impl Number {
 
 /// Whether two values are the same. Numbers compare by value whatever they
 /// were written as, at any depth; everything else compares as itself.
+/// The most a value one expression builds may weigh: bytes of text, plus
+/// one for every list item, map entry and other value in it. Without a limit,
+/// values that each join the one before to itself grow twice as large per
+/// step, and a few dozen lines would ask for more memory than any machine
+/// has.
+pub const MAX_VALUE_WEIGHT: usize = 16 * 1024 * 1024;
+
+/// What `value` weighs, counting no further than `limit`.
+pub(crate) fn weight(value: &Value, limit: usize) -> usize {
+    let mut total = 0usize;
+    let mut stack = vec![value];
+    while let Some(value) = stack.pop() {
+        total = total.saturating_add(match value {
+            Value::String(text) => text.len().max(1),
+            Value::List(items) => {
+                stack.extend(items.iter());
+                1
+            }
+            Value::Map(entries) => {
+                for (key, item) in entries {
+                    total = total.saturating_add(key.len());
+                    stack.push(item);
+                }
+                1
+            }
+            _ => 1,
+        });
+        if total > limit {
+            break;
+        }
+    }
+    total
+}
+
+fn within_limit(value: Value) -> Outcome<Value> {
+    if weight(&value, MAX_VALUE_WEIGHT) > MAX_VALUE_WEIGHT {
+        return Err(Failure::Other(Error::new(
+            Kind::Limit,
+            format!(
+                "the value would be larger than the most an expression may build \
+                 ({} MiB of text and items)",
+                MAX_VALUE_WEIGHT >> 20
+            ),
+        )));
+    }
+    Ok(value)
+}
+
 pub(crate) fn same(a: &Value, b: &Value) -> bool {
     match (Number::of(a), Number::of(b)) {
         (Some(x), Some(y)) => return x.float() == y.float(),
@@ -517,6 +565,12 @@ impl<'a> Evaluator<'a> {
             }
             Node::Binary(..) => self.chain(node)?,
             Node::Call(name, args, _) => self.call(name, args)?,
+        })
+        .and_then(|value| match node {
+            // These are where a value can grow past the parts it was made
+            // from; a name or a path only reads one already made.
+            Node::List(_) | Node::Map(_) | Node::Binary(..) | Node::Call(..) => within_limit(value),
+            _ => Ok(value),
         })
     }
 
