@@ -12,7 +12,7 @@ use meridian_expr::{Expr, Names, Scope};
 use meridian_value::Value;
 
 /// The fields a function takes.
-pub const FIELDS: &[&str] = &["args", "result", "description"];
+pub const FIELDS: &[&str] = &["args", "result", "description", "final"];
 
 /// The most arguments a function takes.
 const MAX_ARGS: usize = 16;

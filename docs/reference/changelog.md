@@ -33,6 +33,12 @@ and protocol numbers are on that page.
 - `spec.functions`: named calculations with `args` and a `result` expression, called like a
   built-in from any expression of the document. Calls that circle are refused at
   `validate`, and one expression makes at most 100,000 calls (issue 448 part 4).
+- `kind: Definitions`: parameters, functions, variables, conditions, secrets and credentials
+  every document of a run reads. A document's own declaration is used over a shared one,
+  with a note; `final` refuses it (issue 448 part 4, decision 0100).
+- Variables written in full take `final` and a parameter's checks (`type`, `enum`, `pattern`,
+  `min`, `max`, ...), checked on the worked-out value. Named conditions take a long form with
+  `value`, `description` and `final`.
 - `meridian describe`: what each document asks for and declares, its parameters with their
   types, defaults and checks, and its functions, variables, conditions, secrets and
   credentials, without reading a secret.

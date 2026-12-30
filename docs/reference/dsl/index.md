@@ -44,6 +44,7 @@ flowchart TD
 | [Conditions](conditions.md) | `runtimeWhen` and `when` |
 | [Expressions and functions](expressions.md) | the language a `when` and an interpolation are written in: values, operators, every function, every error |
 | [Interpolation, variables and named conditions](interpolation.md) | an expression inside a value, `spec.variables`, `spec.conditions`, and what is decided in which order |
+| [Shared declarations](definitions.md) | the `Definitions` document: parameters, functions, variables, conditions, secrets and credentials every document of a run reads, overriding and `final` |
 | [Parameters](parameters.md) | `spec.parameters`: typed values a document asks for, read as `param.<name>`, given with `--param`, `MERIDIAN_PARAM_<NAME>` or a `--param-file`, every check |
 | [Repeating resources and templates](templates.md) | `forEach`, `file()`, `template()` with `for` and `if` blocks |
 | [Layered data](data.md) | the `Data` document: layers least specific first and how each key merges (like Datum's `Datum.yml`), one file or a repository, `meridian explain` |
@@ -129,7 +130,7 @@ spec:
 | Field | Required | Value |
 |---|---|---|
 | `apiVersion` | yes | The version of the language the document is written in: `meridian/v1`. Anything else is refused before the rest of the document is read. See [`apiVersion`](#apiversion) |
-| `kind` | yes | `Infrastructure` or `ResourceSet` |
+| `kind` | yes | `Infrastructure` or `ResourceSet`. A run also reads [`Data`](data.md) and [`Definitions`](definitions.md) documents |
 | `metadata` | yes | see [`metadata`](#metadata) |
 | `spec` | yes | depends on the kind |
 

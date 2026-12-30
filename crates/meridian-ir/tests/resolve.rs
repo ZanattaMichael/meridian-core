@@ -235,12 +235,16 @@ fn what_a_variable_cannot_be_is_refused_by_validate() {
         ],
     );
     refused(
-        &with("  a: {value: 1, type: number}\n"),
-        &[
-            "spec.variables.a",
-            "\"type\" on a variable is not available yet",
-        ],
+        &with("  a: {value: 1, type: colour}\n"),
+        &["spec.variables.a", "type: unknown type \"colour\""],
     );
+    refused(
+        &with("  a: {value: 1, pattern: \"^a\"}\n"),
+        &["spec.variables.a", "a variable's checks need its type"],
+    );
+    valid(&with(
+        "  a: {value: 1, type: number, min: 0, final: true}\n",
+    ));
     refused(
         &with("  a: {value: 1, colour: red}\n"),
         &["spec.variables.a", "unknown field \"colour\""],

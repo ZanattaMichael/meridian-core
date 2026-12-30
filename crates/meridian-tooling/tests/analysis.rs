@@ -564,6 +564,7 @@ fn secrets_and_what_a_condition_can_read_are_offered() {
             "allowWideMode",
             "keepTrailingNewline",
             "optional",
+            "final",
             "fallback"
         ]
     );

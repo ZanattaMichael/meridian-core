@@ -1,0 +1,61 @@
+# Shared declarations: a Definitions document beside the documents that read
+# it. In a repository it can be a file of its own; a run of the directory
+# reads it into every document the same way.
+#
+#   meridian compile examples/language/definitions.yaml --out out
+#   meridian describe examples/language/definitions.yaml
+apiVersion: meridian/v1
+kind: Definitions
+metadata:
+  name: org
+spec:
+  parameters:
+    domain:
+      type: string
+      default: example.internal
+  functions:
+    fqdn:
+      args: [host]
+      result: "host + '.' + param.domain"
+  variables:
+    region:
+      value: eu-west-1
+      final: true
+      description: fixed for every document of the run
+    log_level:
+      value: info
+      enum: [debug, info, warn]
+---
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web-definitions
+spec:
+  target: ansible
+  targetHost:
+    from: inline
+    host: web1.example.internal
+  resources:
+    - id: motd
+      type: file
+      params:
+        path: /etc/motd
+        content: "${{ fqdn('web1') }} in ${{ var.region }}, logging ${{ var.log_level }}\n"
+---
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: db-definitions
+spec:
+  target: ansible
+  variables:
+    log_level: warn
+  targetHost:
+    from: inline
+    host: db1.example.internal
+  resources:
+    - id: motd
+      type: file
+      params:
+        path: /etc/motd
+        content: "${{ fqdn('db1') }} in ${{ var.region }}, logging ${{ var.log_level }}\n"

@@ -593,6 +593,10 @@ pub const SECRET: Shape = Shape {
             "optional",
             "A secret that cannot be found is `null` instead of an error.",
         ),
+        flag(
+            "final",
+            "In a `Definitions` document: no document may declare a secret of this name.",
+        ),
         Field {
             name: "fallback",
             doc: "The places to look next, in order, when the first has nothing or cannot \
@@ -851,6 +855,10 @@ pub const CREDENTIAL: Shape = Shape {
              `password` or `passphrase`, which is refused without it. Not best practice: \
              a key, a token or a federated login is better.",
         ),
+        flag(
+            "final",
+            "In a `Definitions` document: no document may declare a credential of this name.",
+        ),
         text(
             "certificate",
             false,
@@ -1040,9 +1048,10 @@ const SETTINGS: Field = Field {
 
 const CONDITIONS: Field = Field {
     name: "conditions",
-    doc: "Named conditions, read as `cond.<name>` by any `when` in the document.",
+    doc: "Named conditions, read as `cond.<name>` by any `when` in the document. Each is \
+          an expression, or a mapping with `value`, a `description` and `final`.",
     required: false,
-    ty: Type::StringMap,
+    ty: Type::Params,
     role: Role::None,
 };
 
@@ -1220,6 +1229,53 @@ pub const RESOURCE_SET: Shape = Shape {
             doc: "What the document configures.",
             required: true,
             ty: Type::Object(&RESOURCE_SET_SPEC),
+            role: Role::None,
+        },
+    ],
+};
+
+/// `spec` of a `kind: Definitions` document (decision 0100).
+pub const DEFINITIONS_SPEC: Shape = Shape {
+    name: "DefinitionsSpec",
+    doc: "Declarations every document of the run shares. A document's own declaration of \
+          a name is used over one here, unless this one is `final`.",
+    fields: &[
+        PARAMETERS,
+        FUNCTIONS,
+        VARIABLES,
+        CONDITIONS,
+        SECRETS,
+        CREDENTIALS,
+    ],
+};
+
+/// The values `kind` takes in a `Definitions` document.
+pub const DEFINITIONS_KINDS: &[Choice] = &[choice(
+    "Definitions",
+    "Declarations every document of the run shares: parameters, functions, variables, \
+     conditions, secrets and credentials.",
+)];
+
+/// A whole `kind: Definitions` document. It is not a [`Kind`]: it makes
+/// nothing, and its declarations are read into every document of the run.
+pub const DEFINITIONS: Shape = Shape {
+    name: "Definitions",
+    doc: "Declarations every document of the run shares.",
+    fields: &[
+        API_VERSION,
+        Field {
+            name: "kind",
+            doc: "`Definitions`.",
+            required: true,
+            ty: Type::Enum(DEFINITIONS_KINDS),
+            role: Role::None,
+        },
+        METADATA_FIELD,
+        Field {
+            name: "spec",
+            doc: "The shared declarations.",
+            required: true,
+            ty: Type::Object(&DEFINITIONS_SPEC),
             role: Role::None,
         },
     ],

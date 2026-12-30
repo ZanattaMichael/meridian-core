@@ -694,3 +694,22 @@ impl From<ResourceSet> for Document {
         Document::ResourceSet(d)
     }
 }
+
+/// A `kind: Definitions` document: declarations every document of the run
+/// shares (decision 0100). A document's own declaration of a name is used
+/// over a shared one, unless the shared one is `final`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Definitions {
+    /// `metadata.name`.
+    pub name: String,
+    pub parameters: BTreeMap<String, Value>,
+    pub functions: BTreeMap<String, Value>,
+    pub variables: BTreeMap<String, Value>,
+    pub conditions: BTreeMap<String, String>,
+    pub secrets: Vec<Secret>,
+    pub credentials: Vec<Credential>,
+    /// The declarations marked `final`, as (kind, name): `parameter`,
+    /// `function`, `variable`, `condition`, `secret` or `credential`.
+    pub finals: std::collections::BTreeSet<(&'static str, String)>,
+    pub pos: Position,
+}

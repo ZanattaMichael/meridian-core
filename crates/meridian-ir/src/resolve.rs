@@ -331,34 +331,105 @@ fn has_reference(text: &str) -> bool {
     false
 }
 
+/// The fields a variable written in full takes besides its checks.
+const VARIABLE_FIELDS: &[&str] = &["value", "description", "final"];
+
+/// The checks a variable written in full takes, the same as a parameter's.
+const VARIABLE_CHECKS: &[&str] = &[
+    "type",
+    "enum",
+    "pattern",
+    "min",
+    "max",
+    "minLength",
+    "maxLength",
+    "items",
+    "properties",
+    "required",
+    "additionalProperties",
+];
+
 /// The value of a variable, from either of its two forms: the value alone,
-/// or a mapping with `value` and a `description`.
+/// or a mapping with `value`, a `description`, `final` and the checks a
+/// parameter takes.
 fn variable_body(value: &Value) -> Result<&Value, String> {
+    variable(value).map(|(body, _)| body)
+}
+
+/// [`variable_body`], with the checks its value must pass when it has any.
+fn variable(value: &Value) -> Result<(&Value, Option<crate::params::Param>), String> {
     let Value::Map(fields) = value else {
-        return Ok(value);
+        return Ok((value, None));
     };
     let Some(body) = fields.get("value") else {
-        return Ok(value);
+        return Ok((value, None));
     };
-    for key in fields.keys() {
-        match key.as_str() {
-            "value" | "description" => {}
-            "type" | "enum" | "final" | "pattern" | "min" | "max" | "sensitive" => {
-                return Err(format!(
-                    "{key:?} on a variable is not available yet; this build takes `value` and \
-                     `description`"
-                ))
-            }
-            other => {
-                return Err(format!(
-                    "unknown field {other:?} (a variable written in full takes `value` and \
-                     `description`; a mapping that is itself the value must not have a key \
-                     named \"value\")"
-                ))
-            }
+    let mut checks = BTreeMap::new();
+    for (key, field) in fields {
+        if VARIABLE_CHECKS.contains(&key.as_str()) {
+            checks.insert(key.clone(), field.clone());
+        } else if !VARIABLE_FIELDS.contains(&key.as_str()) {
+            return Err(format!(
+                "unknown field {key:?} (a variable written in full takes {} and the checks a \
+                 parameter takes: {}; a mapping that is itself the value must not have a key \
+                 named \"value\")",
+                VARIABLE_FIELDS.join(", "),
+                VARIABLE_CHECKS.join(", ")
+            ));
         }
     }
-    Ok(body)
+    if let Some(flag) = fields.get("final") {
+        if !matches!(flag, Value::Bool(_)) {
+            return Err(format!(
+                "final must be true or false, not {}",
+                flag.describe()
+            ));
+        }
+    }
+    if checks.is_empty() {
+        return Ok((body, None));
+    }
+    if !checks.contains_key("type") {
+        if checks.keys().any(|k| k != "enum") {
+            return Err(format!(
+                "a variable's checks need its type ({})",
+                crate::params::TYPES.join(", ")
+            ));
+        }
+        checks.insert("type".to_owned(), Value::String("any".to_owned()));
+    }
+    let param = crate::params::read(&Value::Map(checks), "", true).map_err(|problems| {
+        problems
+            .into_iter()
+            .map(|(at, why)| format!("{}: {why}", at.trim_start_matches('.')))
+            .collect::<Vec<_>>()
+            .join("; ")
+    })?;
+    Ok((body, Some(param)))
+}
+
+/// Checks a `Definitions` document on its own: each declaration reads only
+/// what is shared, since it is read the same into every document
+/// (decision 0100).
+pub(crate) fn check_definitions(def: &crate::types::Definitions, errs: &mut ErrorList) {
+    let alone = Document::ResourceSet(crate::types::ResourceSet {
+        api_version: crate::types::API_VERSION_V1.to_owned(),
+        metadata: crate::types::Metadata {
+            name: def.name.clone(),
+            labels: BTreeMap::new(),
+        },
+        spec: crate::types::ResourceSetSpec {
+            parameters: def.parameters.clone(),
+            functions: def.functions.clone(),
+            variables: def.variables.clone(),
+            conditions: def.conditions.clone(),
+            secrets: def.secrets.clone(),
+            credentials: def.credentials.clone(),
+            ..Default::default()
+        },
+        pos: def.pos.clone(),
+    });
+    check(&alone, errs);
 }
 
 /// Checks that every `var.<name>` and `cond.<name>` an expression reads is
@@ -1164,10 +1235,15 @@ fn declarations(
         if decl.root == "var" {
             let path = format!("spec.variables.{}", decl.name);
             let value = &doc.variables()[&decl.name];
-            let body =
-                variable_body(value).map_err(|why| Error::new(pos.clone(), path.clone(), why))?;
+            let (body, checks) =
+                variable(value).map_err(|why| Error::new(pos.clone(), path.clone(), why))?;
             let value = place(body, &scope, None, &path)
                 .map_err(|(at, why)| Error::new(pos.clone(), at, why))?;
+            if let Some(checks) = checks {
+                if let Some((at, why)) = checks.check(&value, &path).into_iter().next() {
+                    return Err(Error::new(pos.clone(), at, why));
+                }
+            }
             vars.insert(decl.name, value);
         } else {
             let path = format!("spec.conditions.{}", decl.name);

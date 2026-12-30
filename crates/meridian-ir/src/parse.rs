@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::api::VersionTable;
@@ -13,13 +13,24 @@ use meridian_yaml::scalar::Scalar;
 /// document parsers skip it: `meridian_resolve::DataDocument` reads it.
 pub const DATA_KIND: &str = "Data";
 
+/// The kind of a document that holds declarations every document of the run
+/// shares (decision 0100).
+pub const DEFINITIONS_KIND: &str = "Definitions";
+
 /// Reads `path` and parses every document it contains. The file extension is
 /// not trusted: the content decides between JSON and YAML.
 pub fn parse_file(path: impl AsRef<Path>) -> Result<Vec<Document>, ErrorList> {
+    parse_file_all(path).map(|(documents, _)| documents)
+}
+
+/// [`parse_file`], with the file's `Definitions` documents as well.
+pub fn parse_file_all(
+    path: impl AsRef<Path>,
+) -> Result<(Vec<Document>, Vec<Definitions>), ErrorList> {
     let path = path.as_ref();
     let name = path.to_string_lossy();
     match std::fs::read(path) {
-        Ok(data) => parse(&name, &data),
+        Ok(data) => parse_all(&name, &data),
         Err(e) => Err(Error::new(
             Position::document(&name, 0),
             "",
@@ -33,6 +44,12 @@ pub fn parse_file(path: impl AsRef<Path>) -> Result<Vec<Document>, ErrorList> {
 /// diagnostics. A YAML stream may hold several `---`-separated documents; a
 /// JSON stream may be one object or a top-level array of objects.
 pub fn parse(name: &str, data: &[u8]) -> Result<Vec<Document>, ErrorList> {
+    parse_all(name, data).map(|(documents, _)| documents)
+}
+
+/// [`parse`], with the stream's `Definitions` documents as well, which hold
+/// declarations every document of the run shares (decision 0100).
+pub fn parse_all(name: &str, data: &[u8]) -> Result<(Vec<Document>, Vec<Definitions>), ErrorList> {
     let text = match std::str::from_utf8(data) {
         Ok(text) => text.strip_prefix('\u{feff}').unwrap_or(text),
         Err(e) => {
@@ -54,20 +71,25 @@ pub fn parse(name: &str, data: &[u8]) -> Result<Vec<Document>, ErrorList> {
 
     let mut errs = ErrorList::new();
     let mut docs = Vec::with_capacity(roots.len());
+    let mut definitions = Vec::new();
     for (doc_idx, root) in roots.iter().enumerate() {
         let mut d = Decoder {
             file: name,
             doc_idx,
             json,
             errs: ErrorList::new(),
+            finals: BTreeSet::new(),
+            definitions: None,
         };
         let doc = d.document(root);
-        match doc {
-            Some(doc) if d.errs.is_empty() => docs.push(doc),
-            _ => errs.extend(d.errs),
+        if !d.errs.is_empty() {
+            errs.extend(d.errs);
+            continue;
         }
+        docs.extend(doc);
+        definitions.extend(d.definitions);
     }
-    errs.finish(docs)
+    errs.finish((docs, definitions))
 }
 
 /// Parses a free-form YAML or JSON document, such as a hierarchy data layer,
@@ -93,6 +115,8 @@ pub fn parse_value(name: &str, data: &[u8]) -> Result<Value, ErrorList> {
         doc_idx: 0,
         json,
         errs: ErrorList::new(),
+        finals: BTreeSet::new(),
+        definitions: None,
     };
     if roots.len() > 1 {
         d.doc_idx = 1;
@@ -135,6 +159,8 @@ pub fn parse_stream(name: &str, data: &[u8]) -> Result<Vec<Value>, ErrorList> {
             doc_idx,
             json,
             errs: ErrorList::new(),
+            finals: BTreeSet::new(),
+            definitions: None,
         };
         values.push(d.value(root, ""));
         errs.extend(d.errs);
@@ -235,6 +261,11 @@ struct Decoder<'a> {
     /// not, and `name: 123` is the string "123".
     json: bool,
     errs: ErrorList,
+    /// The declarations marked `final`, as (kind, name), of the document
+    /// being read.
+    finals: BTreeSet<(&'static str, String)>,
+    /// A `Definitions` document, when that is what was read.
+    definitions: Option<Definitions>,
 }
 
 impl Decoder<'_> {
@@ -371,6 +402,10 @@ impl Decoder<'_> {
         if kind == DATA_KIND && unsupported.is_none() {
             return None;
         }
+        if kind == DEFINITIONS_KIND && unsupported.is_none() {
+            self.definitions = Some(self.definitions_document(root, pos));
+            return None;
+        }
         let kind = match (api_version.as_str(), kind.as_str()) {
             ("", _) => Err(("apiVersion", "missing required field".to_owned())),
             (_, _) if unsupported.is_some() => Err((
@@ -469,10 +504,68 @@ impl Decoder<'_> {
     }
 
     /// `spec.conditions`: each name with its expression, as text.
+    /// A `Definitions` document: declarations every document of the run
+    /// shares (decision 0100).
+    fn definitions_document(&mut self, root: &Node, pos: Position) -> Definitions {
+        let top = self.fields(Some(root), "", &schema::DEFINITIONS.names());
+        let metadata = self.metadata(top.get("metadata"));
+        let f = self.fields(top.get("spec"), "spec", &schema::DEFINITIONS_SPEC.names());
+        let definitions = Definitions {
+            name: metadata.name,
+            parameters: self.value_map(f.get("parameters"), "spec.parameters"),
+            functions: self.value_map(f.get("functions"), "spec.functions"),
+            variables: self.value_map(f.get("variables"), "spec.variables"),
+            conditions: self.conditions(f.get("conditions")),
+            secrets: self.secrets(f.get("secrets"), &pos),
+            credentials: self.credentials(f.get("credentials"), &pos),
+            finals: BTreeSet::new(),
+            pos,
+        };
+        let mut finals = std::mem::take(&mut self.finals);
+        let marked = |map: &BTreeMap<String, Value>| -> Vec<String> {
+            map.iter()
+                .filter(|(_, v)| {
+                    matches!(v, Value::Map(m) if m.get("final") == Some(&Value::Bool(true)))
+                })
+                .map(|(k, _)| k.clone())
+                .collect()
+        };
+        for (kind, names) in [
+            ("parameter", marked(&definitions.parameters)),
+            ("function", marked(&definitions.functions)),
+            ("variable", marked(&definitions.variables)),
+        ] {
+            finals.extend(names.into_iter().map(|n| (kind, n)));
+        }
+        Definitions {
+            finals,
+            ..definitions
+        }
+    }
+
+    /// `spec.conditions`: each an expression, or written in full as a
+    /// mapping with `value`, a `description` and `final`.
     fn conditions(&mut self, node: Option<&Node>) -> BTreeMap<String, String> {
         let mut out = BTreeMap::new();
         for (key, value) in self.entries(node, "spec.conditions") {
-            let text = self.string(Some(value), &join("spec.conditions", key));
+            let path = join("spec.conditions", key);
+            let text = if matches!(value.kind, NodeKind::Map(_)) {
+                let f = self.fields(Some(value), &path, &["value", "description", "final"]);
+                if f.get("value").is_none() {
+                    self.error(
+                        value,
+                        &path,
+                        "a condition written in full needs a value".to_owned(),
+                    );
+                }
+                if self.flag(f.get("final"), &join(&path, "final")) {
+                    self.finals.insert(("condition", key.to_owned()));
+                }
+                let _ = self.string(f.get("description"), &join(&path, "description"));
+                self.string(f.get("value"), &join(&path, "value"))
+            } else {
+                self.string(Some(value), &path)
+            };
             out.insert(key.to_owned(), text);
         }
         out
@@ -659,8 +752,12 @@ impl Decoder<'_> {
                 let f = self.fields(Some(entry), &path, &schema::SECRET_SOURCE.names());
                 fallback.push(self.secret_source(&f, &path));
             }
+            let name = self.string(f.get("name"), &join(&path, "name"));
+            if self.flag(f.get("final"), &join(&path, "final")) {
+                self.finals.insert(("secret", name.clone()));
+            }
             out.push(Secret {
-                name: self.string(f.get("name"), &join(&path, "name")),
+                name,
                 from: first.from,
                 key: first.key,
                 path: first.path,
@@ -687,14 +784,18 @@ impl Decoder<'_> {
             let f = self.fields(Some(item), &path, &schema::CREDENTIAL.names());
             let mut fields = BTreeMap::new();
             for (key, value) in &f.0 {
-                if matches!(*key, "name" | "type" | "from") {
+                if matches!(*key, "name" | "type" | "from" | "final") {
                     continue;
                 }
                 let value = self.value(value, &join(&path, key));
                 fields.insert((*key).to_owned(), value);
             }
+            let name = self.string(f.get("name"), &join(&path, "name"));
+            if self.flag(f.get("final"), &join(&path, "final")) {
+                self.finals.insert(("credential", name.clone()));
+            }
             out.push(Credential {
-                name: self.string(f.get("name"), &join(&path, "name")),
+                name,
                 r#type: self.string(f.get("type"), &join(&path, "type")),
                 from: self.string(f.get("from"), &join(&path, "from")),
                 fields,

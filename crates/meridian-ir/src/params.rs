@@ -186,9 +186,7 @@ pub fn read(value: &Value, at: &str, top: bool) -> Result<Param, Vec<(String, St
     if (min.is_some() || max.is_some()) && !matches!(ty.as_str(), "integer" | "number") {
         fail(
             format!("{at}.min"),
-            format!(
-                "min and max are for an integer or a number, and this parameter is of type {ty}"
-            ),
+            format!("min and max are for an integer or a number, and the type is {ty}"),
         );
     }
     let length = |key: &str, fail: &mut dyn FnMut(String, String)| -> Option<usize> {
@@ -214,7 +212,9 @@ pub fn read(value: &Value, at: &str, top: bool) -> Result<Param, Vec<(String, St
     {
         fail(
             format!("{at}.minLength"),
-            format!("minLength and maxLength are for a string, a list or a map, and this parameter is of type {ty}"),
+            format!(
+                "minLength and maxLength are for a string, a list or a map, and the type is {ty}"
+            ),
         );
     }
     let choices = match fields.get("enum") {
@@ -237,7 +237,7 @@ pub fn read(value: &Value, at: &str, top: bool) -> Result<Param, Vec<(String, St
     } else if ty != "string" {
         fail(
             format!("{at}.pattern"),
-            format!("a pattern is for a string, and this parameter is of type {ty}"),
+            format!("a pattern is for a string, and the type is {ty}"),
         );
         None
     } else {
@@ -254,7 +254,7 @@ pub fn read(value: &Value, at: &str, top: bool) -> Result<Param, Vec<(String, St
         Some(_) if ty != "list" => {
             fail(
                 format!("{at}.items"),
-                format!("items is for a list, and this parameter is of type {ty}"),
+                format!("items is for a list, and the type is {ty}"),
             );
             None
         }
@@ -271,7 +271,7 @@ pub fn read(value: &Value, at: &str, top: bool) -> Result<Param, Vec<(String, St
         None => {}
         Some(_) if ty != "map" => problems.push((
             format!("{at}.properties"),
-            format!("properties is for a map, and this parameter is of type {ty}"),
+            format!("properties is for a map, and the type is {ty}"),
         )),
         Some(Value::Map(declared)) => {
             for (key, value) in declared {
@@ -447,7 +447,7 @@ impl Param {
         };
         if !fits {
             fail(format!(
-                "{} is {}, and the parameter is of type {}",
+                "{} is {}, and must be of type {}",
                 shown(value),
                 value.describe(),
                 self.ty
