@@ -178,7 +178,25 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
         }
     }
     let data_document = find_data_document(&files, &workflow.state.state_dir)?;
+    // With documents on endpoints, the run's own data leaves out the layers
+    // that read an endpoint; each instance resolves them for its own.
+    let on_endpoints = bundle
+        .documents
+        .iter()
+        .any(|d| matches!(d, meridian_ir::Document::ResourceSet(rs) if rs.spec.instance.is_some()));
+    let run_document = match &data_document {
+        Some((file, doc)) if on_endpoints => Some((file.clone(), doc.without_endpoint_layers())),
+        other => other.clone(),
+    };
     let data = run_data(
+        run_document.as_ref(),
+        &data_files,
+        &sets,
+        &workflow.state.state_dir,
+        Some("give the run id with --run-id"),
+    )?;
+    instance_data(
+        &mut bundle,
         data_document.as_ref(),
         &data_files,
         &sets,

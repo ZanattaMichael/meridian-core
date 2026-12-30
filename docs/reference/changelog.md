@@ -50,6 +50,9 @@ and protocol numbers are on that page.
 - `kind: Inventory` and `spec.endpoints`: a ResourceSet runs on each chosen endpoint as an
   instance `<document>@<endpoint>`, reading `endpoint.name`, `.address`, `.labels`, `.vars` and
   `.groups` (issue 448 part 6, decision 0108).
+- Data per endpoint: each instance reads the data its endpoint resolves. Layer paths read
+  `%{endpoint.name}`, `%{endpoint.labels.<key>}` and `%{endpoint.vars.<key>}`; a layer's `when`
+  reads `endpoint.*`. `meridian explain --endpoint NAME` (issue 448 part 6, decision 0109).
 - Modules ship composites (`composites/`) and functions (`functions/`), named
   `<module>::<name>`: `composite: acme/web::site`, `port_files: {from: acme/web::port_files}`.
   A shipped function reads only its arguments and `meridian` (issue 448 part 5, decision 0103).

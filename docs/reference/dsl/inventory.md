@@ -94,5 +94,6 @@ values are data: placed literally, never evaluated.
 | Labels | the endpoint's labels, with the document's own over them. `-l os=alpine` selects instances by their endpoint |
 | State | each instance has its own, so instances never share a tool's state |
 | Host | `targetHost: {from: inline, host: <address>, credential: <credential>}` |
+| Data | resolved for its endpoint: layer paths read `%{endpoint.*}` and a layer's `when` reads `endpoint.*` ([per endpoint](data.md#per-endpoint)) |
 
 Example: [`examples/language/inventory.yaml`](../../../examples/language/inventory.yaml).

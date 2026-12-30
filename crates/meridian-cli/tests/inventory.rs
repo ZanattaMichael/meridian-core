@@ -440,3 +440,201 @@ spec:
     let out = run(&["plan", "."]);
     assert!(out.status.success(), "{}", text(&out));
 }
+
+// Part 6e: the data of each instance is resolved for its own endpoint.
+
+const NODE_DATA: &str = "apiVersion: meridian/v1
+kind: Data
+metadata:
+  name: site
+spec:
+  layers:
+    - name: common
+      values: {banner: common, port: 80}
+    - name: role
+      path: data/role/%{endpoint.labels.role}.yaml
+      optional: true
+    - name: debian
+      when: endpoint.labels.os == 'debian'
+      values: {port: 8443}
+    - name: node
+      path: data/node/%{endpoint.name}.yaml
+      optional: true
+";
+
+fn data_document() -> String {
+    "apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: webserver
+spec:
+  target: ansible
+  endpoints: {}
+  resources:
+    - id: motd
+      type: file
+      params:
+        path: /etc/motd
+        content: \"${{ endpoint.name }} ${{ data.banner }} ${{ data.port }}\"
+"
+    .to_owned()
+}
+
+#[test]
+fn each_instance_reads_the_data_its_endpoint_resolves() {
+    let files = [
+        ("inventory.yaml", INVENTORY),
+        ("data.yaml", NODE_DATA),
+        ("data/role/web.yaml", "banner: web\n"),
+        ("data/node/web02.yaml", "port: 9000\n"),
+        ("web.yaml", &data_document()),
+    ];
+    let dir = site("node-data", &files);
+    let out = meridian(&dir, &["compile", ".", "--out", "out"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(content(&dir, "webserver@web01"), "web01 web 8443");
+    assert_eq!(content(&dir, "webserver@web02"), "web02 web 9000");
+    assert_eq!(content(&dir, "webserver@db01"), "db01 common 8443");
+}
+
+#[test]
+fn per_endpoint_data_works_in_one_file() {
+    let one = format!(
+        "{INVENTORY}---\n{}---\n{}",
+        NODE_DATA.replace(
+            "    - name: role\n      path: data/role/%{endpoint.labels.role}.yaml\n      optional: true\n",
+            ""
+        ).replace(
+            "    - name: node\n      path: data/node/%{endpoint.name}.yaml\n      optional: true\n",
+            "    - name: edge\n      when: endpoint.name == 'web02'\n      values: {banner: edge}\n"
+        ),
+        data_document()
+    );
+    let dir = site("node-data-one", &[("site.yaml", &one)]);
+    let out = meridian(&dir, &["compile", "site.yaml", "--out", "out"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(content(&dir, "webserver@web01"), "web01 common 8443");
+    assert_eq!(content(&dir, "webserver@web02"), "web02 edge 80");
+}
+
+#[test]
+fn an_endpoint_value_cannot_reach_outside_the_repository() {
+    // A var that walks out of the directory, or holds another %{, is not
+    // readable in a layer path: the path that reads it is an error.
+    for (var, name) in [("../../etc", "up"), ("%{env}", "nested"), ("a/b", "slash")] {
+        let inventory = format!(
+            "apiVersion: meridian/v1
+kind: Inventory
+metadata:
+  name: prod
+spec:
+  endpoints:
+    - name: web01
+      vars: {{dir: '{var}'}}
+"
+        );
+        let data = "apiVersion: meridian/v1
+kind: Data
+metadata:
+  name: site
+spec:
+  layers:
+    - name: node
+      path: data/%{endpoint.vars.dir}/x.yaml
+";
+        let dir = site(
+            &format!("node-data-escape-{name}"),
+            &[
+                ("inventory.yaml", &inventory),
+                ("data.yaml", data),
+                ("web.yaml", &data_document()),
+            ],
+        );
+        let out = meridian(&dir, &["compile", ".", "--out", "out"]);
+        assert!(!out.status.success(), "{var}: {}", text(&out));
+        let said = text(&out);
+        assert!(
+            said.contains("the data for the endpoint web01")
+                && said.contains("undefined variable %{endpoint.vars.dir}"),
+            "{var}: {said}"
+        );
+    }
+}
+
+#[test]
+fn a_layer_reading_the_endpoint_needs_one() {
+    let data = "apiVersion: meridian/v1
+kind: Data
+metadata:
+  name: site
+spec:
+  layers:
+    - name: debian
+      when: endpoint.labels.os == 'debian'
+      values: {port: 1}
+";
+    let plain = "apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: plain
+spec:
+  target: ansible
+  resources:
+    - id: motd
+      type: file
+      params: {path: /etc/motd, content: x}
+";
+    let dir = site(
+        "node-data-none",
+        &[("data.yaml", data), ("plain.yaml", plain)],
+    );
+    let out = meridian(&dir, &["compile", ".", "--out", "out"]);
+    assert!(!out.status.success());
+    assert!(
+        text(&out)
+            .contains("when reads endpoint.*, and this run resolves the data for no endpoint"),
+        "{}",
+        text(&out)
+    );
+    // A when reading anything but input and endpoint is refused at load.
+    let bad = data.replace("endpoint.labels.os", "data.os");
+    let dir = site(
+        "node-data-root",
+        &[("data.yaml", &bad), ("plain.yaml", plain)],
+    );
+    let out = meridian(&dir, &["compile", ".", "--out", "out"]);
+    assert!(!out.status.success());
+    assert!(text(&out).contains("not data"), "{}", text(&out));
+}
+
+#[test]
+fn explain_shows_the_data_of_one_endpoint() {
+    let files = [
+        ("inventory.yaml", INVENTORY),
+        ("data.yaml", NODE_DATA),
+        ("data/role/web.yaml", "banner: web\n"),
+        ("data/node/web02.yaml", "port: 9000\n"),
+        ("web.yaml", &data_document()),
+    ];
+    let dir = site("node-data-explain", &files);
+    let out = meridian(&dir, &["explain", "data.port", ".", "--endpoint", "web02"]);
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert!(
+        said.contains("9000") && said.contains("data/node/web02.yaml"),
+        "{said}"
+    );
+    let out = meridian(&dir, &["explain", "data.port", ".", "--endpoint", "db01"]);
+    let said = text(&out);
+    assert!(said.contains("8443") && !said.contains("9000"), "{said}");
+    let out = meridian(&dir, &["explain", "data.port", "."]);
+    assert!(!out.status.success());
+    assert!(text(&out).contains("--endpoint NAME"), "{}", text(&out));
+    let out = meridian(&dir, &["explain", "data.port", ".", "--endpoint", "nope"]);
+    assert!(!out.status.success());
+    assert!(
+        text(&out).contains("--endpoint nope: no document"),
+        "{}",
+        text(&out)
+    );
+}

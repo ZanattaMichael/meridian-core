@@ -374,7 +374,18 @@ pub fn data_for<'d>(doc: &Document, data: &'d crate::Data) -> std::borrow::Cow<'
     let Some(inst) = instance_of(doc) else {
         return std::borrow::Cow::Borrowed(data);
     };
-    let mut own = inst.data.clone().unwrap_or_else(|| data.clone());
+    let mut own = match &inst.data {
+        // Meridian's own key is the run's: its id, the parameters given.
+        Some(mine) => {
+            let mut own = mine.clone();
+            match data.get(crate::RESERVED_DATA_KEY) {
+                Some(m) => own.insert(crate::RESERVED_DATA_KEY.to_owned(), m.clone()),
+                None => own.remove(crate::RESERVED_DATA_KEY),
+            };
+            own
+        }
+        None => data.clone(),
+    };
     let meridian = own
         .entry(crate::RESERVED_DATA_KEY.to_owned())
         .or_insert_with(|| Value::Map(BTreeMap::new()));

@@ -12,8 +12,8 @@ mod merge;
 mod resolve;
 
 pub use data_doc::{
-    describe, is_data_document, strategy_name, DataDocument, DataLayer, DataLoader, Source,
-    DATA_KIND,
+    describe, endpoint_scope, is_data_document, strategy_name, DataDocument, DataLayer, DataLoader,
+    Source, DATA_KIND, ENDPOINT_PREFIX,
 };
 pub use hierarchy::{Effective, Hierarchy, KeyRule, Scope, Strategy, Strictness};
 pub use resolve::{

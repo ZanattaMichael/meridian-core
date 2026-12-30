@@ -126,3 +126,4 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [`extends`: one document as an overlay on another](0106-extends.md) | Language | proposed |
 | [Parameters looked up in the data](0107-parameters-looked-up-in-data.md) | Language, data | proposed |
 | [Inventory and endpoints](0108-inventory-and-endpoints.md) | Language | proposed |
+| [Data per endpoint](0109-data-per-endpoint.md) | Language | proposed |
