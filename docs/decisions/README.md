@@ -125,3 +125,4 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [Data layers: several files, globs and `when`](0105-layer-paths-globs-and-when.md) | Data | proposed |
 | [`extends`: one document as an overlay on another](0106-extends.md) | Language | proposed |
 | [Parameters looked up in the data](0107-parameters-looked-up-in-data.md) | Language, data | proposed |
+| [Inventory and endpoints](0108-inventory-and-endpoints.md) | Language | proposed |

@@ -47,6 +47,9 @@ and protocol numbers are on that page.
   part 6, decision 0106).
 - A parameter nothing gives is looked up in the data as `data.<document>.<name>`, before its
   default. The data never gives a `final` or `sensitive` one (issue 448 part 6, decision 0107).
+- `kind: Inventory` and `spec.endpoints`: a ResourceSet runs on each chosen endpoint as an
+  instance `<document>@<endpoint>`, reading `endpoint.name`, `.address`, `.labels`, `.vars` and
+  `.groups` (issue 448 part 6, decision 0108).
 - Modules ship composites (`composites/`) and functions (`functions/`), named
   `<module>::<name>`: `composite: acme/web::site`, `port_files: {from: acme/web::port_files}`.
   A shipped function reads only its arguments and `meridian` (issue 448 part 5, decision 0103).

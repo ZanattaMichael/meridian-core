@@ -156,6 +156,7 @@ pub(crate) fn names() -> Names {
         .allow("cond")
         .allow("secret")
         .allow(RESERVED_DATA_KEY)
+        .allow("endpoint")
         .refuse(
             "facts",
             "facts are not available: Meridian does not gather facts from a node yet, so a \
@@ -262,7 +263,24 @@ pub(crate) fn scope(data: &Data) -> Scope {
         m.remove(crate::params::FROM_ENV);
         m.remove(crate::params::FROM_FILE);
     }
-    Scope::new()
+    // An instance's endpoint is read as `endpoint.*` (decision 0108).
+    let endpoint = match &mut meridian {
+        Value::Map(m) => m.remove(crate::inventory::ENDPOINT_KEY),
+        _ => None,
+    };
+    let scope = match endpoint {
+        Some(e) => Scope::new().with("endpoint", e).with_unset_hint(
+            "endpoint",
+            "the endpoint has no such field or var: test for it with defined({path}) or give \
+             a default with ??",
+        ),
+        None => Scope::new().with_unset_hint(
+            "endpoint",
+            "endpoint.* is read by a document that runs on endpoints, one instance each: \
+             give it spec.endpoints and the run a kind: Inventory",
+        ),
+    };
+    scope
         .with("data", Value::Map(data))
         .with_unset_hint(
             "data",
@@ -1135,7 +1153,20 @@ fn order(doc: &Document) -> Result<Vec<Decl>, Vec<Decl>> {
 /// Checks everything about a document's expressions that needs no data.
 pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
     let pos = doc.position();
-    let names = crate::functions::into_names(names(), doc.functions());
+    let mut names = crate::functions::into_names(names(), doc.functions());
+    // `endpoint.*` is read only by a document that runs on endpoints
+    // (decision 0108).
+    let on_endpoints = match doc {
+        Document::ResourceSet(d) => d.spec.endpoints.is_some() || d.spec.instance.is_some(),
+        Document::Infrastructure(_) => false,
+    };
+    if !on_endpoints {
+        names = names.without("endpoint").refuse(
+            "endpoint",
+            "endpoint.* is read by a document that runs on endpoints, one instance each: give \
+             it spec.endpoints and the run a kind: Inventory",
+        );
+    }
     let mut fail =
         |pos: &Position, path: String, msg: String| errs.push(Error::new(pos.clone(), path, msg));
 
@@ -2042,6 +2073,8 @@ pub fn resolve_for(
     escapes_for: &dyn Fn(&str) -> Vec<PlacedEscape>,
 ) -> Result<Resolution, Error> {
     let pos = doc.position().clone();
+    // An instance reads its endpoint, and its own data when it has some.
+    let data = &*crate::inventory::data_for(doc, data);
 
     if !doc.when().is_empty() {
         let scope = declarations(doc, data, secrets, Some(&needed_by_when(doc)))?;
@@ -2233,6 +2266,7 @@ pub fn resolve_for(
 /// The labels a document has once its interpolations are placed: what a
 /// label selector matches against.
 pub fn resolved_labels(doc: &Document, data: &Data) -> Result<BTreeMap<String, String>, Error> {
+    let data = &*crate::inventory::data_for(doc, data);
     let mut found = doc.labels().clone();
     if found.values().any(|v| has_interpolation(v)) {
         let scope = declarations(doc, data, &Secrets::declared(doc), None)?;
