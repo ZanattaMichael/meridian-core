@@ -122,3 +122,4 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [A project chooses what runs only when trusted](0102-a-project-chooses-what-runs-only-when-trusted.md) | Plugins | proposed |
 | [Composites and functions a module ships](0103-module-composites-and-functions.md) | Language, modules | proposed |
 | [`include`](0104-include.md) | Language | proposed |
+| [Data layers: several files, globs and `when`](0105-layer-paths-globs-and-when.md) | Data | proposed |

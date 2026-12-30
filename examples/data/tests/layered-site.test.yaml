@@ -37,6 +37,14 @@ spec:
                 - "content: curl nginx"
                 - "hosts: web.example.com"
                 - "allow 0.0.0.0/0;"
+    - name: every role file is a layer, and the audit layer takes part in production only
+      set: {env: prod, node: web07}
+      expect:
+        site:
+          files:
+            playbook.yml:
+              contains:
+                - "content: curl nginx certbot node-exporter auditd"
     - name: a set value still wins over every layer
       set: {env: prod, node: web07, nginx: {port: 8443}}
       assert:

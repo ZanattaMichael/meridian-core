@@ -1346,6 +1346,7 @@ dependencies = [
 name = "meridian-resolve"
 version = "0.2.0"
 dependencies = [
+ "meridian-expr",
  "meridian-ir",
 ]
 

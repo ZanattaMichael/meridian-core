@@ -440,6 +440,12 @@ fn clean(path: &str) -> String {
     }
 }
 
+/// A layer path with `%{KEY}` filled in from `scope`, cleaned as the
+/// hierarchy's own paths are.
+pub(crate) fn interpolate_path(s: &str, scope: &Scope) -> Result<String, String> {
+    interpolate(s, scope, &mut Vec::new()).map(|p| clean(&p))
+}
+
 #[cfg(test)]
 mod tests {
     use super::clean;
