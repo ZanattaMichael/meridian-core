@@ -124,3 +124,4 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [`include`](0104-include.md) | Language | proposed |
 | [Data layers: several files, globs and `when`](0105-layer-paths-globs-and-when.md) | Data | proposed |
 | [`extends`: one document as an overlay on another](0106-extends.md) | Language | proposed |
+| [Parameters looked up in the data](0107-parameters-looked-up-in-data.md) | Language, data | proposed |
