@@ -68,9 +68,36 @@ A group gives at least one of `members` and `selector`. A run reads one `Invento
 | `names` | endpoint names |
 | `groups` | group names: their members |
 | `selector` | narrows what `names` and `groups` give. Alone, it chooses among every endpoint |
+| `assign` | a data key, as `data.configurations`: of the chosen endpoints, the document runs only on those whose data lists its name there ([below](#assign)) |
 
 Instances run in the inventory's order. A ResourceSet gives `targetHost` or `endpoints`, not
 both. A selection that matches nothing is an error.
+
+## `assign`
+
+Each endpoint's data names the documents it runs, as Datum's `Configurations`
+([decision 0110](../../decisions/0110-configurations-assigned-from-data.md)).
+
+```yaml
+# data/role/web.yaml
+configurations: [webserver, monitoring]
+---
+# webserver.yaml
+kind: ResourceSet
+metadata: {name: webserver}
+spec:
+  endpoints:
+    assign: data.configurations
+```
+
+| Rule | |
+|---|---|
+| Data | resolved for each endpoint ([per endpoint](data.md#per-endpoint)); without a `Data` document, the run's `--data` and `--set` |
+| Value | a list of document names (`metadata.name`). Missing or `null` assigns nothing; any other value is an error |
+| Choice | `names`, `groups` and `selector` choose first; `assign` only leaves endpoints out |
+| Key | `data.` and names of letters, digits, `_` and `-`, joined by dots |
+| Nothing assigned | a run left with no document is an error |
+| Removed | an instance the data no longer assigns is left out of the run, not torn down |
 
 ## `endpoint.*`
 

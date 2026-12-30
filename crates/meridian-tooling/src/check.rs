@@ -1193,11 +1193,18 @@ fn compile(file: &Parsed, parsed: &ParsedDoc, bundle: &Bundle, env: &Env<'_>) ->
     let data = env.data.unwrap_or(&empty);
     let mut compilable = true;
     // The bundle's copy holds what the run reads in beside the document:
-    // shared declarations and the composites it uses.
+    // shared declarations and the composites it uses. A document on
+    // endpoints is checked as its first instance (decision 0108).
     let source = bundle
         .documents
         .iter()
-        .find(|d| d.position() == parsed.doc.position() && d.name() == parsed.doc.name())
+        .find(|d| {
+            d.position() == parsed.doc.position()
+                && match meridian_ir::inventory::instance_of(d) {
+                    Some(inst) => inst.document == parsed.doc.name(),
+                    None => d.name() == parsed.doc.name(),
+                }
+        })
         .unwrap_or(&parsed.doc);
     let resolved = match meridian_ir::resolve(source, data) {
         Ok(Resolution::Kept { document, .. }) => *document,

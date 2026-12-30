@@ -203,6 +203,7 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
         &workflow.state.state_dir,
         Some("give the run id with --run-id"),
     )?;
+    assigned(&mut bundle, &data)?;
     check_parameters(&bundle, &given_params)?;
     if selected(&bundle, &selector, &data) == 0 {
         // Doing nothing and reporting success would read as "all applied".

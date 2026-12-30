@@ -701,6 +701,7 @@ impl Decoder<'_> {
             names: self.string_list(f.get("names"), &join(path, "names")),
             groups: self.string_list(f.get("groups"), &join(path, "groups")),
             selector: self.string(f.get("selector"), &join(path, "selector")),
+            assign: self.string(f.get("assign"), &join(path, "assign")),
             pos: self.at_or(node, doc_pos),
         }))
     }

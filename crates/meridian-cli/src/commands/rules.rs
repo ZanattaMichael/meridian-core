@@ -267,6 +267,69 @@ pub(crate) fn instance_data(
     Ok(())
 }
 
+/// Drops each instance whose document asks `spec.endpoints.assign` and
+/// whose endpoint's data does not list the document there (decision
+/// 0110). The list is of document names; a value there that is not a
+/// list of text is an error.
+pub(crate) fn assigned(bundle: &mut meridian_ir::Bundle, run: &Data) -> Result<(), Failure> {
+    let mut problems = Vec::new();
+    let before = bundle.documents.len();
+    bundle.documents.retain(|doc| {
+        let meridian_ir::Document::ResourceSet(rs) = doc else {
+            return true;
+        };
+        let Some(inst) = rs.spec.instance.as_deref() else {
+            return true;
+        };
+        if inst.assign.is_empty() {
+            return true;
+        }
+        let data = inst.data.as_ref().unwrap_or(run);
+        let shown = format!("data.{}", inst.assign.join("."));
+        let path: Vec<&str> = inst.assign.iter().map(String::as_str).collect();
+        match value_at(data, &path) {
+            None | Some(meridian_ir::Value::Null) => false,
+            Some(meridian_ir::Value::List(items)) => {
+                let mut names = Vec::new();
+                for item in items {
+                    match item.as_str() {
+                        Some(name) => names.push(name),
+                        None => {
+                            problems.push(format!(
+                                "{}: {shown} for the endpoint {} holds {}; it lists document \
+                                 names",
+                                inst.document,
+                                inst.endpoint,
+                                item.describe()
+                            ));
+                            return false;
+                        }
+                    }
+                }
+                names.contains(&inst.document.as_str())
+            }
+            Some(other) => {
+                problems.push(format!(
+                    "{}: {shown} for the endpoint {} is {}, not a list of document names",
+                    inst.document,
+                    inst.endpoint,
+                    other.describe()
+                ));
+                false
+            }
+        }
+    });
+    if !problems.is_empty() {
+        return Err(Failure::Message(problems.join("\n")));
+    }
+    if before > 0 && bundle.documents.is_empty() {
+        return Err(Failure::Message(
+            "no endpoint's data assigns any document of the run (spec.endpoints.assign)".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 /// [`run_data`] for one endpoint of the run's inventory (decision 0108).
 pub(crate) fn run_data_for(
     document: Option<&(PathBuf, meridian_resolve::DataDocument)>,

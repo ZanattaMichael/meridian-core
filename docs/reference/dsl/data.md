@@ -151,6 +151,7 @@ spec:
 | No inventory | a layer whose `when` reads `endpoint.*` is an error; a path reading `%{endpoint.*}` is an undefined variable |
 | `--set endpoint.x=` | not read by a layer path |
 | `explain` | `--endpoint NAME` resolves the data for that endpoint |
+| Documents | a list in the data can name the documents each endpoint runs: [`assign`](inventory.md#assign) |
 
 Example: [`examples/data/per-endpoint/`](../../../examples/data/per-endpoint/).
 

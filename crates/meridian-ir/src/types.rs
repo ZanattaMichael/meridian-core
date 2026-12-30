@@ -828,6 +828,9 @@ pub struct EndpointSelection {
     pub names: Vec<String>,
     pub groups: Vec<String>,
     pub selector: String,
+    /// `assign`: a `data.` key whose list, resolved for each endpoint,
+    /// names the documents that endpoint runs (decision 0110).
+    pub assign: String,
     pub pos: Position,
 }
 
@@ -844,6 +847,10 @@ pub struct Instance {
     pub value: Value,
     /// The data resolved for this endpoint; `None` reads the run's.
     pub data: Option<crate::condition::Data>,
+    /// `spec.endpoints.assign`, without `data.`, split at dots: the run
+    /// keeps the instance only when the list there names the document.
+    /// Empty when the document does not ask.
+    pub assign: Vec<String>,
 }
 
 /// A `kind: Composite` document: a named group of resources with

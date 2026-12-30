@@ -81,6 +81,10 @@ pub fn apply(inventories: &[Inventory], documents: &mut Vec<Document>) -> Result
             ));
             continue;
         }
+        if let Err(why) = assign_path(&selection.assign) {
+            errs.push(at("spec.endpoints.assign", why));
+            continue;
+        }
         let Some(inv) = inventory else {
             errs.push(at(
                 "spec.endpoints",
@@ -227,6 +231,31 @@ fn members(inv: &Inventory) -> BTreeMap<String, Vec<String>> {
         .collect()
 }
 
+/// `spec.endpoints.assign` as the key path under `data`: `data.` and one
+/// or more names of letters, digits, `_` and `-`, joined by dots.
+pub fn assign_path(text: &str) -> Result<Vec<String>, String> {
+    if text.is_empty() {
+        return Ok(Vec::new());
+    }
+    let bad = || {
+        format!(
+            "{text:?}: assign names a data key, as data.configurations: data. and names of \
+             letters, digits, _ and - joined by dots"
+        )
+    };
+    let rest = text.strip_prefix("data.").ok_or_else(bad)?;
+    let parts: Vec<String> = rest.split('.').map(str::to_owned).collect();
+    if parts.iter().any(|p| {
+        p.is_empty()
+            || !p
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    }) {
+        return Err(bad());
+    }
+    Ok(parts)
+}
+
 fn select<'i>(
     inv: &'i Inventory,
     groups: &BTreeMap<String, Vec<String>>,
@@ -340,6 +369,12 @@ fn instance(
         endpoint: e.name.clone(),
         value,
         data: None,
+        assign: rs
+            .spec
+            .endpoints
+            .as_deref()
+            .and_then(|s| assign_path(&s.assign).ok())
+            .unwrap_or_default(),
     }));
     out
 }

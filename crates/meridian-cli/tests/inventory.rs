@@ -638,3 +638,176 @@ fn explain_shows_the_data_of_one_endpoint() {
         text(&out)
     );
 }
+
+// Part 6f: the data of each endpoint names the documents it runs.
+
+const ASSIGN_DATA: &str = "apiVersion: meridian/v1
+kind: Data
+metadata:
+  name: site
+spec:
+  layers:
+    - name: common
+      values: {configurations: [base]}
+    - name: role
+      path: data/role/%{endpoint.labels.role}.yaml
+      optional: true
+    - name: node
+      path: data/node/%{endpoint.name}.yaml
+      optional: true
+  merge:
+    keys:
+      configurations: {strategy: append, unique: true}
+";
+
+fn assigned_document(name: &str) -> String {
+    format!(
+        "apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: {name}
+spec:
+  target: ansible
+  endpoints:
+    assign: data.configurations
+  resources:
+    - id: motd
+      type: file
+      params: {{path: /etc/{name}, content: \"${{{{ endpoint.name }}}}\"}}
+"
+    )
+}
+
+#[test]
+fn each_endpoints_data_names_the_documents_it_runs() {
+    let files = [
+        ("inventory.yaml", INVENTORY),
+        ("data.yaml", ASSIGN_DATA),
+        ("data/role/web.yaml", "configurations: [webserver]\n"),
+        ("data/role/db.yaml", "configurations: [database]\n"),
+        ("data/node/web02.yaml", "configurations: [database]\n"),
+        ("base.yaml", &assigned_document("base")),
+        ("webserver.yaml", &assigned_document("webserver")),
+        ("database.yaml", &assigned_document("database")),
+        ("other.yaml", &assigned_document("other")),
+    ];
+    let dir = site("assign", &files);
+    let out = meridian(&dir, &["compile", ".", "--out", "out"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(
+        instances(&dir),
+        [
+            "base@db01",
+            "base@web01",
+            "base@web02",
+            "database@db01",
+            "database@web02",
+            "webserver@web01",
+            "webserver@web02",
+        ]
+    );
+}
+
+#[test]
+fn assign_works_in_one_file() {
+    let data = ASSIGN_DATA
+        .replace(
+            "    - name: role\n      path: data/role/%{endpoint.labels.role}.yaml\n      optional: true\n",
+            "    - name: web\n      when: endpoint.labels.role == 'web'\n      values: {configurations: [webserver]}\n",
+        )
+        .replace(
+            "    - name: node\n      path: data/node/%{endpoint.name}.yaml\n      optional: true\n",
+            "",
+        );
+    let one = format!(
+        "{INVENTORY}---\n{data}---\n{}---\n{}",
+        assigned_document("base"),
+        assigned_document("webserver")
+    );
+    let dir = site("assign-one", &[("site.yaml", &one)]);
+    let out = meridian(&dir, &["compile", "site.yaml", "--out", "out"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(
+        instances(&dir),
+        [
+            "base@db01",
+            "base@web01",
+            "base@web02",
+            "webserver@web01",
+            "webserver@web02"
+        ]
+    );
+}
+
+#[test]
+fn assign_without_a_data_document_reads_the_runs_data() {
+    let dir = site(
+        "assign-plain",
+        &[
+            ("inventory.yaml", INVENTORY),
+            ("values.yaml", "configurations: [webserver]\n"),
+            ("webserver.yaml", &assigned_document("webserver")),
+            ("other.yaml", &assigned_document("other")),
+        ],
+    );
+    let out = meridian(
+        &dir,
+        &["compile", ".", "--data", "values.yaml", "--out", "out"],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(
+        instances(&dir),
+        ["webserver@db01", "webserver@web01", "webserver@web02"]
+    );
+}
+
+#[test]
+fn every_assign_mistake_is_a_plain_error() {
+    // Each: what the data or the document says, and the error.
+    let cases: &[(&str, &str, &str)] = &[
+        (
+            "configurations: webserver\n",
+            "data.configurations",
+            "for the endpoint web01 is a string, not a list of document names",
+        ),
+        ("configurations: [1]\n", "data.configurations", "holds"),
+        (
+            "configurations: []\n",
+            "data.configurations",
+            "no endpoint's data assigns any document",
+        ),
+        (
+            "{}\n",
+            "configurations",
+            "assign names a data key, as data.configurations",
+        ),
+        ("{}\n", "data.", "assign names a data key"),
+        ("{}\n", "data.a..b", "assign names a data key"),
+        ("{}\n", "data.${{ x }}", "assign names a data key"),
+        ("{}\n", "data.a b", "assign names a data key"),
+    ];
+    for (i, (values, assign, want)) in cases.iter().enumerate() {
+        let doc = assigned_document("webserver").replace(
+            "assign: data.configurations",
+            &format!("assign: {assign:?}"),
+        );
+        let dir = site(
+            &format!("assign-bad-{i}"),
+            &[
+                ("inventory.yaml", INVENTORY),
+                ("values.yaml", values),
+                ("webserver.yaml", &doc),
+            ],
+        );
+        let out = meridian(
+            &dir,
+            &["compile", ".", "--data", "values.yaml", "--out", "out"],
+        );
+        assert!(!out.status.success(), "{assign} {values}: {}", text(&out));
+        assert!(
+            text(&out).contains(want),
+            "{assign} {values}: {}",
+            text(&out)
+        );
+    }
+}

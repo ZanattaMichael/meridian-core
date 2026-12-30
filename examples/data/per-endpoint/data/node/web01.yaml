@@ -1,2 +1,4 @@
 nginx:
   workers: 8
+# The documents with `assign: data.configurations` this node runs.
+configurations: [monitoring]

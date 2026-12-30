@@ -1618,6 +1618,10 @@
         "selector": {
           "description": "A label selector over the endpoints' labels. With no names and no groups, it chooses among every endpoint.",
           "type": "string"
+        },
+        "assign": {
+          "description": "A data key, as data.configurations: of the chosen endpoints, the document runs only on those whose data, resolved for each, lists its name there.",
+          "type": "string"
         }
       }
     },

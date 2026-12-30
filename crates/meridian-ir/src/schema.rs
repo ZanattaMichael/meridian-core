@@ -1525,6 +1525,13 @@ pub const ENDPOINT_SELECTION: Shape = Shape {
             "A label selector over the endpoints' labels. With no names and no groups, it \
              chooses among every endpoint.",
         ),
+        text(
+            "assign",
+            false,
+            Role::None,
+            "A data key, as data.configurations: of the chosen endpoints, the document runs \
+             only on those whose data, resolved for each, lists its name there.",
+        ),
     ],
 };
 
