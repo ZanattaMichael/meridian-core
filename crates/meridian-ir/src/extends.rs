@@ -26,11 +26,13 @@ pub fn apply(documents: &mut Vec<Document>) -> Result<(), ErrorList> {
         }
         return errs.finish(());
     }
-    let by_name: BTreeMap<String, usize> = documents
-        .iter()
-        .enumerate()
-        .map(|(i, d)| (d.name().to_owned(), i))
-        .collect();
+    // Two documents of one name are an error of their own; the first is the
+    // base, so a document an editor lends from another file never stands in
+    // for one of the file's own.
+    let mut by_name: BTreeMap<String, usize> = BTreeMap::new();
+    for (i, d) in documents.iter().enumerate() {
+        by_name.entry(d.name().to_owned()).or_insert(i);
+    }
     let mut bases = BTreeSet::new();
     let mut merged = Vec::with_capacity(documents.len());
     for d in documents.iter() {
