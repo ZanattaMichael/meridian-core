@@ -520,6 +520,12 @@ fn compare_versions(a: &str, b: &str) -> Result<std::cmp::Ordering, String> {
     Ok(a.cmp(&b).then(b_pre.cmp(&a_pre)))
 }
 
+/// Whether the version `candidate` is in `range`: requirements such as
+/// `>=1.6 <2`, separated by spaces, that must all hold.
+pub fn version_satisfies(candidate: &str, range: &str) -> Result<bool, String> {
+    satisfies(candidate, range)
+}
+
 fn satisfies(candidate: &str, range: &str) -> Result<bool, String> {
     for requirement in range.split_whitespace() {
         let (op, wanted) = ["<=", ">=", "!=", "<", ">", "="]

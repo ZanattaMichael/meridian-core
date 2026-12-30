@@ -419,6 +419,14 @@ pub fn selected(bundle: &Bundle, selector: &Selector, data: &Data) -> usize {
     stages(bundle, selector, data).len()
 }
 
+/// The documents a selector picks, in the order they run.
+pub fn selected_documents(bundle: &Bundle, selector: &Selector, data: &Data) -> Vec<Document> {
+    stages(bundle, selector, data)
+        .iter()
+        .map(Stage::document)
+        .collect()
+}
+
 /// The resources a run picks that take over what exists by replacing it: their
 /// ids, in stage order. An apply of one of these removes and makes each again,
 /// so a caller asks before it runs.

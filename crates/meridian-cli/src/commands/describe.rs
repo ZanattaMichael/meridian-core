@@ -144,6 +144,45 @@ pub(crate) fn describe(bundle: &Bundle) -> Result<(), Failure> {
                 .collect();
             outln!("  credentials   {}", shown.join(", "));
         }
+        if let Ok(requires) = meridian_ir::requires::read(doc.requires(), "spec.requires") {
+            if !requires.is_empty() {
+                outln!("  requires      {}", requirements(&requires));
+            }
+        }
     }
     Ok(())
+}
+
+/// A document's requirements on one line: `meridian >=0.6; data: env`.
+fn requirements(requires: &meridian_ir::requires::Requires) -> String {
+    let mut parts = Vec::new();
+    if !requires.meridian.is_empty() {
+        parts.push(format!("meridian {}", requires.meridian));
+    }
+    for (label, names) in [
+        ("environment", &requires.environment),
+        ("data", &requires.data),
+        ("tools", &requires.tools),
+    ] {
+        if !names.is_empty() {
+            parts.push(format!("{label}: {}", names.join(", ")));
+        }
+    }
+    if !requires.plugins.is_empty() {
+        let shown: Vec<String> = requires
+            .plugins
+            .iter()
+            .map(|p| format!("target/{p}"))
+            .collect();
+        parts.push(format!("plugins: {}", shown.join(", ")));
+    }
+    if !requires.targets.is_empty() {
+        let shown: Vec<String> = requires
+            .targets
+            .iter()
+            .map(|(name, range)| format!("{name} {range}"))
+            .collect();
+        parts.push(format!("targets: {}", shown.join(", ")));
+    }
+    parts.join("; ")
 }

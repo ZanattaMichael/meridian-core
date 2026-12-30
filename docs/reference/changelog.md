@@ -39,6 +39,10 @@ and protocol numbers are on that page.
 - Variables written in full take `final` and a parameter's checks (`type`, `enum`, `pattern`,
   `min`, `max`, ...), checked on the worked-out value. Named conditions take a long form with
   `value`, `description` and `final`.
+- `spec.requires`: the Meridian version, environment variables, data keys, target plugins,
+  a target tool's version range and programs on `PATH` a run must have, checked before
+  anything is resolved, everything unmet named at once. Nothing named is run (issue 448
+  part 4, decision 0100).
 - `meridian describe`: what each document asks for and declares, its parameters with their
   types, defaults and checks, and its functions, variables, conditions, secrets and
   credentials, without reading a secret.

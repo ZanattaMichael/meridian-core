@@ -15,6 +15,7 @@ mod migrate;
 mod node;
 pub mod params;
 mod parse;
+pub mod requires;
 mod resolve;
 mod retarget;
 pub mod schema;

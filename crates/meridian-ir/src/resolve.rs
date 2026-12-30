@@ -425,6 +425,7 @@ pub(crate) fn check_definitions(def: &crate::types::Definitions, errs: &mut Erro
             conditions: def.conditions.clone(),
             secrets: def.secrets.clone(),
             credentials: def.credentials.clone(),
+            requires: def.requires.clone(),
             ..Default::default()
         },
         pos: def.pos.clone(),
@@ -712,6 +713,11 @@ pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
 
     for (at, why) in crate::params::problems(doc.parameters()) {
         fail(pos, at, why);
+    }
+    if let Err(problems) = crate::requires::read(doc.requires(), "spec.requires") {
+        for (at, why) in problems {
+            fail(pos, at, why);
+        }
     }
     if let Err(problems) = crate::functions::all(doc.functions()) {
         for (at, why) in problems {

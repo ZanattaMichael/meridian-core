@@ -45,6 +45,7 @@ flowchart TD
 | [Expressions and functions](expressions.md) | the language a `when` and an interpolation are written in: values, operators, every function, every error |
 | [Interpolation, variables and named conditions](interpolation.md) | an expression inside a value, `spec.variables`, `spec.conditions`, and what is decided in which order |
 | [Shared declarations](definitions.md) | the `Definitions` document: parameters, functions, variables, conditions, secrets and credentials every document of a run reads, overriding and `final` |
+| [Requirements](requires.md) | `spec.requires`: what a run must have, checked before anything is resolved |
 | [Parameters](parameters.md) | `spec.parameters`: typed values a document asks for, read as `param.<name>`, given with `--param`, `MERIDIAN_PARAM_<NAME>` or a `--param-file`, every check |
 | [Repeating resources and templates](templates.md) | `forEach`, `file()`, `template()` with `for` and `if` blocks |
 | [Layered data](data.md) | the `Data` document: layers least specific first and how each key merges (like Datum's `Datum.yml`), one file or a repository, `meridian explain` |
@@ -240,10 +241,12 @@ All comma-separated requirements, and every `-l`, must hold.
 | `targetVersion` | no | text: the version of the tool to compile for. See [`targetVersion`](#targetversion) |
 | `when` | no | a [condition](conditions.md#where-a-when-can-be-written) on the whole document. False, and the document is skipped |
 | `parameters` | no | a mapping of typed values the document asks for, read as `param.<name>`. See [parameters](parameters.md) |
+| `functions` | no | named calculations, called as `name(...)`. See [the document's own functions](expressions.md#the-documents-own-functions) |
 | `variables` | no | a mapping of named values, read as `var.<name>`. See [variables](interpolation.md#variables) |
 | `conditions` | no | a mapping of named conditions, read as `cond.<name>`. See [named conditions](interpolation.md#named-conditions) |
 | `secrets` | no | a list of secrets, each a name and where it comes from, read as `secret.<name>`. See [secrets](secrets.md) |
 | `credentials` | no | a list of credentials, each a name, a type and the type's fields, used by name. See [credentials](credentials.md) |
+| `requires` | no | what the run must have: the Meridian version, environment variables, data keys, plugins, tool versions, programs. See [requirements](requires.md) |
 | `endpoint` | no | the cloud the document is applied to and the credential it is reached as. See [`endpoint`](#endpoint) |
 | `settings` | no | a mapping of the tool's own settings for the whole document. See [`settings`](#settings) |
 | `imports` | no | a list of [imports](#imports): values handed to this document from others |
@@ -260,10 +263,12 @@ All comma-separated requirements, and every `-l`, must hold.
 | `targetVersion` | no | text: the version of the tool to compile for. See [`targetVersion`](#targetversion) |
 | `when` | no | a [condition](conditions.md#where-a-when-can-be-written) on the whole document. False, and the document is skipped |
 | `parameters` | no | a mapping of typed values the document asks for, read as `param.<name>`. See [parameters](parameters.md) |
+| `functions` | no | named calculations, called as `name(...)`. See [the document's own functions](expressions.md#the-documents-own-functions) |
 | `variables` | no | a mapping of named values, read as `var.<name>`. See [variables](interpolation.md#variables) |
 | `conditions` | no | a mapping of named conditions, read as `cond.<name>`. See [named conditions](interpolation.md#named-conditions) |
 | `secrets` | no | a list of secrets, each a name and where it comes from, read as `secret.<name>`. See [secrets](secrets.md) |
 | `credentials` | no | a list of credentials, each a name, a type and the type's fields, used by name. See [credentials](credentials.md) |
+| `requires` | no | what the run must have: the Meridian version, environment variables, data keys, plugins, tool versions, programs. See [requirements](requires.md) |
 | `targetHost` | yes, to compile | the machine, and the credential it is reached as. See [`targetHost`](#targethost) |
 | `endpoint` | no | the cloud the document is applied to and the credential it is reached as, for a target that reaches no host. See [`endpoint`](#endpoint) |
 | `settings` | no | a mapping of the tool's own settings for the whole document. See [`settings`](#settings) |

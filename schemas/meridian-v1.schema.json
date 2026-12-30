@@ -936,6 +936,10 @@
             "$ref": "#/definitions/Credential"
           }
         },
+        "requires": {
+          "description": "What must be true of the run: `meridian` (a version range), `environment` (variables that must be set), `data` (keys that must hold a value), `plugins` (`target/<name>`), `targets` (a target's tool version range) and `tools` (programs on PATH). Checked before anything is resolved.",
+          "type": "object"
+        },
         "endpoint": {
           "description": "The cloud or cluster this document is applied to, and the credential it is reached as.",
           "allOf": [
@@ -1650,6 +1654,10 @@
             "$ref": "#/definitions/Credential"
           }
         },
+        "requires": {
+          "description": "What must be true of the run: `meridian` (a version range), `environment` (variables that must be set), `data` (keys that must hold a value), `plugins` (`target/<name>`), `targets` (a target's tool version range) and `tools` (programs on PATH). Checked before anything is resolved.",
+          "type": "object"
+        },
         "targetHost": {
           "description": "The host this document configures.",
           "allOf": [
@@ -2217,6 +2225,10 @@
           "items": {
             "$ref": "#/definitions/Credential"
           }
+        },
+        "requires": {
+          "description": "What must be true of the run: `meridian` (a version range), `environment` (variables that must be set), `data` (keys that must hold a value), `plugins` (`target/<name>`), `targets` (a target's tool version range) and `tools` (programs on PATH). Checked before anything is resolved.",
+          "type": "object"
         }
       }
     },

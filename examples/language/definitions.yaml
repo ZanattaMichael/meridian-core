@@ -25,6 +25,8 @@ spec:
     log_level:
       value: info
       enum: [debug, info, warn]
+  requires:
+    meridian: ">=0.1"
 ---
 apiVersion: meridian/v1
 kind: ResourceSet

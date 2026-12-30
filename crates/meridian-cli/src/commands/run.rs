@@ -319,6 +319,7 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
         ..Options::new(&workflow.state.state_dir)
     };
     let registry = registry(&workflow.state.plugins)?;
+    check_requirements(&bundle, &selector, &options.data, &registry)?;
     if mode == Mode::Destroy && !how.confirmed {
         confirm_destroy(&bundle, &selector, &options.data, &files)?;
     }
@@ -1120,4 +1121,69 @@ pub(crate) fn check_parameters(bundle: &Bundle, given: &GivenParams) -> Result<(
         "{}, which no document declares as a parameter ({have})",
         unknown.join("; ")
     )))
+}
+
+/// Checks what the run's `Definitions` documents and the documents the
+/// selector picks require, before anything is resolved, and says everything
+/// unmet at once (plan 9.6). Nothing a requirement names is run.
+pub(crate) fn check_requirements(
+    bundle: &Bundle,
+    selector: &Selector,
+    data: &meridian_ir::Data,
+    registry: &meridian_plugin_host::Registry,
+) -> Result<(), Failure> {
+    let target = |name: &str| registry.target(name).map(|t| t.info().tool_version.clone());
+    let env = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    let on_path = |name: &str| on_path(name);
+    let run = meridian_ir::requires::Run {
+        meridian: env!("CARGO_PKG_VERSION"),
+        env: &env,
+        data,
+        target: &target,
+        on_path: &on_path,
+    };
+    let mut unmet: Vec<String> = Vec::new();
+    let mut check = |who: String, fields: &BTreeMap<String, meridian_ir::Value>| {
+        // validate has already said what is wrong with how one is written.
+        if let Ok(requires) = meridian_ir::requires::read(fields, "spec.requires") {
+            unmet.extend(
+                requires
+                    .unmet(&run)
+                    .into_iter()
+                    .map(|why| format!("{who}: {why}")),
+            );
+        }
+    };
+    for def in &bundle.definitions {
+        check(format!("Definitions {:?}", def.name), &def.requires);
+    }
+    for doc in meridian_orchestrator::selected_documents(bundle, selector, data) {
+        check(format!("{} {:?}", doc.kind(), doc.name()), doc.requires());
+    }
+    if unmet.is_empty() {
+        return Ok(());
+    }
+    let mut seen = BTreeSet::new();
+    unmet.retain(|line| seen.insert(line.clone()));
+    Err(Failure::Message(format!(
+        "what the documents require is not here:\n  {}",
+        unmet.join("\n  ")
+    )))
+}
+
+/// Whether a program of this name is on `PATH`. It is looked for, never run.
+fn on_path(name: &str) -> bool {
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    let suffixes: &[&str] = if cfg!(windows) {
+        &["", ".exe", ".cmd", ".bat"]
+    } else {
+        &[""]
+    };
+    std::env::split_paths(&path).any(|dir| {
+        suffixes
+            .iter()
+            .any(|suffix| dir.join(format!("{name}{suffix}")).is_file())
+    })
 }

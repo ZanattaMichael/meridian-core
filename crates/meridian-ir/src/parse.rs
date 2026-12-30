@@ -449,6 +449,7 @@ impl Decoder<'_> {
                     conditions: self.conditions(f.get("conditions")),
                     secrets: self.secrets(f.get("secrets"), &pos),
                     credentials: self.credentials(f.get("credentials"), &pos),
+                    requires: self.value_map(f.get("requires"), "spec.requires"),
                     endpoint: self.endpoint(f.get("endpoint"), &pos),
                     settings: self.value_map(f.get("settings"), "spec.settings"),
                     imports: self.imports(f.get("imports"), &pos),
@@ -474,6 +475,7 @@ impl Decoder<'_> {
                     conditions: self.conditions(f.get("conditions")),
                     secrets: self.secrets(f.get("secrets"), &pos),
                     credentials: self.credentials(f.get("credentials"), &pos),
+                    requires: self.value_map(f.get("requires"), "spec.requires"),
                     target_host: self.target_host(f.get("targetHost"), &pos),
                     endpoint: self.endpoint(f.get("endpoint"), &pos),
                     settings: self.value_map(f.get("settings"), "spec.settings"),
@@ -518,6 +520,7 @@ impl Decoder<'_> {
             conditions: self.conditions(f.get("conditions")),
             secrets: self.secrets(f.get("secrets"), &pos),
             credentials: self.credentials(f.get("credentials"), &pos),
+            requires: self.value_map(f.get("requires"), "spec.requires"),
             finals: BTreeSet::new(),
             pos,
         };

@@ -39,6 +39,7 @@ spec:
 | `spec.conditions` | [named conditions](interpolation.md#named-conditions) |
 | `spec.secrets` | [secrets](secrets.md) |
 | `spec.credentials` | [credentials](credentials.md) |
+| `spec.requires` | [requirements](requires.md), added to every document's own |
 
 Nothing else: a `Definitions` document makes nothing and has no target.
 

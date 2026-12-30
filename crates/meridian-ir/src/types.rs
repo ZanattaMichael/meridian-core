@@ -423,6 +423,8 @@ pub struct InfrastructureSpec {
     pub secrets: Vec<Secret>,
     /// `spec.credentials`: the identities the document names.
     pub credentials: Vec<Credential>,
+    /// `spec.requires`: what must be true of the run (plan 9.6).
+    pub requires: BTreeMap<String, Value>,
     /// `spec.endpoint`: the cloud the document provisions in, and the
     /// credential it is reached as.
     pub endpoint: Option<Endpoint>,
@@ -472,6 +474,8 @@ pub struct ResourceSetSpec {
     pub secrets: Vec<Secret>,
     /// `spec.credentials`: the identities the document names.
     pub credentials: Vec<Credential>,
+    /// `spec.requires`: what must be true of the run (plan 9.6).
+    pub requires: BTreeMap<String, Value>,
     pub target_host: Option<TargetHost>,
     /// `spec.endpoint`: the cloud or cluster the document is applied to,
     /// and the credential it is reached as, for a target that reaches no
@@ -576,6 +580,14 @@ impl Document {
         match self {
             Document::Infrastructure(d) => &d.spec.functions,
             Document::ResourceSet(d) => &d.spec.functions,
+        }
+    }
+
+    /// `spec.requires`.
+    pub fn requires(&self) -> &BTreeMap<String, Value> {
+        match self {
+            Document::Infrastructure(d) => &d.spec.requires,
+            Document::ResourceSet(d) => &d.spec.requires,
         }
     }
 
@@ -708,6 +720,9 @@ pub struct Definitions {
     pub conditions: BTreeMap<String, String>,
     pub secrets: Vec<Secret>,
     pub credentials: Vec<Credential>,
+    /// `spec.requires`: what every run of these documents must have. It
+    /// adds to each document's own.
+    pub requires: BTreeMap<String, Value>,
     /// The declarations marked `final`, as (kind, name): `parameter`,
     /// `function`, `variable`, `condition`, `secret` or `credential`.
     pub finals: std::collections::BTreeSet<(&'static str, String)>,

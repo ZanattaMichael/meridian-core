@@ -1055,6 +1055,17 @@ const CONDITIONS: Field = Field {
     role: Role::None,
 };
 
+const REQUIRES: Field = Field {
+    name: "requires",
+    doc: "What must be true of the run: `meridian` (a version range), `environment` \
+          (variables that must be set), `data` (keys that must hold a value), `plugins` \
+          (`target/<name>`), `targets` (a target's tool version range) and `tools` \
+          (programs on PATH). Checked before anything is resolved.",
+    required: false,
+    ty: Type::Params,
+    role: Role::None,
+};
+
 const SECRETS: Field = Field {
     name: "secrets",
     doc: "The secrets the document reads, each a name and where it comes from, read as \
@@ -1147,6 +1158,7 @@ pub const INFRASTRUCTURE_SPEC: Shape = Shape {
         CONDITIONS,
         SECRETS,
         CREDENTIALS,
+        REQUIRES,
         ENDPOINT_FIELD,
         SETTINGS,
         IMPORTS,
@@ -1176,6 +1188,7 @@ pub const RESOURCE_SET_SPEC: Shape = Shape {
         CONDITIONS,
         SECRETS,
         CREDENTIALS,
+        REQUIRES,
         Field {
             name: "targetHost",
             doc: "The host this document configures.",
@@ -1246,6 +1259,7 @@ pub const DEFINITIONS_SPEC: Shape = Shape {
         CONDITIONS,
         SECRETS,
         CREDENTIALS,
+        REQUIRES,
     ],
 };
 
