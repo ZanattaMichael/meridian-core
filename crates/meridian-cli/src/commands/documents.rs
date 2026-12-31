@@ -501,13 +501,28 @@ pub(crate) fn attach_teardowns(
             // a base it extends is not run on its own, so it has none.
             documents
                 .into_iter()
-                .filter_map(|d| {
+                .flat_map(|d| {
+                    // A document on endpoints is torn down as each of its
+                    // instances, with the instance's own data (decision 0108).
+                    let instances: Vec<meridian_ir::Document> = bundle
+                        .documents
+                        .iter()
+                        .filter(|b| {
+                            meridian_ir::inventory::instance_of(b)
+                                .is_some_and(|i| i.document == d.name())
+                        })
+                        .cloned()
+                        .collect();
+                    if !instances.is_empty() {
+                        return instances;
+                    }
                     let run = bundle.documents.iter().find(|b| b.name() == d.name());
-                    if meridian_ir::extends::extends_of(&d).is_empty() {
+                    let one = if meridian_ir::extends::extends_of(&d).is_empty() {
                         run.map(|_| d)
                     } else {
                         run.cloned()
-                    }
+                    };
+                    one.into_iter().collect()
                 })
                 .collect::<Vec<_>>()
         }) {
@@ -522,6 +537,8 @@ pub(crate) fn attach_teardowns(
             .iter()
             .filter_map(meridian_ir::Document::as_resource_set)
             .filter_map(|set| {
+                let doc = meridian_ir::Document::ResourceSet(set.clone());
+                let data = &*meridian_ir::inventory::data_for(&doc, data);
                 meridian_ir::applied_teardown_document(set, data)
                     .unwrap_or_else(|e| {
                         eprintln!(

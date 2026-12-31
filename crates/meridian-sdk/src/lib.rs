@@ -47,6 +47,7 @@ pub mod agent;
 pub mod cloud;
 pub mod cluster;
 mod credential;
+mod data_source;
 pub mod debug;
 pub mod expr;
 pub mod failure;
@@ -80,6 +81,7 @@ pub use cloud::{check_cloud_credential, cloud_for, CloudHandover, CloudTakes};
 pub use credential::{
     check_ssh_credential, credential_for_this_machine, Credential, HeldCredential, SshTakes,
 };
+pub use data_source::{DataSource, DataSourceRequest};
 pub use fetch::{fetch, Fetched};
 pub use import::{
     DocumentKind, ImportError, ImportFormat, ImportNote, ImportSource, Imported, ImportedDocument,

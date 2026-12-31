@@ -34,9 +34,9 @@ documents. The step-by-step build is [a repository as a document](../quickstart/
 
 | Datum | Meridian |
 |---|---|
-| Datum handlers: `[x= ... =]` (`Datum.InvokeCommand`) runs PowerShell while the data is read | refused. Data is never run: a value is literal. A computed value is a [function](../reference/dsl/expressions.md#the-documents-own-functions) or a `${{ }}` expression in a document |
+| Datum handlers: `[x= ... =]` (`Datum.InvokeCommand`) runs PowerShell while the data is read | refused. Data is never run: a value is literal. A computed value is a [function](../reference/dsl/expressions.md#the-documents-own-functions) or a `${{ }}` expression in a document. Values from outside the repository come from a [`from:` layer](../reference/dsl/data.md#from-a-data-source): `env` or a plugin's data source |
 | Datum.ProtectedData: encrypted values in the data | a [secret](../reference/dsl/secrets.md) from a provider; data holds no secret, and a `sensitive` parameter is never looked up in it |
-| A node's data removing a configuration it ran before tears it down | not done: an instance the data no longer assigns is left out of the run. Run `meridian destroy` on it first |
+| A node's data removing a configuration it ran before tears it down | `apply` destroys an instance the data no longer assigns, once the rest succeeds; `--keep-unassigned` leaves it ([decision 0115](../decisions/0115-teardown-of-unassigned-instances.md)) |
 
 ## Steps
 

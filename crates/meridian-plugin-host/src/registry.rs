@@ -89,6 +89,21 @@ impl Target {
         }
     }
 
+    /// The values of a `Data` layer read `from:` this plugin (decision
+    /// 0114). A compiled-in target serves no data source.
+    pub fn read_data(
+        &self,
+        request: &meridian_sdk::DataSourceRequest,
+    ) -> Result<meridian_sdk::Data, String> {
+        match &self.kind {
+            Kind::Plugin(client) => client.read_data(request),
+            Kind::InProcess(_) => Err(format!(
+                "the target {} serves no data source",
+                self.info.name
+            )),
+        }
+    }
+
     /// Asks the target's tool for the schemas of the types in `request`.
     /// What the source logs is dropped for a compiled-in target; a plugin's
     /// log goes to its stderr.
@@ -320,6 +335,7 @@ impl Registry {
             rules: emitter.rules().iter().map(Into::into).collect(),
             resource_schemas: emitter.resource_schemas(),
             import_formats: importer.as_ref().map(|i| i.formats()).unwrap_or_default(),
+            data_sources: Vec::new(),
             exports_schemas: schemas.is_some(),
             settings: Vec::new(),
             operations: Operations::COMPILE_ONLY,
@@ -427,6 +443,14 @@ impl Registry {
     /// The target registered under a name.
     pub fn target(&self, name: &str) -> Option<&Target> {
         self.targets.get(name)
+    }
+
+    /// The target whose plugin serves the data source `name` (decision
+    /// 0114), the first by target name when several do.
+    pub fn data_source(&self, name: &str) -> Option<&Target> {
+        self.targets
+            .values()
+            .find(|t| t.info().data_sources.iter().any(|s| s == name))
     }
 
     /// Every registered target name, sorted.

@@ -498,6 +498,12 @@ message DescribeResponse {
   // instead of guessing an invocation. A probe reads and changes nothing: no
   // apply, no write to the tool's state.
   repeated ProbeDecl probes = 35;
+  // data_sources lists the data sources the plugin serves, the names a
+  // `Data` document's layer gives as `from:` (decision 0114). A plugin that
+  // lists any also serves DataSource; one that lists none is never asked. A
+  // plugin built before this field existed reports none, so the protocol
+  // version did not change.
+  repeated string data_sources = 36;
 }
 
 // ProbeDecl is one named read-only probe a plugin offers: a check someone who
@@ -1309,6 +1315,31 @@ message ImportResponse {
   // error is set when nothing could be imported. When it is set, documents
   // and notes are meaningless.
   ImportError error = 3;
+}
+
+message DataSourceRequest {
+  // source is the name the layer gives as `from:`, one of data_sources.
+  string source = 1;
+  // settings_json is the layer's `settings` as a JSON object. Literal: the
+  // host fills in nothing.
+  bytes settings_json = 2;
+  // root is the directory of the Data document, as an absolute path.
+  string root = 3;
+}
+
+message DataSourceResponse {
+  // values_json is a JSON object: the layer's values. The host treats them
+  // as data: placed literally, never evaluated.
+  bytes values_json = 1;
+  // error is set when the source could not be read; values_json is then
+  // meaningless.
+  string error = 2;
+}
+
+// DataSource gives the values of a `Data` layer that reads `from:` a
+// plugin. It reads; it changes nothing.
+service DataSource {
+  rpc Read(DataSourceRequest) returns (DataSourceResponse);
 }
 
 // Importer turns a tool's existing configuration into Meridian documents. It

@@ -62,7 +62,11 @@
 //! the sync happened. `FAKE_SCHEMAS=fail` makes the export fail as a tool
 //! would; `FAKE_SCHEMAS=none` serves no schema source at all.
 //!
-//! A call that hangs is one switch per call, set to `hang`: `FAKE_EMIT`,
+//! It serves a data source named as the target (decision 0114): a `Data`
+//! layer `from: fake` gets its `settings.values` back; `settings.fail` is an
+//! error with that text. `FAKE_DATA=none` serves none.
+//!
+//! A call that hangs is one switch per call, set to `hang`: `FAKE_DATA`, `FAKE_EMIT`,
 //! `FAKE_IMPORT`, `FAKE_SCHEMAS`, `FAKE_OUTPUTS`, `FAKE_IDENTIFIERS` and
 //! `FAKE_INSPECT` (as `FAKE_CHECK`, `FAKE_PROBE` and `FAKE_FACTS` already
 //! do). The call sleeps for [`HANG`] before it answers, which is longer
@@ -1456,6 +1460,9 @@ pub fn serve_from_env() -> Result<(), ServeError> {
     if std::env::var("FAKE_IMPORT").as_deref() != Ok("none") {
         plugin = plugin.with_importer(FakeImporter);
     }
+    if std::env::var("FAKE_DATA").as_deref() != Ok("none") {
+        plugin = plugin.with_data_source(FakeData);
+    }
     match std::env::var("FAKE_SCHEMAS").as_deref() {
         Ok("none") => {}
         Ok("fail") => plugin = plugin.with_schema_source(FakeSchemas { fail: true }),
@@ -1468,6 +1475,32 @@ pub fn serve_from_env() -> Result<(), ServeError> {
             saves_plans: std::env::var("FAKE_SAVES_PLANS").as_deref() != Ok("none"),
         })),
         None => serve(plugin),
+    }
+}
+
+/// The data source half (decision 0114): `from: fake` gives the layer's
+/// `settings.values` back, and `settings.fail` is an error with that text.
+/// `FAKE_DATA=none` serves no data source; `FAKE_DATA=hang` hangs the read.
+pub struct FakeData;
+
+impl meridian_sdk::DataSource for FakeData {
+    fn sources(&self) -> Vec<String> {
+        vec![name().to_owned()]
+    }
+
+    fn read(&self, request: &meridian_sdk::DataSourceRequest) -> Result<Data, String> {
+        hang_if("FAKE_DATA");
+        if let Some(Value::String(why)) = request.settings.get("fail") {
+            return Err(why.clone());
+        }
+        match request.settings.get("values") {
+            Some(Value::Map(values)) => Ok(values.clone()),
+            None => Ok(Data::new()),
+            Some(other) => Err(format!(
+                "settings.values: expected a mapping, found {}",
+                other.describe()
+            )),
+        }
     }
 }
 
