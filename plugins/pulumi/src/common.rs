@@ -1944,6 +1944,17 @@ fn gcp_vm(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError
     if let Some(address) = &address {
         reads.push(("publicAddress", format!("${{{address}.address}}")));
     }
+    // A disk the document attaches is the AttachedDisk's, not the instance's:
+    // a refresh would otherwise read it as drift and plan to detach it.
+    if !infra::disks_of(graph, id).is_empty() {
+        body.insert(
+            crate::RESOURCE_OPTIONS.to_owned(),
+            Value::Map(map(vec![(
+                "ignoreChanges",
+                Value::List(vec![Value::from("attachedDisks")]),
+            )])),
+        );
+    }
     Ok(expansion(
         vec![primary(r, "gcp:compute:Instance", body)],
         &reads,

@@ -180,7 +180,7 @@ Each rule:
 | `cidr` | required: where the traffic comes from (`in`) or goes to (`out`); `0.0.0.0/0` for anywhere |
 | `direction` | `in` (the default) or `out` |
 | `protocol` | `tcp` (the default), `udp`, `icmp` or `any` |
-| `port` | one port (`"80"`) or a range (`"8000-9000"`); every port when left out. An `icmp` rule takes none |
+| `port` | one port (`"80"`) or a range (`"8000-9000"`); every port when left out. Only `tcp` and `udp` take one: an `icmp` or `any` rule with a port is refused |
 
 Other rule fields are refused. With no `out` rule, everything may go out.
 

@@ -12,6 +12,10 @@ and protocol numbers are on that page.
 - Pulumi: the common infrastructure types compile to Google Cloud with the `gcp` package
   (`spec.settings.cloud: gcp`, or a document that uses `gcp:` resources or config), with the
   Terraform `google` column's resources, sizes, images and refusals (issue 435).
+- Common `firewall`: a rule with protocol `any` and a `port` is refused on every cloud
+  (`invalid-param`); name `tcp` or `udp`, or leave the port out. Google Cloud: a `vm` that a
+  `disk` attaches to ignores `attached_disk` (Terraform, OpenTofu) or `attachedDisks`
+  (Pulumi) changes, so a refresh does not plan to detach the disk (issue 460).
 - Layered data: a [`Data` document](dsl/data.md) lists the layers, least specific first, and
   how each key merges (`replace`, `deep`, `append`, `append` with `unique`), as Datum's
   `Datum.yml` does. `compile`, `plan`, `apply`, `inspect` and `meridian test` merge its layers

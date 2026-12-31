@@ -785,6 +785,22 @@ fn a_gcp_disk_store_and_record_are_the_gcp_types() {
 }
 
 #[test]
+fn a_gcp_vm_a_disk_attaches_to_ignores_its_attached_disks() {
+    let vm = format!(
+        "{GCP}{NET}    - id: s\n      type: subnet\n      params: {{network: \"${{net}}\", cidr: 10.0.1.0/24}}\n    - id: vm\n      type: vm\n      params: {{subnet: \"${{s}}\", size: e2-small, image: my-image}}\n"
+    );
+    assert!(!program(&vm).contains("ignoreChanges"));
+    let text = program(&format!(
+        "{vm}    - id: data\n      type: disk\n      params: {{vm: \"${{vm}}\", sizeGb: 20}}\n"
+    ));
+    assert!(text.contains("type: gcp:compute:AttachedDisk"), "{text}");
+    assert!(
+        text.contains("options:\n      ignoreChanges:\n        - attachedDisks"),
+        "{text}"
+    );
+}
+
+#[test]
 fn what_google_cloud_has_no_place_for_is_refused() {
     for (resources, param) in [
         (
