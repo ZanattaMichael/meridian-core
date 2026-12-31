@@ -99,7 +99,7 @@ tests/site.test.yaml (site)
 | `kind` | yes | `Test` |
 | `metadata.name` | yes | The test's name, shown in the report and used as the JUnit suite name |
 | `metadata.description` | no | One line on what the test covers |
-| `spec.documents` | yes | The documents under test: one path or a list, relative to the test file, or a [module file](modules.md#using-a-modules-files) written `@acme/nginx:documents/proxy.yaml`. Every case loads all of them, as one `meridian compile` of the same files would |
+| `spec.documents` | yes | The documents under test: one path or a list, relative to the test file, or a [module file](modules.md#using-a-modules-files) written `@acme/nginx:documents/proxy.yaml`. Every case loads all of them, as one `meridian compile` of the same files would: a `Data` document's layers, and with an [Inventory](dsl/inventory.md) one stage per instance, `webserver@web01`, each with the data of its endpoint |
 | `spec.data` | no | Data files read for every case, as `--data` reads them, relative to the test file |
 | `spec.set` | no | A mapping merged over the data for every case. A mapping inside a mapping is merged key by key; anything else replaces what was there, as `--set a.b=1` does |
 | `spec.select` | no | A [label selector](cli.md#running-part-of-a-workflow), as `-l` takes it, that every case runs under |

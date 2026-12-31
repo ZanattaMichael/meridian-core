@@ -326,7 +326,7 @@ impl Printer<'_> {
                 match (self.mode, self.out) {
                     (Mode::Compile, Some(dir)) => {
                         let dir = dir.join(&report.id.name);
-                        let written = if meridian_ir::is_document_name(&report.id.name) {
+                        let written = if meridian_ir::is_run_name(&report.id.name) {
                             write_artifact(&dir, report)
                         } else {
                             // Validation refuses such a name; this is the

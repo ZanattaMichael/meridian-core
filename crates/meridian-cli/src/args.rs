@@ -398,6 +398,10 @@ pub(crate) enum Command {
         /// given more than once
         #[arg(long = "set", value_name = "KEY=VALUE")]
         set: Vec<String>,
+        /// The data as this endpoint of the run's Inventory resolves it:
+        /// layers reading endpoint.* are taken in for it
+        #[arg(long, value_name = "NAME")]
+        endpoint: Option<String>,
         /// Where fetched modules are kept, for a file named @<module>:<path>
         #[arg(
             long,

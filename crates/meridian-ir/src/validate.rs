@@ -46,6 +46,7 @@ pub fn load_with<P: AsRef<Path>>(
     let mut documents = Vec::new();
     let mut definitions = Vec::new();
     let mut composites = Vec::new();
+    let mut inventories = Vec::new();
     let mut errs = ErrorList::new();
     for path in paths {
         match parse_file_all(path) {
@@ -53,6 +54,7 @@ pub fn load_with<P: AsRef<Path>>(
                 documents.extend(stream.documents);
                 definitions.extend(stream.definitions);
                 composites.extend(stream.composites);
+                inventories.extend(stream.inventories);
             }
             Err(e) => errs.extend(e),
         }
@@ -76,6 +78,7 @@ pub fn load_with<P: AsRef<Path>>(
         return Err(errs);
     }
     crate::extends::apply(&mut documents)?;
+    crate::inventory::apply(&inventories, &mut documents)?;
     if crate::shipped::wanted(&documents, &definitions, &composites) {
         let roots = modules().map_err(|why| {
             let pos = documents
@@ -725,6 +728,34 @@ pub fn is_document_name(name: &str) -> bool {
         && name.len() <= MAX_DOCUMENT_NAME
 }
 
+/// Whether `name` can name an endpoint or a group of an inventory.
+pub(crate) fn document_name_ok(name: &str) -> bool {
+    is_document_name(name)
+}
+
+/// Whether `doc` is an instance (decision 0108) whose name is its
+/// document's and its endpoint's, joined by `@`, within the length a
+/// document's name takes.
+fn is_instance_name(doc: &Document) -> bool {
+    crate::inventory::instance_of(doc).is_some_and(|i| {
+        doc.name().len() <= MAX_DOCUMENT_NAME
+            && is_document_name(&i.document)
+            && is_document_name(&i.endpoint)
+    })
+}
+
+/// Whether `name` can name what a run writes under the output and state
+/// directories: a document's name, or an instance's,
+/// `<document>@<endpoint>`, both parts document names (decision 0108).
+pub fn is_run_name(name: &str) -> bool {
+    match name.split_once(crate::inventory::INSTANCE_SEPARATOR) {
+        None => is_document_name(name),
+        Some((doc, endpoint)) => {
+            name.len() <= MAX_DOCUMENT_NAME && is_document_name(doc) && is_document_name(endpoint)
+        }
+    }
+}
+
 fn validate_document(doc: &Document, errs: &mut ErrorList) {
     let pos = doc.position();
     let mut fail =
@@ -732,7 +763,7 @@ fn validate_document(doc: &Document, errs: &mut ErrorList) {
 
     if doc.name().is_empty() {
         fail(pos, "metadata.name".into(), "missing required field".into());
-    } else if !is_document_name(doc.name()) {
+    } else if !is_document_name(doc.name()) && !is_instance_name(doc) {
         fail(
             pos,
             "metadata.name".into(),

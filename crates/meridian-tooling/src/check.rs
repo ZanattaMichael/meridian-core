@@ -124,6 +124,8 @@ pub struct Parsed {
     pub definitions: Vec<meridian_ir::Definitions>,
     /// The file's `Composite` documents.
     pub composites: Vec<meridian_ir::Composite>,
+    /// The file's `Inventory` documents.
+    pub inventories: Vec<meridian_ir::Inventory>,
 }
 
 /// Whether text looks like it holds a Meridian document: some line gives an
@@ -167,6 +169,7 @@ impl Parsed {
             errors: Vec::new(),
             definitions: Vec::new(),
             composites: Vec::new(),
+            inventories: Vec::new(),
         };
         if !meridian {
             return parsed;
@@ -181,6 +184,7 @@ impl Parsed {
                         .collect();
                     parsed.definitions = stream.definitions;
                     parsed.composites = stream.composites;
+                    parsed.inventories = stream.inventories;
                 }
                 Err(errors) => {
                     let syntax =
@@ -216,6 +220,7 @@ impl Parsed {
                     );
                     parsed.definitions.extend(stream.definitions);
                     parsed.composites.extend(stream.composites);
+                    parsed.inventories.extend(stream.inventories);
                 }
                 Err(errors) => {
                     // Text that is not YAML at all is a syntax error; text
@@ -484,6 +489,7 @@ impl Workspace {
         // reported by `shared`.
         self.add_bases(name, &mut documents);
         let _ = meridian_ir::extends::apply(&mut documents);
+        let _ = meridian_ir::inventory::apply(&self.inventories_for(name), &mut documents);
         let _ = meridian_ir::shipped::apply(self.shipped_for(name), &mut documents);
         let _ = meridian_ir::definitions::apply(&self.definitions_for(name), &mut documents);
         let _ = meridian_ir::composites::attach(&self.composites_for(name), &mut documents);
@@ -517,6 +523,17 @@ impl Workspace {
                 documents.push(d.doc.clone());
             }
         }
+    }
+
+    /// The `Inventory` documents a file's documents run on: those of the
+    /// files in its directory.
+    pub fn inventories_for(&self, name: &str) -> Vec<meridian_ir::Inventory> {
+        let here = dir_of(name);
+        self.files
+            .iter()
+            .filter(|f| dir_of(&f.name) == here)
+            .flat_map(|f| f.inventories.iter().cloned())
+            .collect()
     }
 
     /// The `Definitions` documents a file's documents are read with: those
@@ -563,6 +580,9 @@ impl Workspace {
             Ok(()) => Vec::new(),
             Err(errors) => errors.into_iter().collect(),
         };
+        if let Err(errors) = meridian_ir::inventory::apply(&self.inventories_for(name), &mut own) {
+            found.extend(errors);
+        }
         if let Err(errors) = meridian_ir::shipped::apply(self.shipped_for(name), &mut own) {
             found.extend(errors);
         }
@@ -1173,11 +1193,18 @@ fn compile(file: &Parsed, parsed: &ParsedDoc, bundle: &Bundle, env: &Env<'_>) ->
     let data = env.data.unwrap_or(&empty);
     let mut compilable = true;
     // The bundle's copy holds what the run reads in beside the document:
-    // shared declarations and the composites it uses.
+    // shared declarations and the composites it uses. A document on
+    // endpoints is checked as its first instance (decision 0108).
     let source = bundle
         .documents
         .iter()
-        .find(|d| d.position() == parsed.doc.position() && d.name() == parsed.doc.name())
+        .find(|d| {
+            d.position() == parsed.doc.position()
+                && match meridian_ir::inventory::instance_of(d) {
+                    Some(inst) => inst.document == parsed.doc.name(),
+                    None => d.name() == parsed.doc.name(),
+                }
+        })
         .unwrap_or(&parsed.doc);
     let resolved = match meridian_ir::resolve(source, data) {
         Ok(Resolution::Kept { document, .. }) => *document,

@@ -377,12 +377,14 @@ fn run() -> ExitCode {
             files,
             data,
             set,
+            endpoint,
             state_dir,
         } => explain(&ExplainQuery {
             key: &key,
             files: &files,
             data: &data,
             set: &set,
+            endpoint: endpoint.as_deref(),
             state_dir: &state_dir,
         }),
         Command::Rules {

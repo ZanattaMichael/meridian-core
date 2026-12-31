@@ -91,7 +91,7 @@ See [`examples/data/layers-in-one-file.yaml`](../../../examples/data/layers-in-o
 | `layers[].paths` | instead of `path`: several files, one layer each under the layer's name, in order. A path or a list of paths; each may be a glob, whose matches are taken in name order. See [several files and conditions](#several-files-and-conditions) |
 | `layers[].values` | a mapping written in place, instead of `path` |
 | `layers[].optional` | `true`: a missing file is an empty layer, and a glob may match none. Otherwise a missing file is an error naming the layer |
-| `layers[].when` | a condition over the command line's values: the layer takes part only when it holds |
+| `layers[].when` | a condition over the command line's values and the endpoint: the layer takes part only when it holds |
 | `spec.merge.default` | the strategy of a key no rule names: `replace` (the default), `deep`, `append`, `prepend` or `forbid` |
 | `spec.merge.keys.<path>` | a rule: `strategy`, `unique`, `key`, `sortBy`, `nulls`, `final` |
 | `spec.rules` | the compile rules file, relative to the document. Default: `rules.yaml` beside it, when there is one |
@@ -119,8 +119,41 @@ spec:
 | Glob | `*` matches any run of characters and `?` one, within one directory. `**` is refused. Hidden entries and links are passed over; a glob stays in the document's directory |
 | Order | the entries in the order written; a glob's matches in name order. A later file wins. A file named twice is read once, where it is first named |
 | Files | at most 1,000 per layer |
-| `when` | one expression, written bare. It reads the command line's values, what `%{KEY}` reads, as `input.<key>`; they are text, so `input.debug == 'true'`. It cannot read `data`: the data is what the layers make |
+| `when` | one expression, written bare. It reads the command line's values, what `%{KEY}` reads, as `input.<key>`; they are text, so `input.debug == 'true'`. It reads the endpoint as `endpoint.*` (below). It cannot read `data`: the data is what the layers make |
 | `explain` | names each file's layer |
+
+## Per endpoint
+
+With a [`kind: Inventory`](inventory.md), each instance `<document>@<endpoint>` reads the
+data resolved for its own endpoint ([decision 0109](../../decisions/0109-data-per-endpoint.md)).
+
+```yaml
+spec:
+  layers:
+    - name: common
+      path: data/common.yaml
+    - name: os
+      path: data/os/%{endpoint.labels.os}.yaml
+      optional: true
+    - name: debian
+      when: endpoint.labels.os == 'debian'
+      values: {nginx: {server_tokens: "off"}}
+    - name: node
+      path: data/node/%{endpoint.name}.yaml
+      optional: true
+```
+
+| Rule | |
+|---|---|
+| Paths | `%{endpoint.name}`, `%{endpoint.address}`, `%{endpoint.labels.<key>}`, `%{endpoint.vars.<key>}`. A var that is not text, a number or true/false, or holds anything but letters, digits, `.`, `_` and `-`, or starts with `.`, is not readable: the path is an error |
+| `when` | reads `endpoint.name`, `.address`, `.labels`, `.vars` and `.groups` |
+| Other documents | a document not on endpoints reads the data without the layers that read `endpoint.*` |
+| No inventory | a layer whose `when` reads `endpoint.*` is an error; a path reading `%{endpoint.*}` is an undefined variable |
+| `--set endpoint.x=` | not read by a layer path |
+| `explain` | `--endpoint NAME` resolves the data for that endpoint |
+| Documents | a list in the data can name the documents each endpoint runs: [`assign`](inventory.md#assign) |
+
+Example: [`examples/data/per-endpoint/`](../../../examples/data/per-endpoint/).
 
 ## Rules
 
@@ -222,7 +255,8 @@ data.nginx = {"port":443,"workers":8}    merge: deep
 ```
 
 Each layer that sets the key, least specific first, with what it holds. `merge` is the rule of
-that path. `--data` and `--set` layers are listed by their option. [JSON](../cli-json.md#explain).
+that path. `--data` and `--set` layers are listed by their option. `--endpoint NAME` shows the
+data of one endpoint. [JSON](../cli-json.md#explain).
 
 ## From Datum
 

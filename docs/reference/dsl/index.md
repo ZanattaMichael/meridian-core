@@ -45,6 +45,7 @@ flowchart TD
 | [Expressions and functions](expressions.md) | the language a `when` and an interpolation are written in: values, operators, every function, every error |
 | [Interpolation, variables and named conditions](interpolation.md) | an expression inside a value, `spec.variables`, `spec.conditions`, and what is decided in which order |
 | [Shared declarations](definitions.md) | the `Definitions` document: parameters, functions, variables, conditions, secrets and credentials every document of a run reads, overriding and `final` |
+| [Inventory and endpoints](inventory.md) | the `Inventory` document and `spec.endpoints`: one ResourceSet run on many hosts, one instance each, reading `endpoint.*` |
 | [Overlays: `extends`](extends.md) | `spec.extends`: a document as an overlay on another, merged by resource `id` and declaration name |
 | [Composites](composites.md) | the `Composite` document: a group of resources with parameters, used as one resource with `composite:` and `with:` |
 | [Requirements](requires.md) | `spec.requires`: what a run must have, checked before anything is resolved |
@@ -133,7 +134,7 @@ spec:
 | Field | Required | Value |
 |---|---|---|
 | `apiVersion` | yes | The version of the language the document is written in: `meridian/v1`. Anything else is refused before the rest of the document is read. See [`apiVersion`](#apiversion) |
-| `kind` | yes | `Infrastructure` or `ResourceSet`. A run also reads [`Data`](data.md), [`Definitions`](definitions.md) and [`Composite`](composites.md) documents |
+| `kind` | yes | `Infrastructure` or `ResourceSet`. A run also reads [`Data`](data.md), [`Definitions`](definitions.md), [`Composite`](composites.md) and [`Inventory`](inventory.md) documents |
 | `metadata` | yes | see [`metadata`](#metadata) |
 | `spec` | yes | depends on the kind |
 
@@ -273,7 +274,8 @@ All comma-separated requirements, and every `-l`, must hold.
 | `secrets` | no | a list of secrets, each a name and where it comes from, read as `secret.<name>`. See [secrets](secrets.md) |
 | `credentials` | no | a list of credentials, each a name, a type and the type's fields, used by name. See [credentials](credentials.md) |
 | `requires` | no | what the run must have: the Meridian version, environment variables, data keys, plugins, tool versions, programs. See [requirements](requires.md) |
-| `targetHost` | yes, to compile | the machine, and the credential it is reached as. See [`targetHost`](#targethost) |
+| `targetHost` | yes, to compile, unless `endpoints` | the machine, and the credential it is reached as. See [`targetHost`](#targethost) |
+| `endpoints` | no | in place of `targetHost`: the [inventory's endpoints](inventory.md) the document runs on, one instance each |
 | `endpoint` | no | the cloud the document is applied to and the credential it is reached as, for a target that reaches no host. See [`endpoint`](#endpoint) |
 | `settings` | no | a mapping of the tool's own settings for the whole document. See [`settings`](#settings) |
 | `imports` | no | a list of [imports](#imports): values handed to this document from others |

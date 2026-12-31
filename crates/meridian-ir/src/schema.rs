@@ -1240,6 +1240,15 @@ pub const RESOURCE_SET_SPEC: Shape = Shape {
             ty: Type::Object(&TARGET_HOST),
             role: Role::None,
         },
+        Field {
+            name: "endpoints",
+            doc: "In place of `targetHost`: the endpoints of the run's `Inventory` this \
+                  document runs on, one instance `<name>@<endpoint>` each, reading \
+                  `endpoint.*`.",
+            required: false,
+            ty: Type::Object(&ENDPOINT_SELECTION),
+            role: Role::None,
+        },
         ENDPOINT_FIELD,
         SETTINGS,
         IMPORTS,
@@ -1355,6 +1364,174 @@ pub const COMPOSITE: Shape = Shape {
             ty: Type::Object(&COMPOSITE_SPEC),
             role: Role::None,
         },
+    ],
+};
+
+/// One endpoint of an `Inventory` (decision 0108).
+pub const INVENTORY_ENDPOINT: Shape = Shape {
+    name: "InventoryEndpoint",
+    doc: "A host a document can run on.",
+    fields: &[
+        text(
+            "name",
+            true,
+            Role::None,
+            "The endpoint's name: unique in the inventory, and what `spec.endpoints.names` \
+             and the instance name `<document>@<name>` use.",
+        ),
+        text(
+            "address",
+            false,
+            Role::None,
+            "A host name or an address. Left out, the name.",
+        ),
+        Field {
+            name: "labels",
+            doc: "Names and values a group's or a document's `selector` matches, read as \
+                  `endpoint.labels.<key>`.",
+            required: false,
+            ty: Type::StringMap,
+            role: Role::None,
+        },
+        Field {
+            name: "vars",
+            doc: "Values read as `endpoint.vars.<key>`, over its groups' `vars`.",
+            required: false,
+            ty: Type::Params,
+            role: Role::None,
+        },
+        text(
+            "credential",
+            false,
+            Role::None,
+            "The credential the host is reached with, by the name the document's \
+             `spec.credentials` declares it under.",
+        ),
+    ],
+};
+
+/// One group of an `Inventory`.
+pub const INVENTORY_GROUP: Shape = Shape {
+    name: "InventoryGroup",
+    doc: "Endpoints named together: by `members`, by `selector`, or both.",
+    fields: &[
+        text(
+            "name",
+            true,
+            Role::None,
+            "The group's name, unique in the inventory.",
+        ),
+        Field {
+            name: "members",
+            doc: "Endpoint names.",
+            required: false,
+            ty: Type::StringList,
+            role: Role::None,
+        },
+        text(
+            "selector",
+            false,
+            Role::None,
+            "A label selector, as `-l` takes: `role=web,os!=windows`.",
+        ),
+        Field {
+            name: "vars",
+            doc: "Values every member reads as `endpoint.vars.<key>`, under its own. Groups \
+                  are read in the order written.",
+            required: false,
+            ty: Type::Params,
+            role: Role::None,
+        },
+    ],
+};
+
+/// `spec` of a `kind: Inventory` document.
+pub const INVENTORY_SPEC: Shape = Shape {
+    name: "InventorySpec",
+    doc: "The endpoints of the run, and groups of them.",
+    fields: &[
+        Field {
+            name: "endpoints",
+            doc: "The hosts, in the order instances run.",
+            required: true,
+            ty: Type::List(&INVENTORY_ENDPOINT),
+            role: Role::None,
+        },
+        Field {
+            name: "groups",
+            doc: "Named groups of endpoints.",
+            required: false,
+            ty: Type::List(&INVENTORY_GROUP),
+            role: Role::None,
+        },
+    ],
+};
+
+/// The values `kind` takes in an `Inventory` document.
+pub const INVENTORY_KINDS: &[Choice] = &[choice(
+    "Inventory",
+    "The endpoints a run's documents can be run on, with labels, vars and groups.",
+)];
+
+/// A whole `kind: Inventory` document. It is not a [`Kind`]: it makes
+/// nothing; a ResourceSet's `spec.endpoints` names its endpoints.
+pub const INVENTORY: Shape = Shape {
+    name: "Inventory",
+    doc: "The endpoints a run's documents can be run on.",
+    fields: &[
+        API_VERSION,
+        Field {
+            name: "kind",
+            doc: "`Inventory`.",
+            required: true,
+            ty: Type::Enum(INVENTORY_KINDS),
+            role: Role::None,
+        },
+        METADATA_FIELD,
+        Field {
+            name: "spec",
+            doc: "The endpoints and groups.",
+            required: true,
+            ty: Type::Object(&INVENTORY_SPEC),
+            role: Role::None,
+        },
+    ],
+};
+
+/// A ResourceSet's `spec.endpoints`.
+pub const ENDPOINT_SELECTION: Shape = Shape {
+    name: "EndpointSelection",
+    doc: "The inventory's endpoints the document runs on: the named ones and the members \
+          of the groups, narrowed by the selector. One instance each.",
+    fields: &[
+        Field {
+            name: "names",
+            doc: "Endpoint names.",
+            required: false,
+            ty: Type::StringList,
+            role: Role::None,
+        },
+        Field {
+            name: "groups",
+            doc: "Group names: their members.",
+            required: false,
+            ty: Type::StringList,
+            role: Role::None,
+        },
+        text(
+            "selector",
+            false,
+            Role::None,
+            "A label selector over the endpoints' labels. With no names and no groups, it \
+             chooses among every endpoint.",
+        ),
+        text(
+            "assign",
+            false,
+            Role::None,
+            "A data key, as data.configurations: of the chosen endpoints, the document runs \
+             only on those whose data, resolved for each, lists its name there.",
+        ),
     ],
 };
 

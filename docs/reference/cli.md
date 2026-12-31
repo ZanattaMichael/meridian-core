@@ -33,7 +33,7 @@ meridian lab      sweep [--older-than DURATION] [--by-tag --provider NAME... [--
 meridian lab      fault <file> --environment TEST [--case NAME] [--keep]
 meridian test     [<files>...] [--case TEXT] [--junit FILE] [--keep]
 meridian describe <files>...
-meridian explain  <key> [<files>...] [--data FILE] [--set KEY=VALUE]
+meridian explain  <key> [<files>...] [--data FILE] [--set KEY=VALUE] [--endpoint NAME]
 meridian rules check --hierarchy FILE [--rules FILE] [--require-rules] [--data FILE] [--set KEY=VALUE]
 meridian fmt      <paths>... [--check] [--keep-order]
 meridian lint     <paths>... [--data FILE] [--set KEY=VALUE] [--state-dir DIR] [--fix] [--strict] [--json]
@@ -606,7 +606,8 @@ data.nginx.port = 443    merge: deep
   environment  data/environment/prod.yaml  443
 ```
 
-A key no layer sets is an error.
+A key no layer sets is an error. `--endpoint NAME` resolves the data for one endpoint of the
+run's [Inventory](dsl/inventory.md); it is needed when a layer's `when` reads `endpoint.*`.
 
 ### `rules check`
 

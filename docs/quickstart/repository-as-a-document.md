@@ -183,3 +183,18 @@ The single file holds the same documents, separated by `---`, with the layers as
 When an environment needs other resources, not other values, write an overlay with
 [`extends`](../reference/dsl/extends.md). Example:
 [`examples/language/extends.yaml`](../../examples/language/extends.yaml).
+
+## Many hosts
+
+To run the repository on several hosts, each with its own data:
+
+1. List the hosts in a [`kind: Inventory`](../reference/dsl/inventory.md), with labels.
+2. Give the document `spec.endpoints`. Each host gets an instance, `webserver@web01`.
+3. Name layers by the host: `path: data/node/%{endpoint.name}.yaml`,
+   `when: endpoint.labels.os == 'debian'` ([per endpoint](../reference/dsl/data.md#per-endpoint)).
+4. To let each host's data choose what runs, list document names in the data
+   (`configurations: [monitoring]`) and give those documents
+   `spec.endpoints.assign: data.configurations` ([assign](../reference/dsl/inventory.md#assign)).
+5. Check one host with `meridian explain data.nginx . --endpoint web01`.
+
+Example: [`examples/data/per-endpoint/`](../../examples/data/per-endpoint/).
