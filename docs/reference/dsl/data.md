@@ -122,6 +122,35 @@ spec:
 | `when` | one expression, written bare. It reads the command line's values, what `%{KEY}` reads, as `input.<key>`; they are text, so `input.debug == 'true'`. It reads the endpoint as `endpoint.*` (below). It cannot read `data`: the data is what the layers make |
 | `explain` | names each file's layer |
 
+## From a data source
+
+A layer can take its values from the environment or from a plugin, instead of a file
+([decision 0114](../../decisions/0114-data-sources.md)).
+
+```yaml
+spec:
+  layers:
+    - name: common
+      path: data/common.yaml
+    - name: environment
+      from: env
+      settings: {prefix: SITE_}        # SITE_port=8080 gives port: "8080"
+    - name: store
+      from: consul                     # the plugin that serves the data source consul
+      settings: {path: site/web}
+      when: input.env == 'prod'
+```
+
+| Rule | |
+|---|---|
+| `from` | `env`, or a data source a plugin lists. A plugin is found as targets are: beside `meridian`, or in `--plugin-dir` / `MERIDIAN_PLUGIN_DIR` |
+| `settings` | literal: nothing in them is filled in. Only with `from` |
+| `env` | `settings.prefix` is required (letters, digits, `_`): each variable that starts with it, under the rest of its name, as text |
+| Values | data: placed literally, never evaluated. `meridian` as a top-level key is refused. At most 10,000 keys |
+| Read | once per run, before the layers merge; `when` and the merge rules apply as to any layer. A layer path cannot read `%{endpoint.*}` here: use `when` |
+| `optional` | not taken: a source that fails stops the run |
+| `explain` | names the layer |
+
 ## Per endpoint
 
 With a [`kind: Inventory`](inventory.md), each instance `<document>@<endpoint>` reads the

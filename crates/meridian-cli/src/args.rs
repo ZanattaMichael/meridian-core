@@ -140,6 +140,11 @@ pub(crate) enum Command {
         /// cannot be checked against the plan
         #[arg(long, requires = "plan")]
         accept_unknown: bool,
+        /// Leave in place an instance whose endpoint's data no longer
+        /// assigns it (`spec.endpoints.assign`), instead of destroying what
+        /// it applied
+        #[arg(long)]
+        keep_unassigned: bool,
         /// Run only the endpoints named, as `targetHost.host`; may be given
         /// more than once. The step's target must be able to narrow its tool
         /// to them, or the run is refused. A narrowed apply is part of the

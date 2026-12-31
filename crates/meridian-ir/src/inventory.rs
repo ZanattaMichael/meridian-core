@@ -407,54 +407,57 @@ pub fn instance_of(doc: &Document) -> Option<&Instance> {
 /// whose endpoint's data does not list the document there (decision
 /// 0110). The list is of document names; a value there that is not a
 /// list of text is an error.
-pub fn assigned(bundle: &mut crate::Bundle, run: &crate::Data) -> Result<(), String> {
+pub fn assigned(bundle: &mut crate::Bundle, run: &crate::Data) -> Result<Vec<Document>, String> {
     let mut problems = Vec::new();
     let before = bundle.documents.len();
-    bundle.documents.retain(|doc| {
-        let Document::ResourceSet(rs) = doc else {
-            return true;
-        };
-        let Some(inst) = rs.spec.instance.as_deref() else {
-            return true;
-        };
-        if inst.assign.is_empty() {
-            return true;
-        }
-        let data = inst.data.as_ref().unwrap_or(run);
-        let shown = format!("data.{}", inst.assign.join("."));
-        let path: Vec<&str> = inst.assign.iter().map(String::as_str).collect();
-        match value_at(data, &path) {
-            None | Some(Value::Null) => false,
-            Some(Value::List(items)) => {
-                let mut names = Vec::new();
-                for item in items {
-                    match item.as_str() {
-                        Some(name) => names.push(name),
-                        None => {
-                            problems.push(format!(
-                                "{}: {shown} for the endpoint {} holds {}; it lists document \
+    let (kept, dropped): (Vec<Document>, Vec<Document>) = std::mem::take(&mut bundle.documents)
+        .into_iter()
+        .partition(|doc| {
+            let Document::ResourceSet(rs) = doc else {
+                return true;
+            };
+            let Some(inst) = rs.spec.instance.as_deref() else {
+                return true;
+            };
+            if inst.assign.is_empty() {
+                return true;
+            }
+            let data = inst.data.as_ref().unwrap_or(run);
+            let shown = format!("data.{}", inst.assign.join("."));
+            let path: Vec<&str> = inst.assign.iter().map(String::as_str).collect();
+            match value_at(data, &path) {
+                None | Some(Value::Null) => false,
+                Some(Value::List(items)) => {
+                    let mut names = Vec::new();
+                    for item in items {
+                        match item.as_str() {
+                            Some(name) => names.push(name),
+                            None => {
+                                problems.push(format!(
+                                    "{}: {shown} for the endpoint {} holds {}; it lists document \
                                  names",
-                                inst.document,
-                                inst.endpoint,
-                                item.describe()
-                            ));
-                            return false;
+                                    inst.document,
+                                    inst.endpoint,
+                                    item.describe()
+                                ));
+                                return false;
+                            }
                         }
                     }
+                    names.contains(&inst.document.as_str())
                 }
-                names.contains(&inst.document.as_str())
+                Some(other) => {
+                    problems.push(format!(
+                        "{}: {shown} for the endpoint {} is {}, not a list of document names",
+                        inst.document,
+                        inst.endpoint,
+                        other.describe()
+                    ));
+                    false
+                }
             }
-            Some(other) => {
-                problems.push(format!(
-                    "{}: {shown} for the endpoint {} is {}, not a list of document names",
-                    inst.document,
-                    inst.endpoint,
-                    other.describe()
-                ));
-                false
-            }
-        }
-    });
+        });
+    bundle.documents = kept;
     if !problems.is_empty() {
         return Err(problems.join("\n"));
     }
@@ -463,7 +466,7 @@ pub fn assigned(bundle: &mut crate::Bundle, run: &crate::Data) -> Result<(), Str
             "no endpoint's data assigns any document of the run (spec.endpoints.assign)".to_owned(),
         );
     }
-    Ok(())
+    Ok(dropped)
 }
 
 fn value_at<'v>(data: &'v crate::Data, path: &[&str]) -> Option<&'v Value> {

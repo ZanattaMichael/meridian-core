@@ -183,7 +183,7 @@ fn every_mistake_with_paths_and_when_is_named() {
         (
             "both",
             "    - name: roles\n      path: data/common.yaml\n      paths: [data/common.yaml]\n",
-            "give one of path, paths and values",
+            "give one of path, paths, values and from",
         ),
         (
             "missing-listed",

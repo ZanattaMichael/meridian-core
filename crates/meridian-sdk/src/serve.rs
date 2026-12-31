@@ -17,12 +17,13 @@ use tokio_stream::Stream;
 use tonic::{Request, Response, Status};
 
 use crate::listen::Listening;
+use crate::pb::data_source_server::{DataSource as DataSourceService, DataSourceServer};
 use crate::pb::emitter_server::{Emitter as EmitterService, EmitterServer};
 use crate::pb::importer_server::{Importer as ImporterService, ImporterServer};
 use crate::pb::runner_server::{Runner as RunnerService, RunnerServer};
 use crate::pb::schema_source_server::{SchemaSource as SchemaSourceService, SchemaSourceServer};
 use crate::{
-    pb, version, wire, Emitter, Importer, Log, LogLine, LogStream, Operations, Runner,
+    pb, version, wire, DataSource, Emitter, Importer, Log, LogLine, LogStream, Operations, Runner,
     SchemaSource, HANDSHAKE_MAGIC, VERSION,
 };
 
@@ -33,6 +34,7 @@ pub struct Plugin {
     runner: Option<Arc<dyn Runner>>,
     importer: Option<Arc<dyn Importer>>,
     schemas: Option<Arc<dyn SchemaSource>>,
+    data_source: Option<Arc<dyn DataSource>>,
 }
 
 impl Plugin {
@@ -43,7 +45,15 @@ impl Plugin {
             runner: None,
             importer: None,
             schemas: None,
+            data_source: None,
         }
+    }
+
+    /// Adds the half that gives a `Data` layer's values `from:` this
+    /// plugin (decision 0114).
+    pub fn with_data_source(mut self, source: impl DataSource + 'static) -> Self {
+        self.data_source = Some(Arc::new(source));
+        self
     }
 
     /// Adds the half that asks the installed tool for the schemas of its
@@ -164,6 +174,11 @@ async fn serve_async(plugin: Plugin) -> Result<(), ServeError> {
             .map(|r| r.settings())
             .unwrap_or_default(),
         importer: plugin.importer.clone(),
+        data_sources: plugin
+            .data_source
+            .as_ref()
+            .map(|d| d.sources())
+            .unwrap_or_default(),
         exports_schemas: plugin.schemas.is_some(),
         protocol,
     });
@@ -182,6 +197,11 @@ async fn serve_async(plugin: Plugin) -> Result<(), ServeError> {
     if let Some(importer) = &plugin.importer {
         router = router.add_service(ImporterServer::new(ImporterHandler {
             importer: Arc::clone(importer),
+        }));
+    }
+    if let Some(source) = &plugin.data_source {
+        router = router.add_service(DataSourceServer::new(DataSourceHandler {
+            source: Arc::clone(source),
         }));
     }
 
@@ -254,6 +274,8 @@ struct EmitterHandler {
     settings: Vec<crate::Setting>,
     /// Kept only to describe it: importing is served by its own handler.
     importer: Option<Arc<dyn Importer>>,
+    /// The data sources served, likewise by their own handler.
+    data_sources: Vec<String>,
     /// Whether a schema source is served, likewise by its own handler.
     exports_schemas: bool,
     /// The protocol version agreed with the host.
@@ -302,6 +324,7 @@ impl EmitterService for EmitterHandler {
                     .unwrap_or_default(),
             ),
             exports_schemas: self.exports_schemas,
+            data_sources: self.data_sources.clone(),
             settings: wire::settings_to_wire(self.settings.clone()),
             settings_keys: self.emitter.settings_keys(),
             rules: wire::rules_to_wire(&self.emitter.rules()),
@@ -381,6 +404,49 @@ impl ImporterService for ImporterHandler {
             .await
             .map_err(|e| Status::internal(format!("the importer panicked: {e}")))?;
         Ok(Response::new(wire::import_response(outcome)))
+    }
+}
+
+struct DataSourceHandler {
+    source: Arc<dyn DataSource>,
+}
+
+#[tonic::async_trait]
+impl DataSourceService for DataSourceHandler {
+    async fn read(
+        &self,
+        request: Request<pb::DataSourceRequest>,
+    ) -> Result<Response<pb::DataSourceResponse>, Status> {
+        let request = request.into_inner();
+        let settings = match crate::decode_map(&request.settings_json) {
+            Ok(settings) => settings,
+            Err(e) => {
+                return Ok(Response::new(pb::DataSourceResponse {
+                    values_json: Vec::new(),
+                    error: format!("reading the settings: {e}"),
+                }))
+            }
+        };
+        let asked = crate::DataSourceRequest {
+            source: request.source,
+            settings,
+            root: request.root,
+        };
+        let source = Arc::clone(&self.source);
+        // A panic in the source reaches the host as this call failing.
+        let outcome = tokio::task::spawn_blocking(move || source.read(&asked))
+            .await
+            .map_err(|e| Status::internal(format!("the data source panicked: {e}")))?;
+        Ok(Response::new(match outcome {
+            Ok(values) => pb::DataSourceResponse {
+                values_json: crate::canonical_map(&values).into_bytes(),
+                error: String::new(),
+            },
+            Err(error) => pb::DataSourceResponse {
+                values_json: Vec::new(),
+                error,
+            },
+        }))
     }
 }
 

@@ -6,7 +6,7 @@ meridian doctor   [<files>...]
 meridian validate <files>... [--portable]
 meridian compile  <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--param NAME=VALUE] [--param-file FILE] [--run-id ID] [--out DIR]
 meridian plan     <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--param NAME=VALUE] [--param-file FILE] [--run-id ID] [--strict-secrets] [--detailed-exitcode] [--out FILE | --destroy] [--endpoint HOST]... [--resource ID]... [--exact]
-meridian apply    <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--param NAME=VALUE] [--param-file FILE] [--run-id ID] [--strict-secrets] [--resume | --resume=RUN] [--on-failure stop|rollback] [--stage-timeout DURATION] [--yes]
+meridian apply    <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--param NAME=VALUE] [--param-file FILE] [--run-id ID] [--strict-secrets] [--resume | --resume=RUN] [--on-failure stop|rollback] [--stage-timeout DURATION] [--keep-unassigned] [--yes]
 meridian apply    [<files>...] --plan FILE [--accept-unknown] [--yes]
 meridian apply    <files>... [--endpoint HOST]... [--resource ID]... [--exact] [--yes]
 meridian drift    <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--param NAME=VALUE] [--param-file FILE] [--run-id ID]
@@ -206,6 +206,10 @@ declared, `-` for what the tool did not say. They are
 [what `apply --plan` checks](../operations/pull-requests.md#what-apply---plan-checks). Not with
 `--resume`. `--accept-unknown` (only with `--plan`) applies, with a warning, a stage whose tool
 cannot say what it would change; without it such a stage fails with `plan-unchecked`.
+
+An instance whose endpoint's data no longer [assigns](dsl/inventory.md#assign) it, and that
+was applied before, is destroyed once the rest of the apply succeeds. `plan` names each one.
+`--keep-unassigned` leaves them. `apply --plan` never destroys them.
 
 An apply of a document that takes over what exists by replacing (`adopt: replace`)
 asks before it removes anything, as `destroy` does: at a terminal it prompts, and

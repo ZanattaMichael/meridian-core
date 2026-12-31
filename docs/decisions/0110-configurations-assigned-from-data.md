@@ -21,11 +21,11 @@ run is the documents it is given.
 - **A filter**: `names`, `groups` and `selector` choose; `assign` only leaves out. The data
   cannot make a document run on an endpoint it did not choose.
 - **Strict value**: a list of text, or missing. Anything else is an error, per endpoint.
-- **No teardown**: an instance no longer assigned is left out of the run.
+- **Teardown**: an instance no longer assigned is destroyed by the next apply
+  ([decision 0115](0115-teardown-of-unassigned-instances.md)).
 
 ## Alternatives
 
 - `assign` on a workflow step (plan 7.5). Needs a workflow kind; the document form gives the
   same result in one place.
-- Tearing down what the data no longer assigns. Needs the state of every instance read
-  before the run; later, with `meridian destroy` doing it today.
+- Leaving an instance no longer assigned in place. Replaced by decision 0115.

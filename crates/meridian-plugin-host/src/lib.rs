@@ -113,6 +113,9 @@ pub struct Info {
     /// The kinds of existing configuration the target can turn into Meridian
     /// documents; empty when it does not import.
     pub import_formats: Vec<ImportFormat>,
+    /// The data sources a `Data` layer can read `from:` this plugin
+    /// (decision 0114); empty when it serves none.
+    pub data_sources: Vec<String>,
     /// Whether the target can ask its installed tool for the schemas of the
     /// tool's own resource types, for `meridian schema sync`.
     pub exports_schemas: bool,

@@ -27,7 +27,17 @@ pub enum Source {
     /// Several files, in order: each entry a path or a glob, whose matches
     /// are taken in name order (issue 448 part 6).
     Paths(Vec<String>),
+    /// Values a data source gives: `env`, built in, or a plugin's
+    /// (decision 0114). Read by [`DataDocument::read_sources`] before the
+    /// layers load.
+    From { source: String, settings: Data },
 }
+
+/// The data source Meridian reads itself: environment variables.
+pub const ENV_SOURCE: &str = "env";
+
+/// The most values one `from:` layer may give.
+pub const MAX_SOURCE_KEYS: usize = 10_000;
 
 /// The most files one layer's `paths` may take in.
 pub const MAX_LAYER_FILES: usize = 1_000;
@@ -126,7 +136,9 @@ impl DataDocument {
             let map = fields(
                 item,
                 &at,
-                &["name", "path", "paths", "values", "optional", "when"],
+                &[
+                    "name", "path", "paths", "values", "from", "settings", "optional", "when",
+                ],
             )?;
             let layer_name = match map.get("name") {
                 Some(v) => string(v, &format!("{at}.name"))?,
@@ -146,18 +158,45 @@ impl DataDocument {
                     "{at}.name: {layer_name:?} names two layers; each name is one layer"
                 ));
             }
-            let source = match (map.get("path"), map.get("paths"), map.get("values")) {
-                (Some(path), None, None) => Source::Path(string(path, &format!("{at}.path"))?),
-                (None, Some(paths), None) => Source::Paths(paths_of(paths, &at)?),
-                (None, None, Some(Value::Map(values))) => Source::Values(values.clone()),
-                (None, None, Some(other)) => {
+            let source = match (
+                map.get("path"),
+                map.get("paths"),
+                map.get("values"),
+                map.get("from"),
+            ) {
+                (Some(path), None, None, None) => {
+                    Source::Path(string(path, &format!("{at}.path"))?)
+                }
+                (None, Some(paths), None, None) => Source::Paths(paths_of(paths, &at)?),
+                (None, None, Some(Value::Map(values)), None) => Source::Values(values.clone()),
+                (None, None, Some(other), None) => {
                     return Err(format!(
                         "{at}.values: expected a mapping, found {}",
                         other.describe()
                     ))
                 }
-                _ => return Err(format!("{at}: give one of path, paths and values")),
+                (None, None, None, Some(from)) => {
+                    let source = string(from, &format!("{at}.from"))?;
+                    source_name_ok(&source).map_err(|why| format!("{at}.from: {why}"))?;
+                    let settings = match map.get("settings") {
+                        None | Some(Value::Null) => Data::new(),
+                        Some(Value::Map(m)) => m.clone(),
+                        Some(other) => {
+                            return Err(format!(
+                                "{at}.settings: expected a mapping, found {}",
+                                other.describe()
+                            ))
+                        }
+                    };
+                    Source::From { source, settings }
+                }
+                _ => return Err(format!("{at}: give one of path, paths, values and from")),
             };
+            if map.get("settings").is_some() && !matches!(source, Source::From { .. }) {
+                return Err(format!(
+                    "{at}.settings: settings are a from layer's; give from, or leave settings out"
+                ));
+            }
             let when = match map.get("when") {
                 None | Some(Value::Null) => String::new(),
                 Some(v) => {
@@ -176,9 +215,9 @@ impl DataDocument {
                     ))
                 }
             };
-            if optional && matches!(source, Source::Values(_)) {
+            if optional && matches!(source, Source::Values(_) | Source::From { .. }) {
                 return Err(format!(
-                    "{at}.optional: a values layer is always there; optional is for a path"
+                    "{at}.optional: a values or from layer is always there; optional is for a path"
                 ));
             }
             layers.push(DataLayer {
@@ -276,6 +315,64 @@ impl DataDocument {
         self.concrete_for(root, scope, None)
     }
 
+    /// This document with every `from:` layer read into a `values` layer
+    /// (decision 0114). `read` is given the layer's name, its source and
+    /// its settings, and answers with the values; `env` is read here. What
+    /// a source gives is data: a value is literal, and Meridian's own key
+    /// is refused.
+    pub fn read_sources(
+        &self,
+        mut read: impl FnMut(&str, &str, &Data) -> Result<Data, String>,
+    ) -> Result<DataDocument, Error> {
+        let mut out = self.clone();
+        for (i, layer) in out.layers.iter_mut().enumerate() {
+            let Source::From { source, settings } = &layer.source else {
+                continue;
+            };
+            let fail = |why: String| {
+                Error::new(
+                    Kind::Hierarchy,
+                    format!("spec.layers[{i}] ({}): from: {source}: {why}", layer.name),
+                )
+            };
+            let values = if source == ENV_SOURCE {
+                read_env(settings, std::env::vars())
+            } else {
+                read(&layer.name, source, settings)
+            }
+            .map_err(fail)?;
+            if values.len() > MAX_SOURCE_KEYS {
+                return Err(fail(format!(
+                    "gives {} keys; a layer takes at most {MAX_SOURCE_KEYS}",
+                    values.len()
+                )));
+            }
+            if values.contains_key(meridian_ir::RESERVED_DATA_KEY) {
+                return Err(fail(format!(
+                    "gives {}, which is Meridian's own key",
+                    meridian_ir::RESERVED_DATA_KEY
+                )));
+            }
+            layer.source = Source::Values(values);
+        }
+        Ok(out)
+    }
+
+    /// Whether any layer reads a data source a plugin serves.
+    pub fn plugin_sources(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .layers
+            .iter()
+            .filter_map(|l| match &l.source {
+                Source::From { source, .. } if source != ENV_SOURCE => Some(source.clone()),
+                _ => None,
+            })
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
     /// This document without the layers that read `endpoint.*`, in their
     /// `when` or their paths: the data of a run's documents that are not
     /// on endpoints, when others are (decision 0108).
@@ -286,7 +383,7 @@ impl DataDocument {
                 || match &l.source {
                     Source::Path(p) => p.replace(' ', "").contains(&marker),
                     Source::Paths(ps) => ps.iter().any(|p| p.replace(' ', "").contains(&marker)),
-                    Source::Values(_) => false,
+                    Source::Values(_) | Source::From { .. } => false,
                 }
         };
         let mut layers: Vec<DataLayer> =
@@ -450,6 +547,15 @@ impl DataDocument {
                     required.insert(path.clone());
                 }
                 Source::Path(_) => {}
+                Source::From { .. } => {
+                    return Err(Error::new(
+                        Kind::Hierarchy,
+                        format!(
+                            "spec.layers ({}): a from layer is read through read_sources()",
+                            layer.name
+                        ),
+                    ))
+                }
                 Source::Paths(_) => {
                     return Err(Error::new(
                         Kind::Hierarchy,
@@ -505,7 +611,69 @@ fn hierarchy_path(layer: &DataLayer) -> String {
         Source::Values(_) => values_path(&layer.name),
         // Expanded per run by `concrete`; the name keeps it apart.
         Source::Paths(_) => format!("paths:{}", layer.name),
+        // Read before the layers load, then served as values.
+        Source::From { .. } => values_path(&layer.name),
     }
+}
+
+/// A `from:` names `env` or a plugin: letters, digits, `-` and `_`.
+fn source_name_ok(name: &str) -> Result<(), String> {
+    if !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        Ok(())
+    } else {
+        Err(format!(
+            "{name:?}: from names env or a plugin's data source: letters, digits, - and _"
+        ))
+    }
+}
+
+/// What `from: env` gives: each environment variable whose name starts
+/// with `settings.prefix`, under the rest of its name, as text. The prefix
+/// is required, so a layer never takes in the whole environment.
+pub fn read_env(
+    settings: &Data,
+    vars: impl IntoIterator<Item = (String, String)>,
+) -> Result<Data, String> {
+    if let Some(other) = settings.keys().find(|k| *k != "prefix") {
+        return Err(format!("settings.{other}: from: env takes only prefix"));
+    }
+    let prefix =
+        match settings.get("prefix") {
+            Some(Value::String(p)) => p.clone(),
+            Some(other) => {
+                return Err(format!(
+                    "settings.prefix: expected text, found {}",
+                    other.describe()
+                ))
+            }
+            None => return Err(
+                "settings.prefix: from: env needs a prefix, such as APP_, so a layer never takes \
+                 in the whole environment"
+                    .to_owned(),
+            ),
+        };
+    if prefix.is_empty()
+        || !prefix
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return Err(format!(
+            "settings.prefix: {prefix:?} must be letters, digits and _"
+        ));
+    }
+    let mut out = Data::new();
+    for (name, value) in vars {
+        if let Some(key) = name.strip_prefix(&prefix) {
+            if !key.is_empty() {
+                out.insert(key.to_owned(), Value::String(value));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// `paths`: one text, or a list of texts.
