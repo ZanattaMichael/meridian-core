@@ -458,6 +458,36 @@ fn a_gcp_network_takes_no_location_and_a_firewall_needs_a_rule() {
 }
 
 #[test]
+fn a_gcp_vm_a_disk_attaches_to_ignores_its_attached_disks() {
+    let vm = format!(
+        "{GCP}{COMMON_NET}    - id: s\n      type: subnet\n      params: {{network: \"${{net}}\", cidr: 10.0.1.0/24}}\n    - id: vm\n      type: vm\n      params: {{subnet: \"${{s}}\", size: e2-small, image: my-image}}\n"
+    );
+    assert!(!config(&vm).contains("ignore_changes"));
+    let text = config(&format!(
+        "{vm}    - id: data\n      type: disk\n      params: {{vm: \"${{vm}}\", sizeGb: 20}}\n"
+    ));
+    assert!(text.contains("google_compute_attached_disk"), "{text}");
+    assert!(text.contains("\"ignore_changes\": [\n"), "{text}");
+    assert_eq!(text.matches("\"attached_disk\"").count(), 1, "{text}");
+}
+
+#[test]
+fn a_port_with_protocol_any_is_refused_on_every_cloud() {
+    for (cloud, extra) in [
+        ("aws", ""),
+        ("azure", "    resourceGroup: rg\n"),
+        ("gcp", ""),
+    ] {
+        let err = refusal(&format!(
+            "  settings:\n    cloud: {cloud}\n    location: europe-west1\n{extra}  resources:\n{COMMON_NET}    - id: fw\n      type: firewall\n      params:\n        network: \"${{net}}\"\n        rules: [{{protocol: any, port: \"443\", cidr: 0.0.0.0/0}}]\n"
+        ));
+        // The message is not printed: CodeQL reads a refusal as possibly secret.
+        assert_eq!(err.rule, "invalid-param", "{cloud}");
+        assert!(err.msg.contains("tcp or udp, not any"), "{cloud}");
+    }
+}
+
+#[test]
 fn a_gcp_resource_group_setting_is_refused() {
     let err = refusal(&format!(
         "  settings:\n    cloud: gcp\n    location: europe-west1\n    resourceGroup: rg\n  resources:\n{COMMON_NET}"

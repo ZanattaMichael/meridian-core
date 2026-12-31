@@ -1672,6 +1672,17 @@ fn gcp_vm(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError
     if address.is_some() {
         reads.push(("publicAddress", public));
     }
+    // A disk the document attaches is the attachment's, not the instance's: a
+    // refresh would otherwise read it as drift and plan to detach it.
+    if !infra::disks_of(graph, id).is_empty() {
+        body.insert(
+            "lifecycle".to_owned(),
+            Value::Map(map(vec![(
+                "ignore_changes",
+                Value::List(vec![Value::from("attached_disk")]),
+            )])),
+        );
+    }
     Ok(Expansion {
         order: Vec::new(),
         resources: vec![primary(r, "google_compute_instance", body)],
