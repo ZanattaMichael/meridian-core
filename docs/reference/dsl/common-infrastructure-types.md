@@ -440,9 +440,12 @@ spec:
 - Left off a resource that carries no tags on its cloud (an Azure subnet; a Google Cloud
   network, subnet or firewall rule), where its own tags are refused.
 - Not applied to native resource types: give those their tags in their own params.
-- On Google Cloud every tag, default or own, must be a valid label: a key starts with a
-  lower-case letter; keys and values hold only lower-case letters, digits, `_` and `-`, at
-  most 63. Otherwise `invalid-label`. A `${...}` value is left to the cloud.
+- On Google Cloud every tag, default or own, must be a valid label: a key starts with
+  `a-z`; keys and values hold only `a-z`, `0-9`, `_` and `-`, at most 63 (stricter than the
+  cloud, which also takes international lower-case letters). Otherwise `invalid-label`. A
+  `${...}` value is left to the cloud.
+- A secret in `spec.settings.tags` is refused, as in any [setting](index.md#settings): tags
+  are plain metadata.
 
 ## Refusals
 

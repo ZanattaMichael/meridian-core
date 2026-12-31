@@ -23,8 +23,11 @@ common types took tags only per resource.
   firewall rule), where a resource's own tags are refused.
 - **Common types only**: native types keep their own tags.
 - **Google Cloud labels checked at compile**: every tag, default or own, a key starting with
-  a lower-case letter, keys and values of lower-case letters, digits, `_` and `-`, at most 63.
-  Refused as `invalid-label`.
+  `a-z`, keys and values of `a-z`, `0-9`, `_` and `-`, at most 63 (ASCII only, stricter than
+  the cloud). Refused as `invalid-label`.
+- **No secrets in settings**: a secret in any `spec.settings` key is refused before the
+  plugin is asked. Settings reach a plugin as plain text, a secret masked, and tags are
+  plain metadata on every resource.
 
 ## Alternatives
 

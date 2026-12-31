@@ -230,3 +230,18 @@ fn default_tags_reach_the_common_resources_and_are_left_off_a_subnet() {
     assert_eq!(text.matches("owner: 'platform'").count(), 1, "{text}");
     assert_eq!(text.matches("owner: 'web'").count(), 1, "{text}");
 }
+
+#[test]
+fn default_tags_on_a_document_with_no_common_resources_are_refused() {
+    let text = format!(
+        "apiVersion: meridian/v1\nkind: Infrastructure\nmetadata:\n  name: net\nspec:\n  target: bicep\n  settings:\n    tags: {{owner: platform}}\n  resources:\n{TARGET}{STORAGE}"
+    );
+    let err = emit(&graph_from_text("infra.yaml", &text, "bicep")).unwrap_err();
+    assert_eq!(err.rule, "invalid-setting");
+    assert!(
+        err.msg
+            .contains("read only for the common infrastructure types"),
+        "{}",
+        err.msg
+    );
+}

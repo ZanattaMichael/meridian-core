@@ -338,6 +338,8 @@ Checked like `params`; values may hold interpolation. Each target page lists its
   the rule it refuses under.
 - A setting is not a resource: no `id`, no `when`, no `dependsOn` or
   `notifies`. `spec.when` skips the whole document, settings included.
+- A secret in a setting is refused: settings reach the plugin as plain text. Put a secret
+  in a param the target's page says stays secret.
 
 Targets that take settings:
 

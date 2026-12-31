@@ -1401,6 +1401,24 @@ impl Run<'_> {
             };
             return Err(refuse(Reason::CompileRefused, why));
         }
+        // A setting reaches the plugin as plain text with a secret masked, so
+        // the tool would get "(sensitive)" where the document meant the value.
+        if let Some(key) = stage
+            .settings()
+            .iter()
+            .find(|(_, v)| meridian_sdk::holds_secret(v))
+            .map(|(k, _)| k)
+        {
+            return Err(refuse(
+                Reason::CompileRefused,
+                format!(
+                    "spec.settings.{key} holds a secret, and a setting is not kept secret: it \
+                     reaches target {:?} as plain text; put the secret in a param the \
+                     target's page says stays secret",
+                    stage.target()
+                ),
+            ));
+        }
         if let Some(import) = stage.imports().first() {
             if !info.accepts_inputs {
                 // Dropping the value without a word would compile into

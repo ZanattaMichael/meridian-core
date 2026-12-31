@@ -388,10 +388,18 @@ pub fn default_tags(
     match graph.settings.get(SETTINGS_TAGS) {
         None => Ok(None),
         Some(Value::Map(tags)) => {
-            if let Some((key, v)) = tags
-                .iter()
-                .find(|(_, v)| !matches!(v, Value::String(_) | Value::Secret(_)))
-            {
+            if let Some((key, _)) = tags.iter().find(|(_, v)| matches!(v, Value::Secret(_))) {
+                return Err(CompileError::at(
+                    "",
+                    &Default::default(),
+                    &rules::UNSUPPORTED_SECRET_PLACE,
+                    format!(
+                        "spec.settings.tags: tag {key:?} is a secret, and a tag is plain \
+                         metadata on every cloud and goes on every common resource"
+                    ),
+                ));
+            }
+            if let Some((key, v)) = tags.iter().find(|(_, v)| !matches!(v, Value::String(_))) {
                 return Err(invalid(format!(
                     "spec.settings.tags: tag {key:?} must be text, not {}",
                     v.describe()
@@ -429,8 +437,9 @@ fn with_default_tags(resource: &Resource, defaults: &BTreeMap<String, Value>) ->
 }
 
 /// Checks the tags a Google Cloud resource carries as labels: a key starts
-/// with a lower-case letter, and a key or value has only lower-case letters,
-/// digits, `_` and `-`, at most 63 of them. A secret or a reference is the
+/// with a-z, and a key or value has only a-z, 0-9, `_` and `-`, at most 63
+/// of them. Google Cloud also takes international lower-case letters; this
+/// rule is stricter. A secret or a reference is the
 /// cloud's to check when it is known.
 pub fn check_gcp_labels(resource: &Resource) -> Result<(), CompileError> {
     let Some(Value::Map(tags)) = resource.params.get("tags") else {
@@ -458,9 +467,8 @@ pub fn check_gcp_labels(resource: &Resource) -> Result<(), CompileError> {
                 resource,
                 &rules::INVALID_LABEL,
                 format!(
-                    "tag {what} cannot be a Google Cloud label: a key starts with a lower-case \
-                     letter, and a key or value has only lower-case letters, digits, `_` and \
-                     `-`, at most 63"
+                    "tag {what} cannot be a Google Cloud label: a key starts with a-z, and a key \
+                     or value has only a-z, 0-9, `_` and `-`, at most 63"
                 ),
             ));
         }
@@ -1676,6 +1684,22 @@ pub fn disk_size(resource: &Resource) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_secret_default_tag_is_refused() {
+        let graph = ResourceGraph {
+            settings: [(
+                SETTINGS_TAGS.to_owned(),
+                Value::Map([("owner".to_owned(), Value::Secret(crate::SecretRef::new(1)))].into()),
+            )]
+            .into(),
+            ..ResourceGraph::default()
+        };
+        assert_eq!(
+            default_tags(&graph).unwrap_err().rule,
+            "unsupported-secret-place"
+        );
+    }
 
     #[test]
     fn a_google_cloud_label_is_lower_case_and_at_most_63_long() {
