@@ -638,6 +638,12 @@ pub struct Given {
     pub env: BTreeMap<String, Value>,
     /// Each `--param-file`, merged in order, by name.
     pub file: BTreeMap<String, Value>,
+    /// The run's data under the document's name, `data.<document>.<name>`:
+    /// looked up for a parameter nothing else gives, before its default
+    /// (decision 0107).
+    pub data: BTreeMap<String, Value>,
+    /// The document's name, for messages about `data`.
+    pub document: String,
     /// A composite instance's `with`, by name: typed, and the one source a
     /// sensitive parameter may be given by.
     pub with: BTreeMap<String, Value>,
@@ -659,6 +665,8 @@ pub fn given(meridian: Option<&Value>) -> Given {
         text: part(FROM_TEXT),
         env: part(FROM_ENV),
         file: part(FROM_FILE),
+        data: BTreeMap::new(),
+        document: String::new(),
         with: BTreeMap::new(),
         only_with: false,
     }
@@ -727,6 +735,8 @@ pub fn values_given(
         text,
         env,
         file,
+        data,
+        document,
         with,
         only_with,
     } = given;
@@ -741,6 +751,29 @@ pub fn values_given(
             .or_else(|| from_env.map(|v| (v, "given by the environment")));
         let from_file = file.get(name);
         let from_with = with.get(name);
+        let from_data = data.get(name);
+        let in_data = || format!("data.{document}.{name}");
+        if p.fixed && from_data.is_some() {
+            problems.push((
+                at.clone(),
+                format!(
+                    "is final: it is always its default, and the data gives it as {}",
+                    in_data()
+                ),
+            ));
+            continue;
+        }
+        if p.sensitive && from_data.is_some() {
+            problems.push((
+                at.clone(),
+                format!(
+                    "is sensitive, and the data gives it as {}: data is written down, and a \
+                     secret never is; give it from a secret",
+                    in_data()
+                ),
+            ));
+            continue;
+        }
         if p.fixed && (from_text.is_some() || from_file.is_some() || from_with.is_some()) {
             problems.push((
                 at.clone(),
@@ -769,7 +802,7 @@ pub fn values_given(
             },
             (Some((other, by)), _) => Some((other.clone(), by)),
             (None, Some(v)) => Some((v.clone(), "given by a --param-file")),
-            (None, None) => None,
+            (None, None) => from_data.map(|v| (v.clone(), "given by the data")),
         };
         match given {
             Some((value, by)) => {
@@ -791,7 +824,14 @@ pub fn values_given(
                 let how = if p.sensitive {
                     "it is sensitive, and only a secret can give it".to_owned()
                 } else {
-                    format!("--param {name}=..., {}, or a --param-file", env_name(name))
+                    if document.is_empty() {
+                        format!("--param {name}=..., {}, or a --param-file", env_name(name))
+                    } else {
+                        format!(
+                            "--param {name}=..., {}, a --param-file, or data.{document}.{name}",
+                            env_name(name)
+                        )
+                    }
                 };
                 problems.push((at, format!("required, and nothing gives it ({how})")));
             }

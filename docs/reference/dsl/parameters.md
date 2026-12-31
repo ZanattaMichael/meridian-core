@@ -69,9 +69,18 @@ The later source wins:
 | Source | Example | Read as |
 |---|---|---|
 | `default` | `default: 2` | written |
+| the data, under the document's name | `data.web.replicas`: `web: {replicas: 3}` in a layer, a `--data` file or `--set web.replicas=3` | its YAML or JSON type |
 | each `--param-file`, in order | `--param-file prod.yaml` holding `replicas: 4` | its YAML or JSON type |
 | the environment | `MERIDIAN_PARAM_REPLICAS=5` (the name in capitals) | the declared type |
 | `--param` | `--param replicas=6`, `--param 'domains=[a.com, b.com]'` | the declared type |
+
+The data is looked up only for a name the document declares; the rest of `data.<document>`
+is data like any other, and a `data.<document>` that is not a mapping is not looked up. A
+layered [`Data`](data.md) document merges the layers first, so the nearest layer's value is
+the one used: give `data.<document>` the `deep` strategy to merge it key by key. The data
+never gives a `final` or a `sensitive` parameter: either is an error naming the key
+([decision 0107](../../decisions/0107-parameters-looked-up-in-data.md)). Example:
+[`examples/language/parameters-from-data.yaml`](../../../examples/language/parameters-from-data.yaml).
 
 `compile`, `plan`, `apply`, `drift`, `destroy` and `rollback` take them. A saved plan
 keeps what it was given, and `apply --plan` checks it is given the same. A name that no
@@ -101,7 +110,7 @@ reported at once, each with what gave the value:
 ```
 web (ResourceSet, target ansible)
   FAILED: web.yaml:1:1: spec.parameters: 2 problems:
-  spec.parameters.environment: required, and nothing gives it (--param environment=..., MERIDIAN_PARAM_ENVIRONMENT, or a --param-file)
+  spec.parameters.environment: required, and nothing gives it (--param environment=..., MERIDIAN_PARAM_ENVIRONMENT, a --param-file, or data.web.environment)
   spec.parameters.replicas: 40 is more than the maximum, 20 (given by --param)
 ```
 
@@ -111,6 +120,7 @@ Defaults that read each other in a circle are refused, naming them.
 
 A parameter's value is data. Placed into a param, it is [literal text](interpolation.md) to
 the tool and to Meridian: `{{ lookup('pipe', 'id') }}` given with `--param` reaches an
-Ansible playbook escaped, and `${{ env('X') }}` in a value is never evaluated. A `--param`
+Ansible playbook escaped, and `${{ env('X') }}` in a value is never evaluated, whether it
+came from the command line, a file or the data. A `--param`
 name cannot reach Meridian's own data (`--param run.id=x` is refused), and `--set` cannot
 write the values given for parameters.

@@ -467,7 +467,9 @@ impl Decoder<'_> {
                     "spec",
                     &schema::INFRASTRUCTURE_SPEC.names(),
                 );
-                let spec = InfrastructureSpec {
+                self.finals.clear();
+                let mut spec = InfrastructureSpec {
+                    extends: self.string(f.get("extends"), "spec.extends"),
                     target: self.string(f.get("target"), "spec.target"),
                     target_version: self.string(f.get("targetVersion"), "spec.targetVersion"),
                     when: self.string(f.get("when"), "spec.when"),
@@ -484,7 +486,10 @@ impl Decoder<'_> {
                     imports: self.imports(f.get("imports"), &pos),
                     resources: self.resources(f.get("resources"), &pos),
                     outputs: self.outputs(f.get("outputs"), &pos),
+                    finals: BTreeSet::new(),
                 };
+                spec.finals =
+                    self.document_finals(&spec.parameters, &spec.functions, &spec.variables);
                 Document::Infrastructure(Infrastructure {
                     api_version,
                     metadata,
@@ -494,7 +499,9 @@ impl Decoder<'_> {
             }
             Kind::ResourceSet => {
                 let f = self.fields(top.get("spec"), "spec", &schema::RESOURCE_SET_SPEC.names());
-                let spec = ResourceSetSpec {
+                self.finals.clear();
+                let mut spec = ResourceSetSpec {
+                    extends: self.string(f.get("extends"), "spec.extends"),
                     target: self.string(f.get("target"), "spec.target"),
                     target_version: self.string(f.get("targetVersion"), "spec.targetVersion"),
                     when: self.string(f.get("when"), "spec.when"),
@@ -511,7 +518,10 @@ impl Decoder<'_> {
                     settings: self.value_map(f.get("settings"), "spec.settings"),
                     imports: self.imports(f.get("imports"), &pos),
                     resources: self.resources(f.get("resources"), &pos),
+                    finals: BTreeSet::new(),
                 };
+                spec.finals =
+                    self.document_finals(&spec.parameters, &spec.functions, &spec.variables);
                 Document::ResourceSet(ResourceSet {
                     api_version,
                     metadata,
@@ -520,6 +530,32 @@ impl Decoder<'_> {
                 })
             }
         })
+    }
+
+    /// A document's `final` declarations: the conditions, secrets and
+    /// credentials marked while parsing it, and the parameters, functions
+    /// and variables marked `final: true`.
+    fn document_finals(
+        &mut self,
+        parameters: &BTreeMap<String, Value>,
+        functions: &BTreeMap<String, Value>,
+        variables: &BTreeMap<String, Value>,
+    ) -> BTreeSet<(&'static str, String)> {
+        let mut finals = std::mem::take(&mut self.finals);
+        for (kind, map) in [
+            ("parameter", parameters),
+            ("function", functions),
+            ("variable", variables),
+        ] {
+            finals.extend(
+                map.iter()
+                    .filter(|(_, v)| {
+                        matches!(v, Value::Map(m) if m.get("final") == Some(&Value::Bool(true)))
+                    })
+                    .map(|(k, _)| (kind, k.clone())),
+            );
+        }
+        finals
     }
 
     fn metadata(&mut self, node: Option<&Node>) -> Metadata {
@@ -757,6 +793,7 @@ impl Decoder<'_> {
                 },
                 include: self.string(f.get("include"), &join(&path, "include")),
                 included: false,
+                remove: self.flag(f.get("remove"), &join(&path, "remove")),
                 index,
                 pos,
             });

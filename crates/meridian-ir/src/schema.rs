@@ -416,6 +416,11 @@ pub const RESOURCE: Shape = Shape {
             ty: Type::List(&NOTIFICATION),
             role: Role::None,
         },
+        flag(
+            "remove",
+            "In a document that `extends` another: drop the base's resource of this `id`. \
+             The entry gives only `id` and `remove`.",
+        ),
     ],
 };
 
@@ -1029,6 +1034,16 @@ const RESOURCES: Field = Field {
     role: Role::None,
 };
 
+const EXTENDS: Field = text(
+    "extends",
+    false,
+    Role::None,
+    "The `metadata.name` of a document of the same kind in the run that this one is an \
+     overlay on. Its resources are matched on `id`: params merge key by key, other fields \
+     given replace, `remove: true` drops one, new ids are added. A base that is extended is \
+     not run on its own.",
+);
+
 const SPEC_WHEN: Field = text(
     "when",
     false,
@@ -1176,6 +1191,7 @@ pub const INFRASTRUCTURE_SPEC: Shape = Shape {
     name: "InfrastructureSpec",
     doc: "What an Infrastructure document provisions, and what it hands on.",
     fields: &[
+        EXTENDS,
         TARGET,
         TARGET_VERSION,
         SPEC_WHEN,
@@ -1206,6 +1222,7 @@ pub const RESOURCE_SET_SPEC: Shape = Shape {
     name: "ResourceSetSpec",
     doc: "What a ResourceSet document configures, and where.",
     fields: &[
+        EXTENDS,
         TARGET,
         TARGET_VERSION,
         SPEC_WHEN,

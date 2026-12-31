@@ -480,12 +480,43 @@ impl Workspace {
                 documents.push(doc.doc.clone());
             }
         }
-        // A mistake in the shared declarations or a composite is reported by
-        // `shared`.
+        // A mistake in the shared declarations, a composite or an overlay is
+        // reported by `shared`.
+        self.add_bases(name, &mut documents);
+        let _ = meridian_ir::extends::apply(&mut documents);
         let _ = meridian_ir::shipped::apply(self.shipped_for(name), &mut documents);
         let _ = meridian_ir::definitions::apply(&self.definitions_for(name), &mut documents);
         let _ = meridian_ir::composites::attach(&self.composites_for(name), &mut documents);
         Bundle::new(documents)
+    }
+
+    /// Adds the documents that `documents` extend, found in the files of
+    /// the same directory, as a run of that directory finds them.
+    fn add_bases(&self, name: &str, documents: &mut Vec<Document>) {
+        let here = dir_of(name);
+        let mut wanted: Vec<String> = documents
+            .iter()
+            .map(|d| meridian_ir::extends::extends_of(d).to_owned())
+            .filter(|n| !n.is_empty())
+            .collect();
+        while let Some(base) = wanted.pop() {
+            if documents.iter().any(|d| d.name() == base) {
+                continue;
+            }
+            let found = self
+                .files
+                .iter()
+                .filter(|f| dir_of(&f.name) == here)
+                .flat_map(|f| f.docs.iter())
+                .find(|d| d.doc.name() == base);
+            if let Some(d) = found {
+                let next = meridian_ir::extends::extends_of(&d.doc);
+                if !next.is_empty() {
+                    wanted.push(next.to_owned());
+                }
+                documents.push(d.doc.clone());
+            }
+        }
     }
 
     /// The `Definitions` documents a file's documents are read with: those
@@ -527,11 +558,14 @@ impl Workspace {
             .file(name)
             .map(|f| f.docs.iter().map(|d| d.doc.clone()).collect())
             .unwrap_or_default();
-        let mut found: Vec<meridian_ir::Error> =
-            match meridian_ir::shipped::apply(self.shipped_for(name), &mut own) {
-                Ok(()) => Vec::new(),
-                Err(errors) => errors.into_iter().collect(),
-            };
+        self.add_bases(name, &mut own);
+        let mut found: Vec<meridian_ir::Error> = match meridian_ir::extends::apply(&mut own) {
+            Ok(()) => Vec::new(),
+            Err(errors) => errors.into_iter().collect(),
+        };
+        if let Err(errors) = meridian_ir::shipped::apply(self.shipped_for(name), &mut own) {
+            found.extend(errors);
+        }
         if let Err(errors) = meridian_ir::definitions::apply(&self.definitions_for(name), &mut own)
         {
             found.extend(errors);

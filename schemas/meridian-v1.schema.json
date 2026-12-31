@@ -808,6 +808,10 @@
           "items": {
             "$ref": "#/definitions/Notification"
           }
+        },
+        "remove": {
+          "description": "In a document that `extends` another: drop the base's resource of this `id`. The entry gives only `id` and `remove`.",
+          "type": "boolean"
         }
       }
     },
@@ -838,11 +842,24 @@
       "description": "What an Infrastructure document provisions, and what it hands on.",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "target",
-        "resources"
+      "anyOf": [
+        {
+          "required": [
+            "target",
+            "resources"
+          ]
+        },
+        {
+          "required": [
+            "extends"
+          ]
+        }
       ],
       "properties": {
+        "extends": {
+          "description": "The `metadata.name` of a document of the same kind in the run that this one is an overlay on. Its resources are matched on `id`: params merge key by key, other fields given replace, `remove: true` drops one, new ids are added. A base that is extended is not run on its own.",
+          "type": "string"
+        },
         "target": {
           "description": "The target plugin that compiles this document and runs its tool, such as `ansible` or `terraform`.",
           "type": "string",
@@ -1556,11 +1573,24 @@
       "description": "What a ResourceSet document configures, and where.",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "target",
-        "resources"
+      "anyOf": [
+        {
+          "required": [
+            "target",
+            "resources"
+          ]
+        },
+        {
+          "required": [
+            "extends"
+          ]
+        }
       ],
       "properties": {
+        "extends": {
+          "description": "The `metadata.name` of a document of the same kind in the run that this one is an overlay on. Its resources are matched on `id`: params merge key by key, other fields given replace, `remove: true` drops one, new ids are added. A base that is extended is not run on its own.",
+          "type": "string"
+        },
         "target": {
           "description": "The target plugin that compiles this document and runs its tool, such as `ansible` or `terraform`.",
           "type": "string",

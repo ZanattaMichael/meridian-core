@@ -176,6 +176,8 @@ pub struct Resource {
     /// Whether the resource came from an `include`: its values are data,
     /// placed literally, never read as interpolations or references.
     pub included: bool,
+    /// In an overlay (`spec.extends`), drops the base's resource of this id.
+    pub remove: bool,
     /// Position in the document's declaration order. It is the sole tiebreak
     /// for topological sort, so downstream ordering never depends on anything
     /// but what the author wrote.
@@ -417,6 +419,9 @@ pub struct Import {
 /// The body of a `kind: Infrastructure` document.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InfrastructureSpec {
+    /// The `metadata.name` of the document this one is an overlay on;
+    /// empty when none (decision 0106).
+    pub extends: String,
     pub target: String,
     pub target_version: String,
     /// `spec.when`: a condition on the whole document; empty means always.
@@ -441,6 +446,9 @@ pub struct InfrastructureSpec {
     /// with those they use in turn: read in when the run is loaded, not
     /// written in the document.
     pub composites: BTreeMap<String, Composite>,
+    /// The declarations marked `final`, as (kind, name): an overlay that
+    /// extends this document may not declare them again (decision 0106).
+    pub finals: std::collections::BTreeSet<(&'static str, String)>,
     /// `spec.endpoint`: the cloud the document provisions in, and the
     /// credential it is reached as.
     pub endpoint: Option<Endpoint>,
@@ -472,6 +480,9 @@ impl Infrastructure {
 /// The body of a `kind: ResourceSet` document.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ResourceSetSpec {
+    /// The `metadata.name` of the document this one is an overlay on;
+    /// empty when none (decision 0106).
+    pub extends: String,
     pub target: String,
     pub target_version: String,
     /// `spec.when`: a condition on the whole document; empty means always.
@@ -496,6 +507,9 @@ pub struct ResourceSetSpec {
     /// with those they use in turn: read in when the run is loaded, not
     /// written in the document.
     pub composites: BTreeMap<String, Composite>,
+    /// The declarations marked `final`, as (kind, name): an overlay that
+    /// extends this document may not declare them again (decision 0106).
+    pub finals: std::collections::BTreeSet<(&'static str, String)>,
     pub target_host: Option<TargetHost>,
     /// `spec.endpoint`: the cloud or cluster the document is applied to,
     /// and the credential it is reached as, for a target that reaches no

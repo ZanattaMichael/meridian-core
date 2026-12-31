@@ -216,13 +216,23 @@ fn parameters(doc: &Document, data: &Data, base: &Scope) -> Result<BTreeMap<Stri
         return Ok(BTreeMap::new());
     }
     let place_default = |value: &Value, scope: &Scope, at: &str| place(value, scope, None, at);
-    crate::params::values(
-        doc.parameters(),
-        data.get(RESERVED_DATA_KEY),
-        base,
-        &place_default,
-    )
-    .map_err(|problems| {
+    let mut given = crate::params::given(data.get(RESERVED_DATA_KEY));
+    // A parameter nothing gives is looked up under the document's name in
+    // the data (decision 0107). Only declared names are read; the rest of
+    // the mapping is data like any other.
+    // Meridian's own key holds the command line's values, not a document's.
+    let mine = (doc.name() != crate::RESERVED_DATA_KEY)
+        .then(|| data.get(doc.name()))
+        .flatten();
+    if let Some(Value::Map(mine)) = mine {
+        given.data = mine
+            .iter()
+            .filter(|(k, _)| doc.parameters().contains_key(*k))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+    }
+    given.document = doc.name().to_owned();
+    crate::params::values_given(doc.parameters(), given, base, &place_default).map_err(|problems| {
         let (path, msg) = if problems.len() == 1 {
             problems.into_iter().next().unwrap()
         } else {

@@ -1,0 +1,10 @@
+# Declarations every document of the repository reads (decision 0100).
+apiVersion: meridian/v1
+kind: Definitions
+metadata:
+  name: shop
+spec:
+  functions:
+    fqdn:
+      args: [host]
+      result: "host + '.' + data.domain"

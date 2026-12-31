@@ -11,7 +11,10 @@ There are two ways to give data, and both stay whole:
 | **One file** | a document with its own `variables`, given `--data` and `--set`, or a `Data` document with `values` layers in the same file | `--data` files by top-level key, then `--set` |
 | **A repository** | a `Data` document beside layer files: common, environment, role, node | per key, by the `Data` document's strategies, then `--data`, then `--set` |
 
-Without a `Data` document nothing changes.
+Without a `Data` document nothing changes. A step-by-step build is
+[a repository as a document](../../quickstart/repository-as-a-document.md).
+
+<p align="center"><img src="../../graphics/meridian-layered-config.svg" alt="Layered configuration: a Data document's layers merge per key into data; parameters are looked up in it; Definitions, composites and extends overlays make one document per configuration; each target gets literal values" width="100%"></p>
 
 ## A repository
 
@@ -222,6 +225,8 @@ Each layer that sets the key, least specific first, with what it holds. `merge` 
 that path. `--data` and `--set` layers are listed by their option. [JSON](../cli-json.md#explain).
 
 ## From Datum
+
+The full mapping, with what Meridian does not do, is [migrating from Datum](../../operations/migrating-from-datum.md).
 
 | `Datum.yml` | `kind: Data` |
 |---|---|

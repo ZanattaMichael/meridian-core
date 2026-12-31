@@ -225,7 +225,13 @@ fn define(
     definition.insert("description".into(), shape.doc.into());
     definition.insert("type".into(), "object".into());
     definition.insert("additionalProperties".into(), false.into());
-    if !required.is_empty() {
+    if shape.field("extends").is_some() {
+        // An overlay takes what it leaves out from the document it extends.
+        definition.insert(
+            "anyOf".into(),
+            json!([{ "required": required }, { "required": ["extends"] }]),
+        );
+    } else if !required.is_empty() {
         definition.insert("required".into(), required.into());
     }
     // A resource needs an id, unless it is an `include`, which has no

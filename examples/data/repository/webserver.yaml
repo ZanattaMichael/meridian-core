@@ -1,0 +1,38 @@
+# The web server, written once. Its parameters come from data.webserver, its
+# packages and sites from the merged data, for the environment given with --set.
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: webserver
+spec:
+  target: ansible
+  parameters:
+    port:
+      type: integer
+      default: 80
+      min: 1
+      max: 65535
+    tls:
+      type: bool
+      default: false
+  targetHost:
+    from: inline
+    host: ${{ fqdn('web1') }}
+  resources:
+    - id: pkg_${{ each.value }}
+      type: package
+      forEach: data.packages
+      params:
+        name: ${{ each.value }}
+    - id: site_${{ each.value }}
+      composite: nginx_site
+      with:
+        name: ${{ each.value }}
+        port: ${{ param.port }}
+      forEach: data.sites
+    - id: tls_conf
+      type: file
+      when: param.tls
+      params:
+        path: /etc/nginx/conf.d/tls.conf
+        content: "ssl_protocols TLSv1.2 TLSv1.3;\n"

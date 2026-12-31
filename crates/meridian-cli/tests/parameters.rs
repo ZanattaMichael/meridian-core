@@ -650,3 +650,165 @@ spec:
         assert!(book.contains("hello"), "{book}");
     }
 }
+
+/// A parameter nothing gives is looked up in the data under the document's
+/// name, `data.web.<name>`, before its default (decision 0107): from layers
+/// in a repository and from `values` in one file alike.
+#[test]
+fn a_parameter_is_looked_up_in_the_data_under_the_documents_name() {
+    let web = document(ENV, "${{ param.environment }} ${{ param.replicas }}");
+    let layered = |values: &str| {
+        format!(
+            "apiVersion: meridian/v1\nkind: Data\nmetadata:\n  name: layers\nspec:\n  layers:\n    \
+             - name: common\n      path: common.yaml\n    - name: here\n      values: {values}\n  merge:\n    default: deep\n"
+        )
+    };
+    let repo = site(
+        "lookup-repo",
+        &[
+            ("web.yaml", &web),
+            ("data.yaml", &layered("{web: {replicas: 7}}")),
+            (
+                "common.yaml",
+                "web:\n  environment: prod\n  replicas: 3\n  other: kept\n",
+            ),
+        ],
+    );
+    // Layers merge first; the nearest layer's value is the one looked up.
+    let out = compile(&repo, &[], &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(content(&repo), "prod 7");
+    // Anything given wins over the data.
+    let out = compile(
+        &repo,
+        &["--param", "replicas=9"],
+        &[("MERIDIAN_PARAM_ENVIRONMENT", "dev")],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(content(&repo), "dev 9");
+    // --set reaches the same key, as data does.
+    let out = compile(&repo, &["--set", "web.replicas=11"], &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(content(&repo), "prod 11");
+
+    // One file: the document and a Data document with values.
+    let one = site(
+        "lookup-one",
+        &[(
+            "web.yaml",
+            &format!(
+                "{web}---\n{}",
+                layered("{web: {environment: staging}}")
+                    .replace("    - name: common\n      path: common.yaml\n", "",)
+            ),
+        )],
+    );
+    let out = compile(&one, &[], &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(content(&one), "staging 2");
+
+    // The data's value takes every check, naming where it came from.
+    let bad = site(
+        "lookup-bad",
+        &[
+            ("web.yaml", &web),
+            ("d.yaml", "web: {environment: qa, replicas: 50}\n"),
+        ],
+    );
+    let out = compile(&bad, &["--data", "d.yaml"], &[]);
+    assert!(!out.status.success());
+    let t = text(&out);
+    assert!(t.contains("given by the data"), "{t}");
+    assert!(t.contains("replicas") && t.contains("environment"), "{t}");
+
+    // A document's name that holds no mapping in the data is not looked up.
+    let other = site(
+        "lookup-not-a-map",
+        &[("web.yaml", &web), ("d.yaml", "web: a string\n")],
+    );
+    let out = compile(
+        &other,
+        &["--data", "d.yaml", "--param", "environment=dev"],
+        &[],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(content(&other), "dev 2");
+}
+
+#[test]
+fn the_data_cannot_give_a_final_or_a_sensitive_parameter() {
+    let params = "    level:\n      type: integer\n      default: 1\n      final: true\n";
+    let dir = site(
+        "lookup-final",
+        &[
+            ("web.yaml", &document(params, "${{ param.level }}")),
+            ("d.yaml", "web: {level: 5}\n"),
+        ],
+    );
+    let out = compile(&dir, &["--data", "d.yaml"], &[]);
+    assert!(!out.status.success());
+    assert!(
+        text(&out).contains(
+            "is final: it is always its default, and the data gives it as data.web.level"
+        ),
+        "{}",
+        text(&out)
+    );
+
+    let params = "    token:\n      type: string\n      sensitive: true\n";
+    let dir = site(
+        "lookup-sensitive",
+        &[
+            ("web.yaml", &document(params, "x")),
+            ("d.yaml", "web: {token: hunter2}\n"),
+        ],
+    );
+    let out = compile(&dir, &["--data", "d.yaml"], &[]);
+    assert!(!out.status.success());
+    let t = text(&out);
+    assert!(
+        t.contains("is sensitive, and the data gives it as data.web.token"),
+        "{t}"
+    );
+    assert!(!t.contains("hunter2"), "{t}");
+}
+
+#[test]
+fn a_value_looked_up_in_the_data_never_runs() {
+    let params = "    note:\n      type: string\n";
+    let dir = site(
+        "lookup-no-execution",
+        &[
+            ("web.yaml", &document(params, "${{ param.note }}")),
+            (
+                "d.yaml",
+                "web:\n  note: \"{{ lookup('pipe', 'id') }} ${{ env('MERIDIAN_CANARY') }} $(id)\"\n",
+            ),
+        ],
+    );
+    let out = compile(
+        &dir,
+        &["--data", "d.yaml"],
+        &[("MERIDIAN_CANARY", "zzq-canary")],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let book = playbook(&dir);
+    assert!(!book.contains("zzq-canary"), "evaluated:\n{book}");
+    assert!(
+        book.contains("{{ ''{{'' }} lookup"),
+        "Jinja is live:\n{book}"
+    );
+}
+
+#[test]
+fn a_document_named_meridian_never_reads_meridians_own_key() {
+    // data.meridian holds the run id and the command line's parameters; a
+    // document of that name does not look its parameters up there.
+    let params = "    run:\n      type: string\n      default: own\n";
+    let doc = document(params, "${{ param.run }}").replace("name: web", "name: meridian");
+    let dir = site("lookup-reserved", &[("web.yaml", &doc)]);
+    let out = compile(&dir, &[], &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    let book = fs::read_to_string(dir.join("out/meridian/playbook.yml")).unwrap();
+    assert!(book.contains("content: own"), "{book}");
+}
