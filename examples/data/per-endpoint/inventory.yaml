@@ -1,0 +1,13 @@
+# The hosts this repository runs on (decision 0108).
+apiVersion: meridian/v1
+kind: Inventory
+metadata:
+  name: prod
+spec:
+  endpoints:
+    - name: web01
+      address: 10.0.1.11
+      labels: {role: web, os: debian}
+    - name: web02
+      address: 10.0.1.12
+      labels: {role: web, os: alpine}

@@ -70,6 +70,12 @@ impl Names {
         self
     }
 
+    /// Takes the root `name` away again.
+    pub fn without(mut self, name: &str) -> Self {
+        self.roots.remove(name);
+        self
+    }
+
     /// Refuses the root `name` with a reason of its own, for a name that is
     /// part of the language but not available here.
     pub fn refuse(mut self, name: &str, why: &str) -> Self {

@@ -56,7 +56,6 @@ mod report;
 mod rollback;
 mod run;
 mod secrets;
-mod select;
 mod stages;
 mod state;
 pub mod time;
@@ -87,6 +86,7 @@ pub use backend::{Backend, ExecBackend, LocalBackend, MemoryBackend};
 pub use event::Event;
 pub use lock::{LockError, LockInfo};
 pub use logs::{Keeper, DEFAULT_LOG_LIMIT};
+pub use meridian_ir::Selector;
 pub use options::{mask, Observer, OnFailure, Options, Quiet, Resume, DEFAULT_KEEP_RUNS, MASK};
 pub use plan::{file_hash, Asked, PlanFile, PlannedStage, PlannedStatus, PLAN_FILE_VERSION};
 pub use policy::{Decisions, Policy};
@@ -99,7 +99,6 @@ pub use report::{
 pub use rollback::{RollbackOutcome, RollbackReport};
 pub use run::work_dir;
 pub use secrets::{check_declared, names_declared, places_declared, Declared};
-pub use select::Selector;
 pub use stages::{
     adopting, kind_fits, replacing_resources, replacing_resources_of, selected, selected_documents,
     stages_replacing, version_fits,
@@ -608,7 +607,7 @@ pub fn identifiers(
     id: &StageId,
     target: &str,
 ) -> Result<BTreeMap<String, String>, String> {
-    if !meridian_ir::is_document_name(&id.name) {
+    if !meridian_ir::is_run_name(&id.name) {
         return Err(format!(
             "{:?} is not a safe directory name; run `meridian validate`",
             id.name

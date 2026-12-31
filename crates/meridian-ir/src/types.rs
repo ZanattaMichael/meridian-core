@@ -511,6 +511,11 @@ pub struct ResourceSetSpec {
     /// extends this document may not declare them again (decision 0106).
     pub finals: std::collections::BTreeSet<(&'static str, String)>,
     pub target_host: Option<TargetHost>,
+    /// `spec.endpoints`: the inventory's endpoints the document runs on,
+    /// one instance each (decision 0108).
+    pub endpoints: Option<Box<EndpointSelection>>,
+    /// Set on each instance made from `endpoints`.
+    pub instance: Option<Box<Instance>>,
     /// `spec.endpoint`: the cloud or cluster the document is applied to,
     /// and the credential it is reached as, for a target that reaches no
     /// host.
@@ -777,6 +782,75 @@ pub struct Definitions {
     /// `function`, `variable`, `condition`, `secret` or `credential`.
     pub finals: std::collections::BTreeSet<(&'static str, String)>,
     pub pos: Position,
+}
+
+/// A `kind: Inventory` document: the endpoints a run can configure, and
+/// groups of them (issue 448 part 6, decision 0108). It is not a [`Kind`]:
+/// it makes nothing, and a ResourceSet's `spec.endpoints` names its
+/// endpoints.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Inventory {
+    /// `metadata.name`.
+    pub name: String,
+    pub endpoints: Vec<InventoryEndpoint>,
+    pub groups: Vec<InventoryGroup>,
+    pub pos: Position,
+}
+
+/// One endpoint of an [`Inventory`]: a host.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InventoryEndpoint {
+    pub name: String,
+    /// A host name or an address; empty means the name.
+    pub address: String,
+    pub labels: BTreeMap<String, String>,
+    pub vars: BTreeMap<String, Value>,
+    /// The credential the host is reached with, by the name a document's
+    /// `spec.credentials` declares it under; empty for the tool's own.
+    pub credential: String,
+    pub pos: Position,
+}
+
+/// A group of an [`Inventory`]: members by name and by label selector.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InventoryGroup {
+    pub name: String,
+    pub members: Vec<String>,
+    pub selector: String,
+    /// Read as `endpoint.vars`, under each member's own.
+    pub vars: BTreeMap<String, Value>,
+    pub pos: Position,
+}
+
+/// A ResourceSet's `spec.endpoints`: the inventory's endpoints it runs on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EndpointSelection {
+    pub names: Vec<String>,
+    pub groups: Vec<String>,
+    pub selector: String,
+    /// `assign`: a `data.` key whose list, resolved for each endpoint,
+    /// names the documents that endpoint runs (decision 0110).
+    pub assign: String,
+    pub pos: Position,
+}
+
+/// A ResourceSet made for one endpoint of its `spec.endpoints`
+/// (decision 0108): what `endpoint.*` reads, and the data the instance
+/// is resolved with, when it has data of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Instance {
+    /// The source document's `metadata.name`.
+    pub document: String,
+    /// The endpoint's name.
+    pub endpoint: String,
+    /// `endpoint.*`: `name`, `address`, `labels` and `vars`.
+    pub value: Value,
+    /// The data resolved for this endpoint; `None` reads the run's.
+    pub data: Option<crate::condition::Data>,
+    /// `spec.endpoints.assign`, without `data.`, split at dots: the run
+    /// keeps the instance only when the list there names the document.
+    /// Empty when the document does not ask.
+    pub assign: Vec<String>,
 }
 
 /// A `kind: Composite` document: a named group of resources with

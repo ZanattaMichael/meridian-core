@@ -273,6 +273,53 @@ impl DataDocument {
     /// order, under the same name. A document with neither is returned as
     /// it is.
     pub fn concrete(&self, root: &Path, scope: &Scope) -> Result<DataDocument, Error> {
+        self.concrete_for(root, scope, None)
+    }
+
+    /// This document without the layers that read `endpoint.*`, in their
+    /// `when` or their paths: the data of a run's documents that are not
+    /// on endpoints, when others are (decision 0108).
+    pub fn without_endpoint_layers(&self) -> DataDocument {
+        let marker = format!("%{{{ENDPOINT_PREFIX}");
+        let reads = |l: &DataLayer| {
+            (!l.when.is_empty() && reads_endpoint(&l.when))
+                || match &l.source {
+                    Source::Path(p) => p.replace(' ', "").contains(&marker),
+                    Source::Paths(ps) => ps.iter().any(|p| p.replace(' ', "").contains(&marker)),
+                    Source::Values(_) => false,
+                }
+        };
+        let mut layers: Vec<DataLayer> =
+            self.layers.iter().filter(|l| !reads(l)).cloned().collect();
+        if layers.is_empty() {
+            // Every layer is an endpoint's: the run's data is the command
+            // line's alone.
+            layers.push(DataLayer {
+                name: "run".to_owned(),
+                source: Source::Values(Data::new()),
+                optional: false,
+                when: String::new(),
+            });
+        }
+        let mut hierarchy = self.hierarchy.clone();
+        hierarchy.paths = layers.iter().map(hierarchy_path).collect();
+        DataDocument {
+            name: self.name.clone(),
+            layers,
+            hierarchy,
+            rules: self.rules.clone(),
+        }
+    }
+
+    /// [`DataDocument::concrete`] for one endpoint of an inventory
+    /// (decision 0108): a layer's `when` reads it as `endpoint.*`. Its
+    /// paths read it through `scope`, made with [`endpoint_scope`].
+    pub fn concrete_for(
+        &self,
+        root: &Path,
+        scope: &Scope,
+        endpoint: Option<&Value>,
+    ) -> Result<DataDocument, Error> {
         let plain = self
             .layers
             .iter()
@@ -291,13 +338,28 @@ impl DataDocument {
             Value::Map(
                 scope
                     .iter()
+                    .filter(|(k, _)| !k.starts_with(ENDPOINT_PREFIX))
                     .map(|(k, v)| (k.clone(), Value::String(v.clone())))
                     .collect(),
             ),
         );
+        let input = match endpoint {
+            Some(e) => input.with("endpoint", e.clone()),
+            None => input,
+        };
         let mut layers = Vec::new();
         for (i, layer) in self.layers.iter().enumerate() {
             if !layer.when.is_empty() {
+                if endpoint.is_none() && reads_endpoint(&layer.when) {
+                    return Err(fail(
+                        i,
+                        layer,
+                        "when reads endpoint.*, and this run resolves the data for no endpoint: \
+                         a document with spec.endpoints and a kind: Inventory gives one \
+                         (meridian explain takes it as --endpoint NAME)"
+                            .to_owned(),
+                    ));
+                }
                 let keep = meridian_expr::Expr::parse_condition(&layer.when)
                     .and_then(|e| e.eval(&input))
                     .map_err(|e| fail(i, layer, format!("when: {e}")))?;
@@ -473,16 +535,75 @@ fn paths_of(value: &Value, at: &str) -> Result<Vec<String>, String> {
     Ok(entries)
 }
 
-/// A layer's `when` reads only `input` and what every expression may.
+/// A layer's `when` reads only `input`, `endpoint` and what every
+/// expression may.
 fn check_when(text: &str) -> Result<(), String> {
     let expr = meridian_expr::Expr::parse_condition(text).map_err(|e| e.to_string())?;
-    match expr.roots().into_iter().find(|r| r != "input") {
+    match expr
+        .roots()
+        .into_iter()
+        .find(|r| r != "input" && r != "endpoint")
+    {
         Some(root) => Err(format!(
-            "a layer's when reads the command line's values as input.<key>, not {root}: the \
-             data is what the layers make"
+            "a layer's when reads the command line's values as input.<key> and the endpoint as \
+             endpoint.<field>, not {root}: the data is what the layers make"
         )),
         None => Ok(()),
     }
+}
+
+fn reads_endpoint(text: &str) -> bool {
+    meridian_expr::Expr::parse_condition(text)
+        .map(|e| e.roots().into_iter().any(|r| r == "endpoint"))
+        .unwrap_or(false)
+}
+
+/// What a layer path reads of an endpoint: `%{endpoint.name}`.
+pub const ENDPOINT_PREFIX: &str = "endpoint.";
+
+/// `scope` with what a layer path reads of `endpoint` (decision 0108):
+/// `endpoint.name`, `endpoint.address`, `endpoint.labels.<key>` and
+/// `endpoint.vars.<key>` for a text, number or true/false var. A value
+/// that could leave the directory or hold another `%{` is left out, so a
+/// path that reads it is an error. Values the command line gave under
+/// `endpoint.` are replaced.
+pub fn endpoint_scope(scope: &Scope, endpoint: &Value) -> Scope {
+    let mut out: Scope = scope
+        .iter()
+        .filter(|(k, _)| !k.starts_with(ENDPOINT_PREFIX))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let safe = |v: &str| {
+        !v.is_empty()
+            && !v.starts_with('.')
+            && v.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    };
+    let text = |v: &Value| match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Int(i) => Some(i.to_string()),
+        Value::Uint(u) => Some(u.to_string()),
+        Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    };
+    let Value::Map(e) = endpoint else {
+        return out;
+    };
+    for key in ["name", "address"] {
+        if let Some(v) = e.get(key).and_then(text).filter(|v| safe(v)) {
+            out.insert(format!("{ENDPOINT_PREFIX}{key}"), v);
+        }
+    }
+    for part in ["labels", "vars"] {
+        if let Some(Value::Map(m)) = e.get(part) {
+            for (k, v) in m {
+                if let Some(v) = text(v).filter(|v| safe(v)) {
+                    out.insert(format!("{ENDPOINT_PREFIX}{part}.{k}"), v);
+                }
+            }
+        }
+    }
+    out
 }
 
 fn is_glob(path: &str) -> bool {

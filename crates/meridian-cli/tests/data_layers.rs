@@ -173,7 +173,7 @@ fn every_mistake_with_paths_and_when_is_named() {
         (
             "reads-data",
             "    - name: roles\n      path: data/common.yaml\n      when: data.port == 80\n",
-            "a layer's when reads the command line's values as input.<key>, not data",
+            "a layer's when reads the command line's values as input.<key> and the endpoint as endpoint.<field>, not data",
         ),
         (
             "not-bool",

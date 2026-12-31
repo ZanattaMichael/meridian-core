@@ -20,6 +20,8 @@ pub const DEFINITIONS_KIND: &str = "Definitions";
 /// The kind of a document that names a group of resources with parameters,
 /// used in a document as one resource (issue 448 part 5).
 pub const COMPOSITE_KIND: &str = "Composite";
+/// `kind: Inventory`: the endpoints of the run (decision 0108).
+pub const INVENTORY_KIND: &str = "Inventory";
 
 /// What a stream holds: the documents that compile, and those the run reads
 /// beside them.
@@ -28,6 +30,7 @@ pub struct Stream {
     pub documents: Vec<Document>,
     pub definitions: Vec<Definitions>,
     pub composites: Vec<Composite>,
+    pub inventories: Vec<Inventory>,
 }
 
 /// Reads `path` and parses every document it contains. The file extension is
@@ -86,6 +89,7 @@ pub fn parse_all(name: &str, data: &[u8]) -> Result<Stream, ErrorList> {
     let mut docs = Vec::with_capacity(roots.len());
     let mut definitions = Vec::new();
     let mut composites = Vec::new();
+    let mut inventories = Vec::new();
     for (doc_idx, root) in roots.iter().enumerate() {
         let mut d = Decoder {
             file: name,
@@ -95,6 +99,7 @@ pub fn parse_all(name: &str, data: &[u8]) -> Result<Stream, ErrorList> {
             finals: BTreeSet::new(),
             definitions: None,
             composite: None,
+            inventory: None,
         };
         let doc = d.document(root);
         if !d.errs.is_empty() {
@@ -104,11 +109,13 @@ pub fn parse_all(name: &str, data: &[u8]) -> Result<Stream, ErrorList> {
         docs.extend(doc);
         definitions.extend(d.definitions);
         composites.extend(d.composite);
+        inventories.extend(d.inventory);
     }
     errs.finish(Stream {
         documents: docs,
         definitions,
         composites,
+        inventories,
     })
 }
 
@@ -138,6 +145,7 @@ pub fn parse_value(name: &str, data: &[u8]) -> Result<Value, ErrorList> {
         finals: BTreeSet::new(),
         definitions: None,
         composite: None,
+        inventory: None,
     };
     if roots.len() > 1 {
         d.doc_idx = 1;
@@ -183,6 +191,7 @@ pub fn parse_stream(name: &str, data: &[u8]) -> Result<Vec<Value>, ErrorList> {
             finals: BTreeSet::new(),
             definitions: None,
             composite: None,
+            inventory: None,
         };
         values.push(d.value(root, ""));
         errs.extend(d.errs);
@@ -288,6 +297,8 @@ struct Decoder<'a> {
     finals: BTreeSet<(&'static str, String)>,
     /// A `Definitions` document, when that is what was read.
     definitions: Option<Definitions>,
+    /// An `Inventory` document, when that is what was read.
+    inventory: Option<Inventory>,
     /// A `Composite` document, when that is what was read.
     composite: Option<Composite>,
 }
@@ -430,6 +441,10 @@ impl Decoder<'_> {
             self.definitions = Some(self.definitions_document(root, pos));
             return None;
         }
+        if kind == INVENTORY_KIND && unsupported.is_none() {
+            self.inventory = Some(self.inventory_document(root, pos));
+            return None;
+        }
         if kind == COMPOSITE_KIND && unsupported.is_none() {
             self.composite = Some(self.composite_document(root, pos));
             return None;
@@ -514,6 +529,8 @@ impl Decoder<'_> {
                     requires: self.value_map(f.get("requires"), "spec.requires"),
                     composites: BTreeMap::new(),
                     target_host: self.target_host(f.get("targetHost"), &pos),
+                    endpoints: self.endpoint_selection(f.get("endpoints"), &pos),
+                    instance: None,
                     endpoint: self.endpoint(f.get("endpoint"), &pos),
                     settings: self.value_map(f.get("settings"), "spec.settings"),
                     imports: self.imports(f.get("imports"), &pos),
@@ -610,6 +627,83 @@ impl Decoder<'_> {
             finals,
             ..definitions
         }
+    }
+
+    /// An `Inventory` document (decision 0108).
+    fn inventory_document(&mut self, root: &Node, pos: Position) -> Inventory {
+        let top = self.fields(Some(root), "", &schema::INVENTORY.names());
+        let metadata = self.metadata(top.get("metadata"));
+        let f = self.fields(top.get("spec"), "spec", &schema::INVENTORY_SPEC.names());
+        let mut endpoints = Vec::new();
+        for (i, item) in self
+            .list(f.get("endpoints"), "spec.endpoints")
+            .iter()
+            .enumerate()
+        {
+            let path = format!("spec.endpoints[{i}]");
+            let e = self.fields(Some(item), &path, &schema::INVENTORY_ENDPOINT.names());
+            let labels = self.string_map(e.get("labels"), &join(&path, "labels"));
+            endpoints.push(InventoryEndpoint {
+                name: self.string(e.get("name"), &join(&path, "name")),
+                address: self.string(e.get("address"), &join(&path, "address")),
+                labels,
+                vars: self.value_map(e.get("vars"), &join(&path, "vars")),
+                credential: self.string(e.get("credential"), &join(&path, "credential")),
+                pos: self.at_or(item, &pos),
+            });
+        }
+        let mut groups = Vec::new();
+        for (i, item) in self.list(f.get("groups"), "spec.groups").iter().enumerate() {
+            let path = format!("spec.groups[{i}]");
+            let g = self.fields(Some(item), &path, &schema::INVENTORY_GROUP.names());
+            groups.push(InventoryGroup {
+                name: self.string(g.get("name"), &join(&path, "name")),
+                members: self.string_list(g.get("members"), &join(&path, "members")),
+                selector: self.string(g.get("selector"), &join(&path, "selector")),
+                vars: self.value_map(g.get("vars"), &join(&path, "vars")),
+                pos: self.at_or(item, &pos),
+            });
+        }
+        Inventory {
+            name: metadata.name,
+            endpoints,
+            groups,
+            pos,
+        }
+    }
+
+    fn string_map(&mut self, node: Option<&Node>, path: &str) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        for (key, value) in self.entries(node, path) {
+            let value = self.string(Some(value), &join(path, key));
+            out.insert(key.to_owned(), value);
+        }
+        out
+    }
+
+    fn string_list(&mut self, node: Option<&Node>, path: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        for (i, item) in self.list(node, path).iter().enumerate() {
+            out.push(self.string(Some(item), &format!("{path}[{i}]")));
+        }
+        out
+    }
+
+    fn endpoint_selection(
+        &mut self,
+        node: Option<&Node>,
+        doc_pos: &Position,
+    ) -> Option<Box<EndpointSelection>> {
+        let node = node.filter(|n| !n.is_null())?;
+        let path = "spec.endpoints";
+        let f = self.fields(Some(node), path, &schema::ENDPOINT_SELECTION.names());
+        Some(Box::new(EndpointSelection {
+            names: self.string_list(f.get("names"), &join(path, "names")),
+            groups: self.string_list(f.get("groups"), &join(path, "groups")),
+            selector: self.string(f.get("selector"), &join(path, "selector")),
+            assign: self.string(f.get("assign"), &join(path, "assign")),
+            pos: self.at_or(node, doc_pos),
+        }))
     }
 
     /// A `Composite` document (issue 448 part 5).

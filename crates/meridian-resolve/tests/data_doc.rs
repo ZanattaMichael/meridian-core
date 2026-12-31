@@ -421,3 +421,90 @@ fn final_on_a_mapping_compares_the_merged_result() {
     .unwrap_err();
     assert!(e.contains("tls is final"), "{e}");
 }
+
+// Decision 0108: the data resolved for one endpoint.
+
+fn endpoint() -> Value {
+    v("name: web01
+address: 10.0.0.1
+labels: {role: web, os: debian}
+vars: {rack: a, port: 80, up: '../x', nested: '%{env}', list: [1], hidden: '.ssh'}
+groups: [web]")
+}
+
+#[test]
+fn a_layer_path_reads_the_safe_text_of_the_endpoint() {
+    let s = endpoint_scope(
+        &scope(&[("env", "prod"), ("endpoint.name", "forged")]),
+        &endpoint(),
+    );
+    assert_eq!(s.get("env").map(String::as_str), Some("prod"));
+    assert_eq!(s.get("endpoint.name").map(String::as_str), Some("web01"));
+    assert_eq!(
+        s.get("endpoint.address").map(String::as_str),
+        Some("10.0.0.1")
+    );
+    assert_eq!(
+        s.get("endpoint.labels.role").map(String::as_str),
+        Some("web")
+    );
+    assert_eq!(s.get("endpoint.vars.rack").map(String::as_str), Some("a"));
+    assert_eq!(s.get("endpoint.vars.port").map(String::as_str), Some("80"));
+    // What could leave the directory, nest another %{, or is not text is
+    // left out, so a path reading it is an error.
+    for gone in [
+        "endpoint.vars.up",
+        "endpoint.vars.nested",
+        "endpoint.vars.list",
+        "endpoint.vars.hidden",
+        "endpoint.groups",
+    ] {
+        assert!(!s.contains_key(gone), "{gone}");
+    }
+}
+
+#[test]
+fn a_layer_when_reads_the_endpoint_only_when_there_is_one() {
+    let d = doc("spec:
+  layers:
+    - {name: common, values: {a: 1}}
+    - {name: debian, when: \"endpoint.labels.os == 'debian'\", values: {a: 2}}
+    - {name: node, path: 'node/%{endpoint.name}.yaml', optional: true}
+    - {name: env, when: \"input.env == 'prod'\", values: {b: 1}}
+")
+    .unwrap();
+    let root = Path::new(".");
+    let e = endpoint();
+    let s = endpoint_scope(&scope(&[("env", "prod")]), &e);
+    let names = |d: &DataDocument| d.layers.iter().map(|l| l.name.clone()).collect::<Vec<_>>();
+    let one = d.concrete_for(root, &s, Some(&e)).unwrap();
+    assert_eq!(names(&one), ["common", "debian", "node", "env"]);
+    let other = v("name: db01\nlabels: {os: alpine}");
+    let s2 = endpoint_scope(&scope(&[("env", "prod")]), &other);
+    assert_eq!(
+        names(&d.concrete_for(root, &s2, Some(&other)).unwrap()),
+        ["common", "node", "env"]
+    );
+    let err = d
+        .concrete(root, &scope(&[("env", "prod")]))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("when reads endpoint.*"), "{err}");
+    let run = d.without_endpoint_layers();
+    assert_eq!(names(&run), ["common", "env"]);
+    assert!(run.concrete(root, &scope(&[("env", "prod")])).is_ok());
+}
+
+#[test]
+fn a_layer_when_reads_no_other_root() {
+    for root in ["data.os", "env.HOME", "param.x"] {
+        let e = doc(&format!(
+            "spec:\n  layers:\n    - {{name: x, when: \"{root} == 'a'\", values: {{a: 1}}}}\n"
+        ))
+        .unwrap_err();
+        assert!(
+            e.contains("input.<key> and the endpoint as endpoint.<field>"),
+            "{root}: {e}"
+        );
+    }
+}

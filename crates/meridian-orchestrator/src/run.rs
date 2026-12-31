@@ -2069,7 +2069,7 @@ impl Run<'_> {
         // The bundle was validated, which refuses a name that is not one
         // path segment; this keeps a caller that skipped it inside the
         // state directory all the same.
-        if !meridian_ir::is_document_name(&id.name) {
+        if !meridian_ir::is_run_name(&id.name) {
             return Err(format!(
                 "{:?} is not a safe directory name; run `meridian validate`",
                 id.name
