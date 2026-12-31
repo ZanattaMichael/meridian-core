@@ -495,7 +495,7 @@ fn quiet_secrets(
 /// fails on a non-empty directory and leaves it (Salt 3006 and later, which
 /// the page says this target is tested against). The ID is derived, as a
 /// reaction's is, because one state file cannot hold two states under one ID
-/// (decision 0108).
+/// (decision 0111).
 fn mount_point_removal(r: &Resource) -> Result<Option<State>, CompileError> {
     if r.r#type != "mount" || native_function(r)?.is_some() {
         return Ok(None);

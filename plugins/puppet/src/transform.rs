@@ -624,7 +624,7 @@ fn mount_point(r: &Resource, d: &Declaration) -> Option<Declaration> {
 /// whatever the point holds; a path such as `/srv` may hold files the document
 /// never made. Puppet's `exec` running `rmdir` is the removal that fails on a
 /// non-empty point and leaves it, which is the shape every other target here
-/// gives `force` (decision 0108).
+/// gives `force` (decision 0111).
 fn mount_removal(r: &Resource) -> Result<Option<Declaration>, CompileError> {
     if r.r#type != "mount" || native_type(r)?.is_some() {
         return Ok(None);

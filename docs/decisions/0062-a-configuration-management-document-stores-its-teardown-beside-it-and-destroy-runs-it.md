@@ -37,7 +37,7 @@ is present. Decision 0061 explicitly deferred that shape to this record.
 - **The inverse never carries a param that only destroys.** A `mount` with
   `force: true` is a resource that already removed its mount point when it was
   applied, so the stored teardown names it `absent` with its path and no
-  `force` (decision 0108); a user who wants the point gone at destroy adds the
+  `force` (decision 0111); a user who wants the point gone at destroy adds the
   param to the stored file by hand, which is the adjustment this record exists
   to allow.
 - **Written by `apply` only.** `apply` writes the file; `plan`, `compile` and

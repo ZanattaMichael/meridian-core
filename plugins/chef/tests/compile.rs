@@ -542,7 +542,7 @@ fn a_mount_point_is_created_before_the_mount() {
 
 /// A document that forces the mount point away removes it after the mount,
 /// and without `recursive`: Chef's `recursive true` is `rm_r`, which deletes
-/// what the point holds (decision 0108).
+/// what the point holds (decision 0111).
 #[test]
 fn a_forced_absent_mount_removes_the_point_without_recursing() {
     let text = recipe(

@@ -603,7 +603,7 @@ fn a_mount_requires_its_mount_point() {
 /// A document that forces the mount point away gets an `exec` running
 /// `rmdir` after the mount: Puppet's `file` with `ensure => absent` does
 /// nothing on a directory without `force`, and with it deletes recursively
-/// (decision 0108).
+/// (decision 0111).
 #[test]
 fn a_forced_absent_mount_removes_the_point_with_rmdir() {
     let site = manifest(

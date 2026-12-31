@@ -1303,7 +1303,7 @@ fn a_mount_is_an_fstab_line_mounted_at_the_end() {
 
 /// cloud-init cannot unmount or remove anything, so a `force` on a mount is
 /// refused for the state it would need, not silently ignored
-/// (decision 0108).
+/// (decision 0111).
 #[test]
 fn a_forced_absent_mount_is_refused_for_its_state() {
     let err = refusal(

@@ -446,7 +446,7 @@ fn inventory_vars(
 /// compiles to the pair this target's own destroy-time inverse writes
 /// (`inverse.rs`, decision 0061): unmount, then remove the fstab entry alone,
 /// and leave the mount point. A document that carried `force` is the exception
-/// and takes the module's own `absent` (decision 0108).
+/// and takes the module's own `absent` (decision 0111).
 fn tasks_for(r: &Resource, state: &str) -> Result<Vec<Task>, CompileError> {
     if r.r#type == "mount" && state == "absent" {
         return mount_absent_tasks(r);

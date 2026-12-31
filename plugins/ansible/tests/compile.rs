@@ -801,7 +801,7 @@ fn both_tasks_of_an_absent_mount_notify_its_handlers() {
 
 /// A document that forces the mount point away gets the module's own
 /// `state: absent`, which removes the mount, the `/etc/fstab` entry and the
-/// point itself (decision 0108). It is one task, not the pair.
+/// point itself (decision 0111). It is one task, not the pair.
 #[test]
 fn a_forced_absent_mount_is_the_modules_own_absent_state() {
     let emitted = compile(
