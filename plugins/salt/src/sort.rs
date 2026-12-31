@@ -37,12 +37,13 @@ pub(crate) fn apply_ordering(graph: &ResourceGraph, sls: &mut Sls) -> Result<(),
     let pos: HashMap<&str, usize> = order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
     check_acyclic(graph, &order)?;
 
-    let index: HashMap<String, usize> = sls
-        .states
-        .iter()
-        .enumerate()
-        .map(|(i, s)| (s.resource_id.clone(), i))
-        .collect();
+    // A resource is usually one state, but a mount that removed its point is
+    // two, and a requisite names the resource: it attaches to the first of
+    // them, so the pair stays in the order transform wrote it.
+    let mut index: HashMap<String, usize> = HashMap::new();
+    for (i, state) in sls.states.iter().enumerate() {
+        index.entry(state.resource_id.clone()).or_insert(i);
+    }
 
     for edge in graph.edges_of_kind(EdgeKind::HardOrder) {
         // A hard-order edge points from the dependency to the resource that

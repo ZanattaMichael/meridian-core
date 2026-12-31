@@ -196,6 +196,9 @@ fn inverse(resource: &Resource) -> Result<Yaml, String> {
             }
             "file" => ("absent", identity(resource, "path", &[])?),
             // A `mount` is removed by `path`, the identity the type uses.
+            // `force` is never carried: it is accepted only with `absent`, so
+            // a document that had it already removed the mount point when it
+            // was applied, and an inverse never removes one (decision 0111).
             "mount" => ("absent", identity(resource, "path", &[])?),
             "service" => {
                 let name = identity(resource, "name", &[])?;

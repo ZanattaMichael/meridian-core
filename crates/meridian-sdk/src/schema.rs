@@ -666,6 +666,13 @@ const SHARED_PARAMS: &[(&str, &str, ParamKind, &str)] = &[
     ),
     (
         "mount",
+        "force",
+        ParamKind::Bool,
+        "With `state: absent`: also remove the mount point, when it is an empty directory. A \
+         non-empty one is left and the resource fails.",
+    ),
+    (
+        "mount",
         "fstype",
         ParamKind::String,
         "The filesystem type, such as ext4, xfs or nfs.",
@@ -1186,7 +1193,7 @@ pub fn cron_job(resource: &Resource) -> Result<CronJob, CompileError> {
 }
 
 /// The params a `mount` takes.
-pub const MOUNT_PARAMS: &[&str] = &["device", "fstype", "options", "path"];
+pub const MOUNT_PARAMS: &[&str] = &["device", "force", "fstype", "options", "path"];
 /// The states a `mount` takes; `mounted` is the default.
 pub const MOUNT_STATES: &[&str] = &["absent", "mounted", "unmounted"];
 
@@ -1201,6 +1208,9 @@ pub struct Mount {
     pub options: String,
     /// `mounted`, `unmounted` or `absent`.
     pub state: &'static str,
+    /// With `absent`: also remove the mount point, when it is an empty
+    /// directory. Never carried by an inverse (decision 0062).
+    pub force: bool,
 }
 
 /// What a `mount` takes, for a target's editor schemas.
@@ -1287,12 +1297,27 @@ pub fn mount(resource: &Resource) -> Result<Mount, CompileError> {
     };
     // A mount is removed by its path; what it held matters only to keep it.
     let kept = if state == "absent" { Some("") } else { None };
+    // `force` says the mount point may go too. It is a property of the only
+    // state that removes anything, so any other state carrying it is a
+    // contradiction between a param and the state (0026, 0034). The kind
+    // check in `check_shared` has already refused a value that is not a bool.
+    let force = matches!(resource.params.get("force"), Some(Value::Bool(true)));
+    if force && state != "absent" {
+        return Err(fail(
+            &rules::PARAM_CONFLICTS_WITH_STATE,
+            format!(
+                "param \"force\" removes the mount point, and state \"{state}\" keeps it: use \
+                 state \"absent\" with force, or drop the param"
+            ),
+        ));
+    }
     Ok(Mount {
         path,
         device: word("device", kept)?,
         fstype: word("fstype", kept)?,
         options: word("options", Some("defaults"))?,
         state,
+        force,
     })
 }
 
@@ -1654,6 +1679,61 @@ mod tests {
         r.state = "absent".to_owned();
         let m = mount(&r).unwrap();
         assert_eq!((m.state, m.device.as_str()), ("absent", ""));
+        assert!(!m.force, "a mount is not forced unless it says so");
+    }
+
+    #[test]
+    fn a_mount_force_is_a_bool_its_absent_state_alone_takes() {
+        let text = |s: &str| Value::String(s.to_owned());
+        // `force` writes the removal of a directory, so it belongs to the one
+        // state that removes anything.
+        for state in ["mounted", "unmounted", ""] {
+            let mut r = resource(
+                "mount",
+                &[
+                    ("path", text("/srv/data")),
+                    ("device", text("/dev/sdb1")),
+                    ("fstype", text("ext4")),
+                    ("force", Value::Bool(true)),
+                ],
+            );
+            r.state = state.to_owned();
+            let e = mount(&r).unwrap_err();
+            assert_eq!(e.rule, "param-conflicts-with-state", "state {state:?}");
+            assert!(e.msg.contains("\"force\""), "{}", e.msg);
+            assert!(e.msg.contains("absent"), "{}", e.msg);
+        }
+        let mut r = resource(
+            "mount",
+            &[("path", text("/srv/data")), ("force", Value::Bool(true))],
+        );
+        r.state = "absent".to_owned();
+        assert!(mount(&r).unwrap().force);
+        // `force: false` reads exactly as no `force` at all.
+        let plain = {
+            let mut plain = resource("mount", &[("path", text("/srv/data"))]);
+            plain.state = "absent".to_owned();
+            mount(&plain).unwrap()
+        };
+        r.params.insert("force".to_owned(), Value::Bool(false));
+        assert_eq!(mount(&r).unwrap(), plain);
+        // The kind is checked in one place for every shared type.
+        let mut wrong = resource("mount", &[("path", text("/srv/data"))]);
+        wrong.state = "absent".to_owned();
+        wrong
+            .params
+            .insert("force".to_owned(), Value::String("yes".to_owned()));
+        assert_eq!(check_shared(&wrong).unwrap_err().rule, "invalid-param");
+    }
+
+    #[test]
+    fn a_mount_force_is_advertised_where_its_state_is() {
+        let schema = mount_schema(MOUNT_STATES);
+        assert!(
+            schema.params.iter().any(|p| p.name == "force"),
+            "{schema:?}"
+        );
+        assert!(MOUNT_PARAMS.contains(&"force"));
     }
 
     #[test]

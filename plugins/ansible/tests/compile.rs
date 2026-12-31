@@ -798,3 +798,26 @@ fn both_tasks_of_an_absent_mount_notify_its_handlers() {
     assert_eq!(tasks.matches("notify:").count(), 2, "{playbook}");
     assert_eq!(tasks.matches("- restart web").count(), 2, "{playbook}");
 }
+
+/// A document that forces the mount point away gets the module's own
+/// `state: absent`, which removes the mount, the `/etc/fstab` entry and the
+/// point itself (decision 0111). It is one task, not the pair.
+#[test]
+fn a_forced_absent_mount_is_the_modules_own_absent_state() {
+    let emitted = compile(
+        "    - id: data\n      type: mount\n      state: absent\n      params:\n        path: /srv/data\n        force: true\n",
+    )
+    .unwrap();
+    let playbook = &emitted.artifact.files["playbook.yml"];
+    assert_eq!(
+        playbook.matches("ansible.posix.mount").count(),
+        1,
+        "{playbook}"
+    );
+    assert!(
+        playbook.lines().any(|line| line.trim() == "state: absent"),
+        "{playbook}"
+    );
+    assert!(!playbook.contains("absent_from_fstab"), "{playbook}");
+    assert!(!playbook.contains("src:"), "{playbook}");
+}
