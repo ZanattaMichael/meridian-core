@@ -248,6 +248,13 @@ general! {
         "one setting is given in two places with different values, such as `spec.settings` and `spec.targetVersion`",
         "say it once"
     );
+    /// A tag a Google Cloud resource would carry as a label breaks the
+    /// label rules.
+    INVALID_LABEL = (
+        "invalid-label",
+        "a tag on a Google Cloud resource, its own or from `spec.settings.tags`, cannot be a label: labels take only lower-case letters, digits, `_` and `-`, at most 63, and a key starts with a letter",
+        "write the key and value in lower case, with `-` or `_` for spaces and dots"
+    );
     /// A name or text Meridian keeps for itself.
     RESERVED_NAME = (
         "reserved-name",

@@ -344,6 +344,8 @@ Targets that take settings:
 | Target | Keys | What they say |
 |---|---|---|
 | `dsc` | `engine`, `target`, `credential` | [how the configuration is run](../../targets/dsc.md#how-the-configuration-is-run) |
+| `terraform`, `opentofu`, `pulumi` | `cloud`, `location`, `resourceGroup`, `tags` | [common infrastructure types](common-infrastructure-types.md#settings) |
+| `bicep`, `arm`, `cloudformation` | `tags` | [default tags](common-infrastructure-types.md#default-tags) |
 | every other target | none | the tool's own settings are a [settings resource](resources.md#type) for now, such as `stack` or `cluster` |
 
 Settings resources will move under `settings` one target at a time, compiling with a

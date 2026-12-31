@@ -59,6 +59,7 @@ it. A plugin uses one of these wherever it fits.
 | `unsupported-setting` | a `spec.settings` key this target does not read | remove the key, or use one the message lists |
 | `invalid-setting` | a `spec.settings` value that is not what the key takes | write the value as the target's page describes |
 | `conflicting-settings` | one setting is given in two places with different values, such as `spec.settings` and `spec.targetVersion` | say it once |
+| `invalid-label` | a tag on a Google Cloud resource, its own or from `spec.settings.tags`, cannot be a label: labels take only lower-case letters, digits, `_` and `-`, at most 63, and a key starts with a letter | write the key and value in lower case, with `-` or `_` for spaces and dots |
 | `reserved-name` | a name, key or text that Meridian itself uses on this target, such as the prefix `meridian_secret_` | choose another name |
 | `invalid-host` | `targetHost.host` holds characters the target cannot write into its tool's files | give a host name or address, with nothing but letters, digits, dots, hyphens and colons |
 | `missing-host` | the document names no `targetHost`, and this target cannot compile without one | set `spec.targetHost.host` |

@@ -19,7 +19,7 @@ use meridian_sdk::{CompileError, Resource, ResourceGraph, Value};
 use crate::{refuse, refuse_at, NAME};
 
 /// The keys this target reads in `spec.settings`.
-pub const SETTINGS_KEYS: [&str; 3] = ["cloud", "location", "resourceGroup"];
+pub const SETTINGS_KEYS: [&str; 4] = ["cloud", "location", "resourceGroup", "tags"];
 
 /// The clouds the common types map to on this target.
 pub const CLOUDS: &[&str] = &["aws", "azure", "gcp"];
@@ -825,7 +825,7 @@ fn azure(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError>
                      address resource to the vm instead",
                 ));
             }
-            if meridian_sdk::infra::authored_tags(r) {
+            if meridian_sdk::infra::authored_tags(r, graph) {
                 return Err(refuse_param(r, "tags", "an Azure subnet carries no tags"));
             }
             if r.params.contains_key("location") {
@@ -1231,10 +1231,15 @@ fn gcp_name(r: &Resource) -> Value {
     }
 }
 
-fn gcp_labels(r: &Resource, body: &mut BTreeMap<String, Value>) {
+fn gcp_labels(r: &Resource, body: &mut BTreeMap<String, Value>) -> Result<(), CompileError> {
+    meridian_sdk::infra::check_gcp_labels(r).map_err(|e| CompileError {
+        target: NAME.to_owned(),
+        ..e
+    })?;
     if let Some(tags) = param(r, "tags") {
         body.insert("labels".to_owned(), tags);
     }
+    Ok(())
 }
 
 /// The network tag a firewall's rules apply to, and that a vm the firewall
@@ -1262,7 +1267,7 @@ fn gcp(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError> {
                     "a Google Cloud network is global; give its subnets a region",
                 ));
             }
-            if meridian_sdk::infra::authored_tags(r) {
+            if meridian_sdk::infra::authored_tags(r, graph) {
                 return Err(refuse_param(
                     r,
                     "tags",
@@ -1294,7 +1299,7 @@ fn gcp(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError> {
                      an address resource to the vm instead",
                 ));
             }
-            if meridian_sdk::infra::authored_tags(r) {
+            if meridian_sdk::infra::authored_tags(r, graph) {
                 return Err(refuse_param(
                     r,
                     "tags",
@@ -1317,13 +1322,13 @@ fn gcp(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError> {
                 outputs: own_id(),
             }
         }
-        "firewall" => gcp_firewall(r)?,
+        "firewall" => gcp_firewall(r, graph)?,
         "address" => {
             let mut body = map(vec![
                 ("name", gcp_name(r)),
                 ("region", gcp_region(r, graph)?),
             ]);
-            gcp_labels(r, &mut body);
+            gcp_labels(r, &mut body)?;
             Expansion {
                 order: Vec::new(),
                 resources: vec![primary(r, "google_compute_address", body)],
@@ -1381,7 +1386,7 @@ fn gcp(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError> {
                     Value::Map(map(vec![("enabled", Value::Bool(true))])),
                 );
             }
-            gcp_labels(r, &mut body);
+            gcp_labels(r, &mut body)?;
             Expansion {
                 order: Vec::new(),
                 resources: vec![primary(r, "google_storage_bucket", body)],
@@ -1397,7 +1402,7 @@ fn gcp(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError> {
 /// destination, so each rule of the common firewall is a rule of its own,
 /// applied to the machines that carry the firewall's network tag. The
 /// first stands for the firewall.
-fn gcp_firewall(r: &Resource) -> Result<Expansion, CompileError> {
+fn gcp_firewall(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError> {
     if r.params.contains_key("location") {
         return Err(refuse_param(
             r,
@@ -1405,7 +1410,7 @@ fn gcp_firewall(r: &Resource) -> Result<Expansion, CompileError> {
             "a Google Cloud firewall rule is global, like its network",
         ));
     }
-    if meridian_sdk::infra::authored_tags(r) {
+    if meridian_sdk::infra::authored_tags(r, graph) {
         return Err(refuse_param(
             r,
             "tags",
@@ -1530,7 +1535,7 @@ fn gcp_disk(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileErr
         ("size", Value::Uint(infra::disk_size(r))),
         ("type", Value::from("pd-balanced")),
     ]);
-    gcp_labels(r, &mut body);
+    gcp_labels(r, &mut body)?;
     let mut resources = vec![primary(r, "google_compute_disk", body)];
     if let Some(vm) = vm {
         resources.push(helper(
@@ -1657,7 +1662,7 @@ fn gcp_vm(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, CompileError
             "on Google Cloud the user is the login an sshKey is for; give the key too",
         ));
     }
-    gcp_labels(r, &mut body);
+    gcp_labels(r, &mut body)?;
     let public = match &address {
         Some(address) => format!("${{{address}.address}}"),
         None => format!("${{{id}.network_interface[0].access_config[0].nat_ip}}"),
@@ -2010,6 +2015,10 @@ fn gcp_cluster(r: &Resource, graph: &ResourceGraph) -> Result<Expansion, Compile
             ])),
         );
     }
+    infra::check_gcp_labels(r).map_err(|e| CompileError {
+        target: NAME.to_owned(),
+        ..e
+    })?;
     if let Some(tags) = param(r, "tags") {
         body.insert("resource_labels".to_owned(), tags);
     }

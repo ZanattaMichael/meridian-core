@@ -130,3 +130,4 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [Configurations assigned from data](0110-configurations-assigned-from-data.md) | Language | proposed |
 | [Data sources](0114-data-sources.md) | Language | proposed |
 | [Teardown of instances the data no longer assigns](0115-teardown-of-unassigned-instances.md) | Language | proposed |
+| [Default tags](0116-default-tags.md) | Language, infrastructure | proposed |

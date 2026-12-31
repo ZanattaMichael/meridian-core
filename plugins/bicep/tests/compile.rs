@@ -219,3 +219,14 @@ fn a_labs_tags_are_left_off_an_azure_subnet_and_an_authors_are_refused() {
     ));
     assert_eq!(err.rule, "unsupported-param");
 }
+
+#[test]
+fn default_tags_reach_the_common_resources_and_are_left_off_a_subnet() {
+    let text = format!(
+        "apiVersion: meridian/v1\nkind: Infrastructure\nmetadata:\n  name: net\nspec:\n  target: bicep\n  settings:\n    tags: {{owner: platform}}\n  resources:\n{TARGET}    - id: net\n      type: network\n      params: {{cidr: 10.0.0.0/16, tags: {{owner: web}}}}\n    - id: s\n      type: subnet\n      params: {{network: \"${{net}}\", cidr: 10.0.1.0/24}}\n    - id: ip\n      type: address\n"
+    );
+    let emitted = emit(&graph_from_text("infra.yaml", &text, "bicep")).unwrap();
+    let text = &emitted.artifact.files["main.bicep"];
+    assert_eq!(text.matches("owner: 'platform'").count(), 1, "{text}");
+    assert_eq!(text.matches("owner: 'web'").count(), 1, "{text}");
+}
