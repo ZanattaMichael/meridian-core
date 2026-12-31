@@ -1,0 +1,132 @@
+{
+  "totalRecords": 4,
+  "count": 4,
+  "data": [
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000443/resourceGroups/web/providers/Microsoft.Network/networkInterfaces/web-nic",
+      "name": "web-nic",
+      "type": "microsoft.network/networkinterfaces",
+      "location": "australiaeast",
+      "kind": "",
+      "sku": null,
+      "plan": null,
+      "identity": null,
+      "zones": null,
+      "tags": {},
+      "extendedLocation": null,
+      "managedBy": "",
+      "properties": {
+        "provisioningState": "Succeeded",
+        "resourceGuid": "6d1f8b8e-0000-0000-0000-000000000001",
+        "ipConfigurations": [
+          {
+            "name": "ipconfig1",
+            "id": "/subscriptions/00000000-0000-4000-8000-000000000443/resourceGroups/web/providers/Microsoft.Network/networkInterfaces/web-nic/ipConfigurations/ipconfig1",
+            "etag": "W/\"1\"",
+            "type": "Microsoft.Network/networkInterfaces/ipConfigurations",
+            "properties": {
+              "provisioningState": "Succeeded",
+              "privateIPAddress": "10.0.1.4",
+              "privateIPAllocationMethod": "Dynamic",
+              "subnet": { "id": "/subscriptions/00000000-0000-4000-8000-000000000443/resourceGroups/web/providers/Microsoft.Network/virtualNetworks/web-net/subnets/app" },
+              "publicIPAddress": { "id": "/subscriptions/00000000-0000-4000-8000-000000000443/resourceGroups/web/providers/Microsoft.Network/publicIPAddresses/web-ip" },
+              "primary": true,
+              "privateIPAddressVersion": "IPv4"
+            }
+          }
+        ],
+        "enableAcceleratedNetworking": false,
+        "enableIPForwarding": false,
+        "nicType": "Standard"
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000443/resourceGroups/web/providers/Microsoft.Network/publicIPAddresses/web-ip",
+      "name": "web-ip",
+      "type": "microsoft.network/publicipaddresses",
+      "location": "australiaeast",
+      "kind": "",
+      "sku": { "name": "Standard", "tier": "Regional" },
+      "plan": null,
+      "identity": null,
+      "zones": null,
+      "tags": { "owner": "web-team" },
+      "extendedLocation": null,
+      "managedBy": "",
+      "properties": {
+        "provisioningState": "Succeeded",
+        "resourceGuid": "6d1f8b8e-0000-0000-0000-000000000002",
+        "ipAddress": "20.5.6.7",
+        "publicIPAddressVersion": "IPv4",
+        "publicIPAllocationMethod": "Static",
+        "idleTimeoutInMinutes": 4,
+        "ipTags": [],
+        "ipConfiguration": { "id": "/subscriptions/00000000-0000-4000-8000-000000000443/resourceGroups/web/providers/Microsoft.Network/networkInterfaces/web-nic/ipConfigurations/ipconfig1" },
+        "ddosSettings": { "protectionMode": "VirtualNetworkInherited" }
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000443/resourceGroups/web/providers/Microsoft.Network/virtualNetworks/web-net",
+      "name": "web-net",
+      "type": "microsoft.network/virtualnetworks",
+      "location": "australiaeast",
+      "kind": "",
+      "sku": null,
+      "plan": null,
+      "identity": null,
+      "zones": null,
+      "tags": {},
+      "extendedLocation": null,
+      "managedBy": "",
+      "properties": {
+        "provisioningState": "Succeeded",
+        "resourceGuid": "6d1f8b8e-0000-0000-0000-000000000003",
+        "addressSpace": { "addressPrefixes": ["10.0.0.0/16"] },
+        "subnets": [
+          {
+            "name": "app",
+            "id": "/subscriptions/00000000-0000-4000-8000-000000000443/resourceGroups/web/providers/Microsoft.Network/virtualNetworks/web-net/subnets/app",
+            "etag": "W/\"1\"",
+            "type": "Microsoft.Network/virtualNetworks/subnets",
+            "properties": {
+              "provisioningState": "Succeeded",
+              "addressPrefix": "10.0.1.0/24",
+              "ipConfigurations": [
+                { "id": "/subscriptions/00000000-0000-4000-8000-000000000443/resourceGroups/web/providers/Microsoft.Network/networkInterfaces/web-nic/ipConfigurations/ipconfig1" }
+              ],
+              "delegations": [],
+              "privateEndpointNetworkPolicies": "Disabled",
+              "privateLinkServiceNetworkPolicies": "Enabled"
+            }
+          }
+        ],
+        "virtualNetworkPeerings": [],
+        "enableDdosProtection": false
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000443/resourceGroups/web/providers/Microsoft.Storage/storageAccounts/webassets443",
+      "name": "webassets443",
+      "type": "microsoft.storage/storageaccounts",
+      "location": "australiaeast",
+      "kind": "StorageV2",
+      "sku": { "name": "Standard_LRS", "tier": "Standard" },
+      "plan": null,
+      "identity": { "type": "SystemAssigned", "principalId": "p-1", "tenantId": "t-1" },
+      "zones": null,
+      "tags": {},
+      "extendedLocation": null,
+      "managedBy": "",
+      "properties": {
+        "provisioningState": "Succeeded",
+        "accessTier": "Hot",
+        "minimumTlsVersion": "TLS1_2",
+        "supportsHttpsTrafficOnly": true,
+        "allowBlobPublicAccess": false,
+        "creationTime": "2026-12-01T00:00:00Z"
+      }
+    }
+  ],
+  "facets": [],
+  "resultTruncated": "false"
+}

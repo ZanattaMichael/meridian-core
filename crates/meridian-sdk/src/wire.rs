@@ -1483,6 +1483,7 @@ pub fn import_response(outcome: Result<Imported, ImportError>) -> pb::ImportResp
                             .collect(),
                         runtime_when: r.runtime_when,
                         origin: r.origin,
+                        adopt: r.adopt,
                     })
                     .collect(),
                 outputs: d
@@ -1564,6 +1565,7 @@ pub fn import_response_from_wire(
                     .collect(),
                 runtime_when: r.runtime_when,
                 origin: r.origin,
+                adopt: r.adopt,
             });
         }
         let settings = if d.settings_json.is_empty() {

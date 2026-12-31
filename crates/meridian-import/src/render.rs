@@ -142,6 +142,9 @@ fn resource_node(r: &ImportedResource) -> Yaml {
     if !r.runtime_when.is_empty() {
         fields.push(pair("runtimeWhen", Yaml::str(&r.runtime_when)));
     }
+    if !r.adopt.is_empty() {
+        fields.push(pair("adopt", Yaml::str(&r.adopt)));
+    }
     Yaml::Map(fields)
 }
 

@@ -1,0 +1,1 @@
+{ "totalRecords": 1, "count": 1, "data": [ { "id": "/subscriptions/00000000-0000-4000-8000-000000000443/resourceGroups/web", "name": "web", "location": "australiaeast", "tags": {} } ], "resultTruncated": "false" }

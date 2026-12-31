@@ -141,6 +141,9 @@ pub struct ImportedResource {
     /// Where in the source the resource came from, such as `main.tf:12`. It
     /// is written beside the resource as a comment.
     pub origin: String,
+    /// What already exists that the resource takes over, written as its
+    /// `adopt` field (decision 0042); empty for none.
+    pub adopt: String,
 }
 
 /// A value an imported document promises to later stages.

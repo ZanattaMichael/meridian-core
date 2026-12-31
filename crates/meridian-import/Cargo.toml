@@ -10,6 +10,7 @@ repository.workspace = true
 meridian-sdk = { path = "../meridian-sdk" }
 meridian-yaml = { path = "../meridian-yaml" }
 saphyr-parser = { workspace = true }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

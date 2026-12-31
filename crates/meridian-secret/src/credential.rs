@@ -14,8 +14,16 @@ use crate::{FetchError, SecretValue, Source};
 
 /// The credential types that can be resolved outside a run: the ones a
 /// project's manifest may declare. The language takes every type of
-/// [`credential_types`].
-pub const CREDENTIAL_TYPES: &[&str] = &["registry", "token", "usernamePassword"];
+/// [`credential_types`]. The three cloud types are here for the cloud
+/// readers, such as `meridian import --from-cloud` (decision 0116).
+pub const CREDENTIAL_TYPES: &[&str] = &[
+    "aws",
+    "azure",
+    "gcp",
+    "registry",
+    "token",
+    "usernamePassword",
+];
 
 /// The flag a credential sets to say it means to use a password
 /// (decision 0047): without it, a `password` or `passphrase` field is
@@ -152,7 +160,7 @@ const TYPES: &[CredentialType] = &[
             &["profile"],
             &["roleArn"],
         ],
-        outside_run: false,
+        outside_run: true,
         used_for: "cloud endpoints on AWS, and AWS secret providers",
     },
     CredentialType {
@@ -165,7 +173,7 @@ const TYPES: &[CredentialType] = &[
             &["clientId", "certificate"],
             &["managedIdentity"],
         ],
-        outside_run: false,
+        outside_run: true,
         used_for: "cloud endpoints on Azure, and Key Vault",
     },
     CredentialType {
@@ -183,7 +191,7 @@ const TYPES: &[CredentialType] = &[
         secret: &["serviceAccountKey"],
         flags: &[],
         one_of: &[&["serviceAccountKey"], &["impersonate"]],
-        outside_run: false,
+        outside_run: true,
         used_for: "cloud endpoints on Google Cloud, and Secret Manager",
     },
     CredentialType {

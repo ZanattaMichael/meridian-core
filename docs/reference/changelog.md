@@ -5,6 +5,13 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- `meridian import --from-cloud azure --scope GROUP` reads a live resource group through
+  Resource Graph and writes a `bicep` document in which every resource adopts its ARM id:
+  plain networks, subnets and addresses as the common types, the rest as Azure's own types
+  with their properties. Read-only, with an `azure` credential from `meridian.yaml`, whose
+  `spec.credentials` now takes `aws`, `azure` and `gcp`. `import --out --output json` prints
+  one object. The cloud transport moved into the new `meridian-cloud` crate (issue 443 part
+  1, decision 0116).
 - Pulumi: the common infrastructure types compile to Google Cloud with the `gcp` package
   (`spec.settings.cloud: gcp`, or a document that uses `gcp:` resources or config), with the
   Terraform `google` column's resources, sizes, images and refusals (issue 435).

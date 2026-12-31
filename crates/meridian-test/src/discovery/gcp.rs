@@ -29,8 +29,8 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use serde_json::{json, Value};
 
-use super::azure::{encode, first_line};
 use super::http;
+use super::http::{encode, first_line};
 use super::{due, tags_to_found, Found, Note, Provider, SweptTag, TagOutcome};
 use meridian_sdk::infra::LAB_TAG_RUN;
 

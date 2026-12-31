@@ -27,6 +27,7 @@ flowchart TD
 | End to end | `crates/meridian-cli/tests/end_to_end.rs` | `cargo test -p meridian-cli --test end_to_end` |
 | Schema export | `plugins/<name>/tests/schemas.rs` (CloudFormation: `src/schemas.rs`) | `cargo test -p meridian-target-<name> --test schemas` |
 | Report server | `crates/meridian-report-server/tests/` | `cargo test -p meridian-report-server` |
+| Cloud readers | `crates/meridian-cloud/src/`, `crates/meridian-cli/tests/import_cloud.rs` and `lab_sweep_by_tag.rs`, against a local server; a real subscription behind `MERIDIAN_TEST_REAL_AZURE` (ignored by default) | `cargo test -p meridian-cloud`; `cargo test -p meridian-cli --test import_cloud` |
 | Real tools | a workflow per tool under `.github/workflows/` | in CI; [Real-tool tests](real-tool-tests.md) lists what each one runs and how to run it yourself |
 
 All but the real-tool tests run with `cargo test --workspace`, no tools needed.

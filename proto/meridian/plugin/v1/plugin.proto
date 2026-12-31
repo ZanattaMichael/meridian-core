@@ -1225,6 +1225,9 @@ message ImportedResource {
   // origin says where in the source the resource came from, such as
   // "main.tf:12". It is written beside the resource as a comment.
   string origin = 8;
+  // adopt is the identifier of what already exists that the resource takes
+  // over, written as the resource's `adopt` field; empty for none.
+  string adopt = 9;
 }
 
 message ImportedNotify {

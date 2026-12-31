@@ -11,6 +11,8 @@
 //!   numbers, with the scalar rules of the tool whose file it is;
 //! - [`hcl`] reads HashiCorp's configuration language into the same shape its
 //!   JSON syntax has;
+//! - [`azure`] writes a resource group as Resource Graph reports it as a
+//!   `bicep` document that adopts what exists;
 //! - [`tf`] maps the Terraform language, which Terraform and OpenTofu both
 //!   read, onto a document for either target;
 //! - [`Notes`] collects what an importer has to tell the operator;
@@ -22,6 +24,7 @@
 //! A plugin's library may depend on this crate as it does on the SDK: it
 //! depends on nothing of the compiler's.
 
+pub mod azure;
 pub mod diff;
 pub mod hcl;
 mod notes;
