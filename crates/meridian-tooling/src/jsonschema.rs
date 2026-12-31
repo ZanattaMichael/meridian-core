@@ -178,6 +178,8 @@ fn data_document() -> Value {
                                     ]
                                 },
                                 "values": { "type": "object" },
+                                "from": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+                                "settings": { "type": "object" },
                                 "optional": { "type": "boolean" },
                                 "when": { "type": "string" }
                             },

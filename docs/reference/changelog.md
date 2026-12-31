@@ -53,6 +53,9 @@ and protocol numbers are on that page.
 - Data per endpoint: each instance reads the data its endpoint resolves. Layer paths read
   `%{endpoint.name}`, `%{endpoint.labels.<key>}` and `%{endpoint.vars.<key>}`; a layer's `when`
   reads `endpoint.*`. `meridian explain --endpoint NAME` (issue 448 part 6, decision 0109).
+- `from:` layers in a `Data` document: `from: env` with a `prefix`, or a plugin's data source
+  (a new optional `DataSource` plugin service; `Plugin::with_data_source`) (issue 448,
+  decision 0114).
 - `spec.endpoints.assign: data.configurations`: each endpoint's data lists the documents it
   runs, as Datum's `Configurations` (issue 448 part 6, decision 0110).
 - Modules ship composites (`composites/`) and functions (`functions/`), named

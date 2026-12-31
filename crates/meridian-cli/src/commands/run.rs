@@ -177,7 +177,10 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
             )));
         }
     }
-    let data_document = find_data_document(&files, &workflow.state.state_dir)?;
+    let data_document = read_data_sources(
+        find_data_document(&files, &workflow.state.state_dir)?,
+        &workflow.state.plugins,
+    )?;
     // With documents on endpoints, the run's own data leaves out the layers
     // that read an endpoint; each instance resolves them for its own.
     let on_endpoints = bundle

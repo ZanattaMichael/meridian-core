@@ -114,7 +114,7 @@ fn mistakes_are_refused_with_where_they_are() {
     let cases = [
         ("spec: {layers: [{path: a.yaml}]}", "spec.layers[0].name: missing required field"),
         ("spec: {layers: [{name: 'a b', path: a.yaml}]}", "must be letters, digits, - and _"),
-        ("spec: {layers: [{name: a, values: {x: 1}, optional: true}]}", "a values layer is always there"),
+        ("spec: {layers: [{name: a, values: {x: 1}, optional: true}]}", "a values or from layer is always there"),
         ("spec: {layers: [{name: a, path: a.yaml}], merge: {keys: {x: {strategy: deep, unique: true}}}}", "unique and sortBy go with strategy append, prepend or mergeByKey"),
         ("spec: {layers: [{name: a, path: a.yaml}], merge: {keys: {x: {strategy: append, key: id}}}}", "goes with unique: true or mergeByKey"),
         ("spec: {layers: [{name: a, path: a.yaml}], merge: {default: sideways}}", "unknown strategy \"sideways\""),
@@ -507,4 +507,70 @@ fn a_layer_when_reads_no_other_root() {
             "{root}: {e}"
         );
     }
+}
+
+// Decision 0114: from: layers.
+
+#[test]
+fn env_takes_only_the_names_under_its_prefix() {
+    let settings = match v("prefix: APP_") {
+        Value::Map(m) => m,
+        _ => unreachable!(),
+    };
+    let vars = [
+        ("APP_port", "80"),
+        ("APP_", "empty name"),
+        ("APPX_no", "1"),
+        ("HOME", "/root"),
+    ]
+    .map(|(k, v)| (k.to_owned(), v.to_owned()));
+    let got = read_env(&settings, vars).unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got.get("port"), Some(&Value::String("80".into())));
+}
+
+#[test]
+fn read_sources_turns_each_from_layer_into_values() {
+    let d = doc("spec:
+  layers:
+    - {name: common, values: {a: 1}}
+    - {name: store, from: vault, settings: {path: kv/site}}
+")
+    .unwrap();
+    let mut asked = Vec::new();
+    let read = d
+        .read_sources(|layer, source, settings| {
+            asked.push((layer.to_owned(), source.to_owned(), settings.clone()));
+            Ok(match v("b: 2") {
+                Value::Map(m) => m,
+                _ => unreachable!(),
+            })
+        })
+        .unwrap();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].0, "store");
+    assert_eq!(asked[0].1, "vault");
+    assert!(matches!(&read.layers[1].source, Source::Values(m) if m.contains_key("b")));
+    assert_eq!(d.plugin_sources(), ["vault"]);
+    // Before it is read, a from layer cannot load.
+    assert!(d.loader(Path::new("."), &scope(&[])).is_err());
+    // Meridian's own key is refused, and a source's error names the layer.
+    let refused = d
+        .read_sources(|_, _, _| {
+            Ok(match v("meridian: {param: {x: 1}}") {
+                Value::Map(m) => m,
+                _ => unreachable!(),
+            })
+        })
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("Meridian's own key"), "{refused}");
+    let failed = d
+        .read_sources(|_, _, _| Err("down".to_owned()))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        failed.contains("spec.layers[1] (store): from: vault: down"),
+        "{failed}"
+    );
 }

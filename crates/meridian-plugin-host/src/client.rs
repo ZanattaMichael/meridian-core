@@ -6,6 +6,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use meridian_sdk::pb::data_source_client::DataSourceClient;
 use meridian_sdk::pb::emitter_client::EmitterClient;
 use meridian_sdk::pb::importer_client::ImporterClient;
 use meridian_sdk::pb::runner_client::RunnerClient;
@@ -345,6 +346,7 @@ impl Client {
             probes: wire::probes_from_wire(reply.probes),
             acts: wire::acts_from_wire(reply.acts),
             import_formats: wire::import_formats_from_wire(reply.import_formats),
+            data_sources: reply.data_sources,
             exports_schemas: reply.exports_schemas,
             settings: wire::settings_from_wire(reply.settings),
             path: path.to_owned(),
@@ -544,6 +546,50 @@ impl Client {
             }
         }
         Ok(imported)
+    }
+
+    /// The values of a `Data` layer that reads `from:` one of this plugin's
+    /// data sources (decision 0114). A plugin that listed none is never
+    /// asked. Given as long as an import.
+    pub fn read_data(
+        &self,
+        request: &meridian_sdk::DataSourceRequest,
+    ) -> Result<meridian_sdk::Data, String> {
+        if !self.info.data_sources.contains(&request.source) {
+            return Err(format!(
+                "the plugin {} serves no data source named {:?}",
+                self.info.name, request.source
+            ));
+        }
+        let Some(channel) = &self.channel else {
+            return Err("the plugin has been shut down".to_owned());
+        };
+        let mut client = DataSourceClient::new(channel.clone());
+        let wire_request = meridian_sdk::pb::DataSourceRequest {
+            source: request.source.clone(),
+            settings_json: meridian_sdk::canonical_map(&request.settings).into_bytes(),
+            root: request.root.clone(),
+        };
+        let timeout = self.deadlines.import;
+        let reply = match self.unary(timeout, wire_request, move |r| async move {
+            client.read(r).await
+        }) {
+            Ok(reply) => reply,
+            Err(Unanswered::Deadline(elapsed)) => {
+                return Err(self.out_of_time("read data", timeout, elapsed).to_string())
+            }
+            Err(Unanswered::Failed(e)) => {
+                return Err(format!(
+                    "the plugin failed while reading data: {}",
+                    status(&e)
+                ))
+            }
+        };
+        if !reply.error.is_empty() {
+            return Err(reply.error);
+        }
+        meridian_sdk::decode_map(&reply.values_json)
+            .map_err(|e| format!("the plugin sent values this host cannot read: {e}"))
     }
 
     /// Asks the plugin's tool for the schemas of the types in `request`. A

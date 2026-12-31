@@ -21,7 +21,10 @@ pub(crate) struct InspectQuery<'a> {
 
 pub(crate) fn inspect(state: &State, query: &InspectQuery<'_>) -> Result<(), Failure> {
     let bundle = load(query.files, &state.state_dir, false)?;
-    let data_document = find_data_document(query.files, &state.state_dir)?;
+    let data_document = read_data_sources(
+        find_data_document(query.files, &state.state_dir)?,
+        &state.plugins,
+    )?;
     let data = run_data(
         data_document.as_ref(),
         query.data,

@@ -190,6 +190,60 @@ pub(crate) fn find_data_document(
     }
 }
 
+/// The `Data` document with its `from:` layers read (decision 0114):
+/// `env` here, the rest from the plugin that serves each data source.
+/// Plugins are started only when a layer names one.
+pub(crate) fn read_data_sources(
+    found: Option<(PathBuf, meridian_resolve::DataDocument)>,
+    plugins: &PluginDirs,
+) -> Result<Option<(PathBuf, meridian_resolve::DataDocument)>, Failure> {
+    let Some((file, document)) = found else {
+        return Ok(None);
+    };
+    let registry = if document.plugin_sources().is_empty() {
+        None
+    } else {
+        Some(registry(plugins)?)
+    };
+    let root = std::path::absolute(file.parent().unwrap_or(Path::new(".")))
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let read = document.read_sources(|_layer, source, settings| {
+        let Some(registry) = registry.as_ref() else {
+            return Err("no plugin is loaded".to_owned());
+        };
+        let Some(target) = registry.data_source(source) else {
+            return Err(format!(
+                "no plugin serves the data source {source:?}; install one beside meridian or \
+                 give its directory with --plugin-dir"
+            ));
+        };
+        target.read_data(&meridian_sdk::DataSourceRequest {
+            source: source.to_owned(),
+            settings: settings.clone(),
+            root: root.clone(),
+        })
+    });
+    if let Some(registry) = registry {
+        let _ = registry.close();
+    }
+    let document = read.map_err(|e| Failure::Message(format!("{}: {e}", file.display())))?;
+    Ok(Some((file, document)))
+}
+
+/// The plugin directories of a command that takes no plugin options:
+/// `MERIDIAN_PLUGIN_DIR`, or beside meridian.
+pub(crate) fn default_plugins() -> PluginDirs {
+    PluginDirs {
+        dirs: std::env::var_os("MERIDIAN_PLUGIN_DIR")
+            .map(|v| std::env::split_paths(&v).collect())
+            .unwrap_or_default(),
+        signatures: None,
+        trust_project_settings: false,
+    }
+}
+
 /// Loads a `Data` document's layers with the command line's layers over
 /// them and checks the compile rules, as `rules check` does. What a run
 /// reads as `data.*` is the result's `loaded.resolved.data`.
@@ -369,7 +423,10 @@ pub(crate) fn explain(query: &ExplainQuery<'_>) -> Result<(), Failure> {
         )));
     }
     let shown = format!("data.{}", path.join("."));
-    let document = find_data_document(query.files, query.state_dir)?;
+    let document = read_data_sources(
+        find_data_document(query.files, query.state_dir)?,
+        &default_plugins(),
+    )?;
     let endpoint = match query.endpoint {
         Some(name) => Some(endpoint_value(query, name)?),
         None => None,

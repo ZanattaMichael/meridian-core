@@ -1463,6 +1463,25 @@ fn case_values_for(
         hierarchy: path.clone(),
         ..meridian_rules::Files::default()
     };
+    // A layer read `from:` a data source (decision 0114): env here, the
+    // rest from the started plugins.
+    let root_abs = std::path::absolute(path.parent().unwrap_or(Path::new(".")))
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let document = document
+        .read_sources(|_layer, source, settings| {
+            let target = runner
+                .registry
+                .data_source(source)
+                .ok_or_else(|| format!("no plugin serves the data source {source:?}"))?;
+            target.read_data(&meridian_sdk::DataSourceRequest {
+                source: source.to_owned(),
+                settings: settings.clone(),
+                root: root_abs.clone(),
+            })
+        })
+        .map_err(|e| e.to_string())?;
     let (document, one) = match endpoint {
         Endpoint::Run => (document, None),
         Endpoint::Beside => (document.without_endpoint_layers(), None),
