@@ -149,7 +149,7 @@ fn text<'a>(json: &'a Json, key: &str) -> Option<&'a str> {
 
 /// The tags of a row, when it has any.
 fn tags(row: &Json) -> Option<Value> {
-    (!is_empty(row.get("tags"))).then(|| value(&row["tags"]))
+    (!is_empty(row.get("tags"))).then(|| references(&row["tags"], &[]))
 }
 
 /// A vnet the common `network` and `subnet` types say whole: one address
@@ -277,7 +277,7 @@ fn references(json: &Json, ids: &[(String, String)]) -> Value {
         Json::Array(items) => Value::List(items.iter().map(|i| references(i, ids)).collect()),
         Json::Object(map) => Value::Map(
             map.iter()
-                .map(|(key, item)| (key.clone(), references(item, ids)))
+                .map(|(key, item)| (key.replace("${", "$${"), references(item, ids)))
                 .collect(),
         ),
         other => value(other),
@@ -616,7 +616,8 @@ mod tests {
                     "properties": {
                         "subnet": { "id": format!("{RG}/providers/Microsoft.Network/virtualNetworks/WEB-NET/subnets/app") },
                         "publicIPAddress": { "id": format!("{RG}/providers/Microsoft.Network/publicIPAddresses/web-ip") },
-                        "note": "costs ${a lot}"
+                        "note": "costs ${a lot}",
+                        "${key}": "x"
                     }
                 }]
             }
@@ -642,6 +643,7 @@ mod tests {
         assert!(text.contains("${web_net_app.id}"), "{text}");
         assert!(text.contains("${web_ip.id}"), "{text}");
         assert!(text.contains("costs $${a lot}"), "{text}");
+        assert!(text.contains("\"$${key}\""), "{text}");
     }
 
     #[test]

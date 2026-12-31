@@ -29,7 +29,7 @@ pub(crate) enum Cloud {
 }
 
 /// The tests point the reader at a local server with these; each replaces
-/// the endpoint it names. Nothing else should set them.
+/// the endpoint it names, and only a loopback address is taken.
 const LOGIN_ENDPOINT: &str = "MERIDIAN_CLOUD_AZURE_LOGIN_ENDPOINT";
 const MANAGEMENT_ENDPOINT: &str = "MERIDIAN_CLOUD_AZURE_MANAGEMENT_ENDPOINT";
 const IMDS_ENDPOINT: &str = "MERIDIAN_CLOUD_AZURE_IMDS_ENDPOINT";
@@ -154,8 +154,36 @@ fn choose<'a>(
     }
 }
 
-fn variable(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|value| !value.is_empty())
+/// An endpoint a test moved: only to this machine, so a variable set in a
+/// job cannot send the client secret anywhere else.
+fn endpoint(name: &str) -> Result<Option<String>, Failure> {
+    let Some(url) = std::env::var(name).ok().filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    if loopback(&url) {
+        Ok(Some(url))
+    } else {
+        Err(Failure::Message(format!(
+            "{name} moves an Azure endpoint for tests and may name only this machine \
+             (127.0.0.1, localhost or [::1]); it names {url:?}, so nothing was sent"
+        )))
+    }
+}
+
+/// Whether `url`'s host is this machine.
+fn loopback(url: &str) -> bool {
+    let Some((_, rest)) = url.split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.contains('@') {
+        return false;
+    }
+    let host = match authority.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or_default(),
+        None => authority.split(':').next().unwrap_or_default(),
+    };
+    matches!(host, "127.0.0.1" | "localhost" | "::1")
 }
 
 /// Signs in to Azure with the credential, before any listing is asked for.
@@ -166,13 +194,13 @@ fn sign_in(credential: &Credential) -> Result<Reader, Failure> {
         .text("subscriptionId")
         .ok_or_else(|| refuse("it needs a subscriptionId: the subscription to read".to_owned()))?;
     let mut endpoints = Endpoints {
-        login: variable(LOGIN_ENDPOINT),
+        login: endpoint(LOGIN_ENDPOINT)?,
         ..Endpoints::default()
     };
-    if let Some(management) = variable(MANAGEMENT_ENDPOINT) {
+    if let Some(management) = endpoint(MANAGEMENT_ENDPOINT)? {
         endpoints.management = management;
     }
-    if let Some(imds) = variable(IMDS_ENDPOINT) {
+    if let Some(imds) = endpoint(IMDS_ENDPOINT)? {
         endpoints.imds = imds;
     }
     let client_id = credential.text("clientId");
@@ -246,6 +274,26 @@ mod tests {
             name: name.to_owned(),
             kind: kind.to_owned(),
             ..CredentialDeclaration::default()
+        }
+    }
+
+    #[test]
+    fn a_moved_endpoint_is_taken_only_on_this_machine() {
+        for good in [
+            "http://127.0.0.1:8080/token",
+            "http://localhost:1",
+            "http://[::1]:9/x",
+        ] {
+            assert!(loopback(good), "{good}");
+        }
+        for bad in [
+            "https://evil.example/token",
+            "http://127.0.0.1.evil.example/",
+            "http://user@evil.example",
+            "http://localhost@evil.example/",
+            "127.0.0.1",
+        ] {
+            assert!(!loopback(bad), "{bad}");
         }
     }
 

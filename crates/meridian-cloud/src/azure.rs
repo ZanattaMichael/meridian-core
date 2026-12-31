@@ -249,8 +249,8 @@ pub fn type_of(id: &str) -> Option<(String, String)> {
     Some((namespace, types.join("/")))
 }
 
-/// The newest non-preview API version a registration names for
-/// `resource_type`, or its newest version when all are previews.
+/// The newest stable API version (a bare date) a registration names for
+/// `resource_type`, or its newest version when none is stable.
 pub fn newest_version(registration: &Value, resource_type: &str) -> Option<String> {
     let versions: Vec<&str> = registration
         .get("resourceTypes")?
@@ -266,7 +266,9 @@ pub fn newest_version(registration: &Value, resource_type: &str) -> Option<Strin
         .iter()
         .filter_map(Value::as_str)
         .collect();
-    let stable = versions.iter().filter(|v| !v.contains("preview")).max();
+    // A stable version is a bare date; `-preview`, `-beta`, `-alpha` and
+    // any other suffix is not.
+    let stable = versions.iter().filter(|v| v.len() == 10).max();
     stable
         .or_else(|| versions.iter().max())
         .map(|v| (*v).to_owned())
@@ -424,7 +426,9 @@ mod tests {
                 { "resourceType": "virtualNetworks",
                   "apiVersions": ["2024-07-01", "2025-01-01-preview", "2023-11-01"] },
                 { "resourceType": "privateDnsZones",
-                  "apiVersions": ["2024-06-01-preview", "2023-07-01-preview"] }
+                  "apiVersions": ["2024-06-01-preview", "2023-07-01-preview"] },
+                { "resourceType": "components",
+                  "apiVersions": ["2025-01-01-beta", "2020-02-02", "2024-01-01-alpha"] }
             ]
         });
         assert_eq!(
@@ -434,6 +438,10 @@ mod tests {
         assert_eq!(
             newest_version(&registration, "privateDnsZones").as_deref(),
             Some("2024-06-01-preview")
+        );
+        assert_eq!(
+            newest_version(&registration, "components").as_deref(),
+            Some("2020-02-02")
         );
         assert_eq!(newest_version(&registration, "loadBalancers"), None);
     }

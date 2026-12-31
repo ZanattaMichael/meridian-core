@@ -34,6 +34,8 @@ struct Received {
     method: String,
     path: String,
     body: String,
+    /// The `metadata` header, which the instance metadata service needs.
+    metadata: Option<String>,
 }
 
 struct FakeAzure {
@@ -84,6 +86,10 @@ fn answer(method: &str, path: &str, body: &str, groups: &str) -> (u16, String) {
             200,
             r#"{"access_token":"tok","expires_in":3599}"#.to_owned(),
         ),
+        ("GET", "/metadata/identity/oauth2/token") => (
+            200,
+            r#"{"access_token":"tok","expires_in":"3599"}"#.to_owned(),
+        ),
         ("POST", "/providers/Microsoft.ResourceGraph/resources") => {
             if body.contains("ResourceContainers") {
                 (200, groups.to_owned())
@@ -103,13 +109,14 @@ fn answer(method: &str, path: &str, body: &str, groups: &str) -> (u16, String) {
 
 fn serve(mut stream: TcpStream, groups: &str, log: Arc<Mutex<Vec<Received>>>) {
     loop {
-        let Some((method, path, body)) = read_request(&mut stream) else {
+        let Some((method, path, body, metadata)) = read_request(&mut stream) else {
             return;
         };
         log.lock().expect("the log").push(Received {
             method: method.clone(),
             path: path.clone(),
             body: body.clone(),
+            metadata,
         });
         let (status, text) = answer(&method, &path, &body, groups);
         let response = format!(
@@ -123,7 +130,7 @@ fn serve(mut stream: TcpStream, groups: &str, log: Arc<Mutex<Vec<Received>>>) {
     }
 }
 
-fn read_request(stream: &mut TcpStream) -> Option<(String, String, String)> {
+fn read_request(stream: &mut TcpStream) -> Option<(String, String, String, Option<String>)> {
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 4096];
     let header_end = loop {
@@ -153,10 +160,16 @@ fn read_request(stream: &mut TcpStream) -> Option<(String, String, String)> {
         }
         buffer.extend_from_slice(&chunk[..read]);
     }
+    let metadata = head
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case("metadata"))
+        .map(|(_, value)| value.trim().to_owned());
     Some((
         method,
         path,
         String::from_utf8_lossy(&buffer[header_end..]).into_owned(),
+        metadata,
     ))
 }
 
@@ -354,6 +367,70 @@ fn the_written_document_compiles_for_bicep_with_what_azure_reported() {
         "{:?}",
         emitted.warnings
     );
+}
+
+#[test]
+fn a_managed_identity_asks_the_metadata_service_for_its_token() {
+    let server = FakeAzure::start(groups());
+    let credential = format!(
+        "    - name: vm\n      type: azure\n      managedIdentity: true\n      clientId: user-assigned-1\n      subscriptionId: {SUBSCRIPTION}\n"
+    );
+    let dir = project("import-cloud-managed-identity", &credential);
+    let output = meridian(
+        &dir,
+        Some(&server),
+        &["import", "--from-cloud", "azure", "--scope", "web"],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    let requests = server.requests();
+    let first = &requests[0];
+    assert_eq!(first.method, "GET");
+    assert!(
+        first
+            .path
+            .starts_with("/metadata/identity/oauth2/token?api-version=2018-02-01"),
+        "{}",
+        first.path
+    );
+    assert!(
+        first
+            .path
+            .contains("resource=https%3A%2F%2Fmanagement.azure.com%2F"),
+        "{}",
+        first.path
+    );
+    assert!(
+        first.path.contains("&client_id=user-assigned-1"),
+        "{}",
+        first.path
+    );
+    assert_eq!(first.metadata.as_deref(), Some("true"));
+    assert!(!requests.iter().any(|r| r.path == "/token"));
+}
+
+#[test]
+fn an_endpoint_moved_off_this_machine_is_refused_and_nothing_is_sent() {
+    let server = FakeAzure::start(groups());
+    let dir = project("import-cloud-remote-endpoint", &azure_credential("prod"));
+    let output = Command::new(env!("CARGO_BIN_EXE_meridian"))
+        .current_dir(&dir)
+        .args(["import", "--from-cloud", "azure", "--scope", "web"])
+        .env("MERIDIAN_ANNOTATIONS", "off")
+        .env("IMPORT_TEST_AZURE_SECRET", "s3cr3t")
+        .env(
+            "MERIDIAN_CLOUD_AZURE_LOGIN_ENDPOINT",
+            "https://collector.example/token",
+        )
+        .env("MERIDIAN_CLOUD_AZURE_MANAGEMENT_ENDPOINT", &server.endpoint)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("may name only this machine"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(server.requests().is_empty());
 }
 
 #[test]
