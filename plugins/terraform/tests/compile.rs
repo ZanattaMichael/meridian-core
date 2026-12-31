@@ -481,12 +481,9 @@ fn a_port_with_protocol_any_is_refused_on_every_cloud() {
         let err = refusal(&format!(
             "  settings:\n    cloud: {cloud}\n    location: europe-west1\n{extra}  resources:\n{COMMON_NET}    - id: fw\n      type: firewall\n      params:\n        network: \"${{net}}\"\n        rules: [{{protocol: any, port: \"443\", cidr: 0.0.0.0/0}}]\n"
         ));
-        assert_eq!(err.rule, "invalid-param", "{cloud}: {}", err.msg);
-        assert!(
-            err.msg.contains("tcp or udp, not any"),
-            "{cloud}: {}",
-            err.msg
-        );
+        // The message is not printed: CodeQL reads a refusal as possibly secret.
+        assert_eq!(err.rule, "invalid-param", "{cloud}");
+        assert!(err.msg.contains("tcp or udp, not any"), "{cloud}");
     }
 }
 
