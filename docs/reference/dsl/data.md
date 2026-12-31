@@ -11,7 +11,10 @@ There are two ways to give data, and both stay whole:
 | **One file** | a document with its own `variables`, given `--data` and `--set`, or a `Data` document with `values` layers in the same file | `--data` files by top-level key, then `--set` |
 | **A repository** | a `Data` document beside layer files: common, environment, role, node | per key, by the `Data` document's strategies, then `--data`, then `--set` |
 
-Without a `Data` document nothing changes.
+Without a `Data` document nothing changes. A step-by-step build is
+[a repository as a document](../../quickstart/repository-as-a-document.md).
+
+<p align="center"><img src="../../graphics/meridian-layered-config.svg" alt="Layered configuration: a Data document's layers merge per key into data; parameters are looked up in it; Definitions, composites and extends overlays make one document per configuration; each target gets literal values" width="100%"></p>
 
 ## A repository
 
@@ -84,12 +87,40 @@ See [`examples/data/layers-in-one-file.yaml`](../../../examples/data/layers-in-o
 | `metadata.name` | required |
 | `spec.layers[]` | at least one, **least specific first**: a later layer wins |
 | `layers[].name` | required, unique; letters, digits, `-` and `_`. `explain` reports it |
-| `layers[].path` | a YAML or JSON file of a mapping, relative to the document's directory. It may not leave that directory. `%{KEY}` reads a top-level text, number or true/false value of a `--data` file, and a `--set` value over it |
+| `layers[].path` | a YAML or JSON file of a mapping, 16 MiB at most, relative to the document's directory. It may not leave that directory, by `..` or by a link. `%{KEY}` reads a top-level text, number or true/false value of a `--data` file, and a `--set` value over it |
+| `layers[].paths` | instead of `path`: several files, one layer each under the layer's name, in order. A path or a list of paths; each may be a glob, whose matches are taken in name order. See [several files and conditions](#several-files-and-conditions) |
 | `layers[].values` | a mapping written in place, instead of `path` |
-| `layers[].optional` | `true`: a missing file is an empty layer. Otherwise a missing file is an error naming the layer |
+| `layers[].optional` | `true`: a missing file is an empty layer, and a glob may match none. Otherwise a missing file is an error naming the layer |
+| `layers[].when` | a condition over the command line's values: the layer takes part only when it holds |
 | `spec.merge.default` | the strategy of a key no rule names: `replace` (the default), `deep`, `append`, `prepend` or `forbid` |
 | `spec.merge.keys.<path>` | a rule: `strategy`, `unique`, `key`, `sortBy`, `nulls`, `final` |
 | `spec.rules` | the compile rules file, relative to the document. Default: `rules.yaml` beside it, when there is one |
+
+## Several files and conditions
+
+A layer can read several files, and take part only under a condition ([decision 0105](../../decisions/0105-layer-paths-globs-and-when.md)).
+
+```yaml
+spec:
+  layers:
+    - name: common
+      path: data/common.yaml
+    - name: roles
+      paths: data/role/*.yaml               # every role file, in name order
+    - name: sites
+      paths: [data/site/main.yaml, "data/site/%{site}.yaml"]
+    - name: audit
+      path: data/audit.yaml
+      when: input.env == 'prod' && input.audited == 'true'
+```
+
+| Rule | |
+|---|---|
+| Glob | `*` matches any run of characters and `?` one, within one directory. `**` is refused. Hidden entries and links are passed over; a glob stays in the document's directory |
+| Order | the entries in the order written; a glob's matches in name order. A later file wins. A file named twice is read once, where it is first named |
+| Files | at most 1,000 per layer |
+| `when` | one expression, written bare. It reads the command line's values, what `%{KEY}` reads, as `input.<key>`; they are text, so `input.debug == 'true'`. It cannot read `data`: the data is what the layers make |
+| `explain` | names each file's layer |
 
 ## Rules
 
@@ -194,6 +225,8 @@ Each layer that sets the key, least specific first, with what it holds. `merge` 
 that path. `--data` and `--set` layers are listed by their option. [JSON](../cli-json.md#explain).
 
 ## From Datum
+
+The full mapping, with what Meridian does not do, is [migrating from Datum](../../operations/migrating-from-datum.md).
 
 | `Datum.yml` | `kind: Data` |
 |---|---|

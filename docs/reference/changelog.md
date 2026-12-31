@@ -24,6 +24,56 @@ and protocol numbers are on that page.
   `each.key`, `each.value` and `each.index`; `when` is decided per item. `file('path')` reads
   text beside the document and `template('path', vars)` renders it with `${{ }}`, `for` and
   `if` blocks. Paths may not leave the document's directory (issue 448 part 3, decision 0098).
+- `spec.parameters`: typed values a document asks for, read as `param.<name>`. Each takes
+  a `type` and may add a `default`, `enum`, `pattern`, `min`, `max`, `minLength`,
+  `maxLength`, `items`, `properties`, `required`, `validate` rules, `final`, `sensitive`
+  and `deprecated`. Values are given with `--param`, `MERIDIAN_PARAM_<NAME>` or
+  `--param-file`. A name no document declares is an error, and every problem is reported at
+  once (issue 448 part 4, decision 0099).
+- `spec.functions`: named calculations with `args` and a `result` expression, called like a
+  built-in from any expression of the document. Calls that circle are refused at
+  `validate`, and one expression makes at most 100,000 calls (issue 448 part 4).
+- `kind: Definitions`: parameters, functions, variables, conditions, secrets and credentials
+  every document of a run reads. A document's own declaration is used over a shared one,
+  with a note; `final` refuses it (issue 448 part 4, decision 0100).
+- Variables written in full take `final` and a parameter's checks (`type`, `enum`, `pattern`,
+  `min`, `max`, ...), checked on the worked-out value. Named conditions take a long form with
+  `value`, `description` and `final`.
+- `Data` layers take several files with `paths` (a list, or globs in name order) and a
+  condition with `when`, over the command line's values as `input.<key>` (issue 448 part 6, decision 0105).
+- `spec.extends`: a document written as an overlay on another of the run. Resources merge by
+  `id` (params deep, `remove: true` drops one), declarations by name; a base that is extended
+  is not run on its own; a base's `final` declarations cannot be declared again (issue 448
+  part 6, decision 0106).
+- A parameter nothing gives is looked up in the data as `data.<document>.<name>`, before its
+  default. The data never gives a `final` or `sensitive` one (issue 448 part 6, decision 0107).
+- Modules ship composites (`composites/`) and functions (`functions/`), named
+  `<module>::<name>`: `composite: acme/web::site`, `port_files: {from: acme/web::port_files}`.
+  A shipped function reads only its arguments and `meridian` (issue 448 part 5, decision 0103).
+- `include`: a resources entry that places the resources an expression, usually one of the
+  document's functions, builds. What it gives is placed literally; `when`, `forEach`,
+  `runtimeWhen`, `adopt` and `composite` are refused in it (issue 448 part 5, decision 0104).
+- `kind: Composite`: a named group of resources with parameters, used in a document as one
+  resource with `composite:` and `with:`. Its resources are named `<instance>_<id>`; edges
+  to and from the instance reach all of them; a composite reads only its parameters, its
+  own functions and `meridian` (issue 448 part 5, decision 0101).
+- `spec.requires`: the Meridian version, environment variables, data keys, target plugins,
+  a target tool's version range and programs on `PATH` a run must have, checked before
+  anything is resolved, everything unmet named at once. Nothing named is run (issue 448
+  part 4, decision 0100).
+- `meridian describe`: what each document asks for and declares, its parameters with their
+  types, defaults and checks, and its functions, variables, conditions, secrets and
+  credentials, without reading a secret.
+- Layered data and templates are hardened: an id a `forEach` places is letters, digits, `_`,
+  `-` and `.`; a `forEach` repeats 10,000 items at most and a template renders 16 MiB at most;
+  a layer file is 16 MiB at most and may not be a link out of the repository. A resource that
+  names a `forEach` item its `when` left out says so. New tests cover code execution through
+  data on every target, path escapes, limits and secrets (issue 448).
+- Text placed from data can no longer reach a tool's expressions on three targets. On Pulumi
+  every literal `$` is now written `$$`, since Pulumi reads `$$` as `$`, which let `$${` from
+  data become a live `${`. On Podman a placed `%` or `$` is doubled for systemd in every setting,
+  not only in maps. On Nomad a placed `{{` in a template body is written `{{ "{{" }}`. In a
+  Podman map value `%%` and `$$` now mean one `%` and one `$` (issue 448).
 - New common infrastructure type `kubernetesCluster`: EKS, AKS and GKE with node pools, a
   version, a subnet and a private API, on Terraform, OpenTofu, CloudFormation, Bicep, ARM and
   Pulumi (AWS, Azure). It promises `endpoint`, `ca`, `name` and `location`

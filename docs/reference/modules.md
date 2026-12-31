@@ -106,7 +106,8 @@ Content is found by directory:
 | `documents/` | `Infrastructure` and `ResourceSet` documents |
 | `data/` | Data files, as given to `--data` |
 | `tests/` | `Test` documents for `meridian test`, naming the module's own files relative to themselves. See [testing a module](#testing-a-module) |
-| `composites/`, `functions/` | Reserved for the language's composites and functions |
+| `composites/` | `Composite` documents, used as `<module>::<name>`. See [composites and functions a module ships](#composites-and-functions-a-module-ships) |
+| `functions/` | `Definitions` documents with only `functions`, taken in as `{from: <module>::<name>}` |
 | `README.md` | What the module is for and how to use it |
 
 `@<module>:<path>` reaches any file. Symlinks and control characters in names are refused;
@@ -261,6 +262,12 @@ environment variable would be.
 
 - **The environment wins** when non-blank.
 - **Undeclared names are refused.**
+- **Programs and arguments need trust.** A setting of kind *program* or *arguments*
+  ([reference](plugin-settings.md)) other than its default is refused unless the operator
+  passes `--trust-project-settings` or sets `MERIDIAN_TRUST_PROJECT_SETTINGS=1`, since
+  whoever can change the project would choose what runs. `program: tofu` for terraform, an
+  absolute path outside the project to a program of the default's name, and the quick
+  start's tools directory are taken without it.
 - **No secrets**; use [`spec.secrets`](dsl/secrets.md#handing-a-secret-to-a-tool).
 
 Only the current directory's manifest is read; an unreadable one stops the command.
@@ -422,6 +429,49 @@ meridian apply site.yaml @acme/nginx:documents/proxy.yaml \
 Anywhere a document or `--data` file is given. The module must be pinned, the path cannot
 leave it, and the command runs from the project directory. Later `--data` files override
 earlier ones.
+
+## Composites and functions a module ships
+
+A module's [composites](dsl/composites.md) and [functions](dsl/expressions.md#the-documents-own-functions)
+are named `<module>::<name>` in the project ([decision 0103](../decisions/0103-module-composites-and-functions.md)):
+
+```yaml
+# acme/web: functions/ports.yaml
+apiVersion: meridian/v1
+kind: Definitions
+metadata:
+  name: acme-web-functions
+spec:
+  functions:
+    port_files:
+      args: [ports]
+      result: "map(ports, 'p', {id: format('port_%d', p), type: 'file'})"
+```
+
+```yaml
+# the project's document
+spec:
+  functions:
+    port_files: {from: acme/web::port_files}
+  resources:
+    - id: shop
+      composite: acme/web::site
+      with: {name: shop}
+    - include: port_files([22, 443])
+```
+
+| Rule | |
+|---|---|
+| Found in | the pinned modules of the project, as for `@<module>:<path>`. Nothing is fetched |
+| Opened | only when a document names something with `::`; a run that names nothing opens no module |
+| Inside the module | a composite names the module's others by their plain name, and takes in its functions as `{from: <module>::<name>}` |
+| `composites/` | `Composite` documents only |
+| `functions/` | `Definitions` documents with only `functions`. A shipped function reads its arguments and `meridian`; not `data` or `param`, so it means the same in every project |
+| A project's own | a composite named with `::` is refused: the name belongs to a module |
+| Its own files | in the module's own directory, a run and an editor know what it ships |
+| Editors | know what each project's pinned modules ship |
+
+Example: [`examples/modules`](../../examples/modules/README.md).
 
 ## Commands
 

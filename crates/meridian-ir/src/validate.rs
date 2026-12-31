@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::error::{Error, ErrorList, Position};
-use crate::parse::parse_file;
+use crate::parse::parse_file_all;
 use crate::types::*;
 use meridian_value::Value;
 
@@ -17,22 +17,96 @@ pub struct Bundle {
     /// Meridian computed. Empty for a document that destroys from its tool's
     /// own state (decision 0062).
     pub teardowns: BTreeMap<String, ResourceSet>,
+    /// What the run should be told about how the documents were read, such
+    /// as a shared declaration a document uses its own over (decision 0100).
+    pub notes: Vec<String>,
+    /// The run's `Definitions` documents, already read into `documents`.
+    pub definitions: Vec<Definitions>,
+    /// The run's `Composite` documents, already attached to the documents
+    /// that use them.
+    pub composites: Vec<Composite>,
 }
 
 /// Parses every path and returns the combined bundle. Parse failures from all
 /// files are reported together, not just those of the first bad file.
 pub fn load<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) -> Result<Bundle, ErrorList> {
+    load_with(paths, &|| Ok(Vec::new()))
+}
+
+/// The project's modules, by name and directory, for [`load_with`]. Asked
+/// for only when a document names something a module ships.
+pub type ModuleRoots<'a> = dyn Fn() -> Result<Vec<(String, std::path::PathBuf)>, String> + 'a;
+
+/// [`load`], with the composites and functions the project's modules ship,
+/// known as `<module>::<name>` (decision 0103).
+pub fn load_with<P: AsRef<Path>>(
+    paths: impl IntoIterator<Item = P>,
+    modules: &ModuleRoots<'_>,
+) -> Result<Bundle, ErrorList> {
     let mut documents = Vec::new();
+    let mut definitions = Vec::new();
+    let mut composites = Vec::new();
     let mut errs = ErrorList::new();
     for path in paths {
-        match parse_file(path) {
-            Ok(parsed) => documents.extend(parsed),
+        match parse_file_all(path) {
+            Ok(stream) => {
+                documents.extend(stream.documents);
+                definitions.extend(stream.definitions);
+                composites.extend(stream.composites);
+            }
             Err(e) => errs.extend(e),
         }
     }
-    errs.finish(Bundle {
+    // `<module>::<name>` names only what a module ships.
+    for c in composites
+        .iter()
+        .filter(|c| crate::shipped::is_shipped(&c.name))
+    {
+        errs.push(Error::new(
+            c.pos.clone(),
+            "metadata.name",
+            format!(
+                "{:?}: a name with :: names what a module ships; give the composite a name of \
+                 its own",
+                c.name
+            ),
+        ));
+    }
+    if !errs.is_empty() {
+        return Err(errs);
+    }
+    crate::extends::apply(&mut documents)?;
+    if crate::shipped::wanted(&documents, &definitions, &composites) {
+        let roots = modules().map_err(|why| {
+            let pos = documents
+                .first()
+                .map(|d| d.position().clone())
+                .unwrap_or_default();
+            ErrorList::from(Error::new(pos, "", why))
+        })?;
+        let shipped = crate::shipped::load(&roots)?;
+        if let Err(e) = crate::shipped::apply(&shipped, &mut documents) {
+            errs.extend(e);
+        }
+        for d in &mut definitions {
+            crate::shipped::take_in(&mut d.functions, &shipped, &d.pos.clone(), &mut errs);
+        }
+        if let Err(e) = crate::shipped::apply_composites(&shipped, &mut composites) {
+            errs.extend(e);
+        }
+        composites.extend(shipped.composites.iter().cloned());
+        if !errs.is_empty() {
+            return Err(errs);
+        }
+    }
+    let notes = crate::definitions::apply(&definitions, &mut documents)?;
+    crate::composites::attach(&composites, &mut documents)?;
+    Ok(Bundle {
         documents,
         teardowns: BTreeMap::new(),
+        notes,
+        definitions,
+        composites,
     })
 }
 
@@ -50,6 +124,9 @@ impl Bundle {
         Bundle {
             documents: documents.into_iter().collect(),
             teardowns: BTreeMap::new(),
+            notes: Vec::new(),
+            definitions: Vec::new(),
+            composites: Vec::new(),
         }
     }
 
@@ -671,18 +748,91 @@ fn validate_document(doc: &Document, errs: &mut ErrorList) {
     if doc.target().is_empty() {
         fail(pos, "spec.target".into(), "missing required field".into());
     }
-    let resources = doc.resources();
-    if resources.is_empty() {
+    if doc.resources().is_empty() {
         fail(
             pos,
             "spec.resources".into(),
             "at least one resource is required".into(),
         );
     }
+    check_resources(doc, errs);
+    crate::composites::check_uses(doc, errs);
+    let mut fail =
+        |pos: &Position, path: String, msg: String| errs.push(Error::new(pos.clone(), path, msg));
+
+    if let Document::Infrastructure(infra) = doc {
+        let mut names: HashMap<&str, &Position> = HashMap::with_capacity(infra.spec.outputs.len());
+        for (i, o) in infra.spec.outputs.iter().enumerate() {
+            let p = format!("spec.outputs[{i}]");
+            if o.name.is_empty() {
+                fail(&o.pos, format!("{p}.name"), "missing required field".into());
+            } else if let Some(first) = names.get(o.name.as_str()) {
+                fail(
+                    &o.pos,
+                    format!("{p}.name"),
+                    format!(
+                        "duplicate output name {:?} (first declared at {first})",
+                        o.name
+                    ),
+                );
+            } else {
+                names.insert(&o.name, &o.pos);
+            }
+        }
+    }
+
+    validate_credentials(doc, &mut fail);
+    validate_endpoint(doc, errs);
+    crate::resolve::check(doc, errs);
+}
+
+/// The checks of a document's resources: ids, types and the edges between
+/// them. A composite's resources are checked the same (issue 448 part 5).
+pub(crate) fn check_resources(doc: &Document, errs: &mut ErrorList) {
+    let mut fail =
+        |pos: &Position, path: String, msg: String| errs.push(Error::new(pos.clone(), path, msg));
+    let resources = doc.resources();
 
     let mut declared: HashMap<&str, &Position> = HashMap::with_capacity(resources.len());
+    let mut inner_ids: Vec<String> = Vec::new();
+    let instances: std::collections::HashSet<&str> = resources
+        .iter()
+        .filter(|r| !r.composite.is_empty())
+        .map(|r| r.id.as_str())
+        .collect();
     for (i, r) in resources.iter().enumerate() {
         let path = format!("spec.resources[{i}]");
+        if !r.include.is_empty() {
+            let given: Vec<&str> = [
+                ("id", !r.id.is_empty()),
+                ("type", !r.r#type.is_empty()),
+                ("composite", !r.composite.is_empty()),
+                ("with", r.with.is_some()),
+                ("state", !r.state.is_empty()),
+                ("params", !r.params.is_empty()),
+                ("dependsOn", !r.depends_on.is_empty()),
+                ("notifies", !r.notifies.is_empty()),
+                ("forEach", !r.for_each.is_empty()),
+                ("when", !r.when.is_empty()),
+                ("runtimeWhen", !r.runtime_when.is_empty()),
+                ("adopt", !r.adopt.is_empty()),
+            ]
+            .into_iter()
+            .filter_map(|(name, set)| set.then_some(name))
+            .collect();
+            if !given.is_empty() {
+                fail(
+                    &r.pos,
+                    format!("{path}.include"),
+                    format!(
+                        "an include entry has no other field; the resources it gives carry \
+                         their own. Remove: {}",
+                        given.join(", ")
+                    ),
+                );
+            }
+            continue;
+        }
         if r.id.is_empty() {
             fail(
                 &r.pos,
@@ -701,7 +851,16 @@ fn validate_document(doc: &Document, errs: &mut ErrorList) {
         } else {
             declared.insert(&r.id, &r.pos);
         }
-        if r.r#type.is_empty() {
+        // An instance of a composite declares its resources too, as
+        // `<instance>_<id>`; one repeated by forEach is known once resolved.
+        if let Some(c) = doc.composites().get(&r.composite) {
+            if r.for_each.is_empty() {
+                for inner in c.resources.iter().filter(|i| i.for_each.is_empty()) {
+                    inner_ids.push(format!("{}_{}", r.id, inner.id));
+                }
+            }
+        }
+        if r.r#type.is_empty() && r.composite.is_empty() {
             fail(
                 &r.pos,
                 format!("{path}.type"),
@@ -721,6 +880,8 @@ fn validate_document(doc: &Document, errs: &mut ErrorList) {
         }
     }
 
+    let inner: std::collections::HashSet<&str> = inner_ids.iter().map(String::as_str).collect();
+    let known = |id: &str| declared.contains_key(id) || inner.contains(id);
     for (i, r) in resources.iter().enumerate() {
         let path = format!("spec.resources[{i}]");
         for (j, dep) in r.depends_on.iter().enumerate() {
@@ -740,9 +901,7 @@ fn validate_document(doc: &Document, errs: &mut ErrorList) {
                     format!("{p}.resource"),
                     format!("resource {:?} cannot depend on itself", r.id),
                 );
-            } else if !declared.contains_key(dep.resource.as_str())
-                && !repeated_gives(resources, &dep.resource)
-            {
+            } else if !known(dep.resource.as_str()) && !repeated_gives(resources, &dep.resource) {
                 fail(
                     &dep.pos,
                     format!("{p}.resource"),
@@ -789,9 +948,17 @@ fn validate_document(doc: &Document, errs: &mut ErrorList) {
                     format!("{p}.resource"),
                     format!("resource {:?} cannot notify itself", r.id),
                 );
-            } else if !declared.contains_key(n.resource.as_str())
-                && !repeated_gives(resources, &n.resource)
-            {
+            } else if instances.contains(n.resource.as_str()) {
+                fail(
+                    &n.pos,
+                    format!("{p}.resource"),
+                    format!(
+                        "resource {:?} notifies {:?}, an instance of a composite: notify one of \
+                         its resources, as {}_<id>",
+                        r.id, n.resource, n.resource
+                    ),
+                );
+            } else if !known(n.resource.as_str()) && !repeated_gives(resources, &n.resource) {
                 fail(
                     &n.pos,
                     format!("{p}.resource"),
@@ -815,31 +982,6 @@ fn validate_document(doc: &Document, errs: &mut ErrorList) {
             ),
         );
     }
-
-    if let Document::Infrastructure(infra) = doc {
-        let mut names: HashMap<&str, &Position> = HashMap::with_capacity(infra.spec.outputs.len());
-        for (i, o) in infra.spec.outputs.iter().enumerate() {
-            let p = format!("spec.outputs[{i}]");
-            if o.name.is_empty() {
-                fail(&o.pos, format!("{p}.name"), "missing required field".into());
-            } else if let Some(first) = names.get(o.name.as_str()) {
-                fail(
-                    &o.pos,
-                    format!("{p}.name"),
-                    format!(
-                        "duplicate output name {:?} (first declared at {first})",
-                        o.name
-                    ),
-                );
-            } else {
-                names.insert(&o.name, &o.pos);
-            }
-        }
-    }
-
-    validate_credentials(doc, &mut fail);
-    validate_endpoint(doc, errs);
-    crate::resolve::check(doc, errs);
 }
 
 /// What is wrong with `spec.endpoint`, if the document has one: its type,
@@ -1482,10 +1624,12 @@ fn dependency_cycle(resources: &[Resource]) -> Option<(usize, Vec<String>)> {
 /// around each interpolation matches, and each interpolation gives at least
 /// one character. The resolve stage checks the ids it really gives.
 pub(crate) fn repeated_gives(resources: &[Resource], name: &str) -> bool {
-    resources
-        .iter()
-        .filter(|r| !r.for_each.is_empty())
-        .any(|r| shape_matches(&id_pieces(&r.id), name))
+    // What an include gives is known only once resolved.
+    resources.iter().any(|r| !r.include.is_empty())
+        || resources
+            .iter()
+            .filter(|r| !r.for_each.is_empty())
+            .any(|r| shape_matches(&id_pieces(&r.id), name))
 }
 
 /// The text of an id around its interpolations.

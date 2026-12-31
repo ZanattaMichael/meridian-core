@@ -128,7 +128,26 @@ pub(crate) fn load(
     // not read stops every command, as a document that does not read does.
     find_data_document(files, state_dir)?;
     let files = in_modules(&document_files(files)?, state_dir)?;
-    let mut bundle = meridian_ir::load(&files).map_err(problems)?;
+    // A module's composites and functions, named `<module>::<name>`; the
+    // modules are opened only when a document names one.
+    let roots = || -> Result<Vec<(String, PathBuf)>, String> {
+        let modules =
+            meridian_module::Modules::load(&project(state_dir)).map_err(|e| e.to_string())?;
+        warn_about_modules(modules.warnings());
+        let mut roots: Vec<(String, PathBuf)> = modules
+            .roots()
+            .map(|(name, root)| (name.to_owned(), root.to_path_buf()))
+            .collect();
+        // A module's own documents and tests use what it ships.
+        let here = Path::new(".");
+        if here.join("composites").is_dir() || here.join("functions").is_dir() {
+            if let Ok(manifest) = meridian_module::Manifest::load(here) {
+                roots.push((manifest.name, here.to_path_buf()));
+            }
+        }
+        Ok(roots)
+    };
+    let mut bundle = meridian_ir::load_with(&files, &roots).map_err(problems)?;
     if !allow_teardown {
         let before = bundle.documents.len();
         bundle.documents.retain(|doc| {
@@ -148,6 +167,9 @@ pub(crate) fn load(
         }
     }
     bundle.validate().map_err(problems)?;
+    for note in &bundle.notes {
+        eprintln!("note: {note}");
+    }
     // Once per run, however many documents: see the versioning policy.
     if let Some(warning) = bundle.deprecation_warning() {
         eprintln!("warning: {warning}");
@@ -471,7 +493,24 @@ pub(crate) fn attach_teardowns(
         if is_teardown_file(file) {
             continue;
         }
-        let documents = match meridian_ir::parse_file(file) {
+        // Read as `load` read it: with the run's shared declarations.
+        let documents = match meridian_ir::parse_file(file).map(|mut documents| {
+            let _ = meridian_ir::definitions::apply(&bundle.definitions, &mut documents);
+            let _ = meridian_ir::composites::attach(&bundle.composites, &mut documents);
+            // An overlay is torn down as the run merged it (decision 0106);
+            // a base it extends is not run on its own, so it has none.
+            documents
+                .into_iter()
+                .filter_map(|d| {
+                    let run = bundle.documents.iter().find(|b| b.name() == d.name());
+                    if meridian_ir::extends::extends_of(&d).is_empty() {
+                        run.map(|_| d)
+                    } else {
+                        run.cloned()
+                    }
+                })
+                .collect::<Vec<_>>()
+        }) {
             Ok(documents) => documents,
             // A document that does not read was already reported by `load`.
             Err(_) => continue,
@@ -924,9 +963,10 @@ pub(crate) fn backend(state: &State) -> Result<Arc<dyn Backend>, Failure> {
         }
         return Ok(Arc::new(LocalBackend::new(&state.state_dir)));
     }
-    ExecBackend::find(&state.backend, &plugin_dirs(&state.plugins), settings)
-        .map(|found| Arc::new(found) as Arc<dyn Backend>)
-        .map_err(Failure::Message)
+    let found = ExecBackend::find(&state.backend, &plugin_dirs(&state.plugins), settings)
+        .map_err(Failure::Message)?;
+    check_helper(&state.plugins, "the state backend", found.program())?;
+    Ok(Arc::new(found) as Arc<dyn Backend>)
 }
 
 #[cfg(test)]

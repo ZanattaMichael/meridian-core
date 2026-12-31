@@ -34,13 +34,15 @@ pub fn settings() -> Vec<Setting> {
             PROGRAM_VARIABLE,
             "terraform",
             "The `terraform` program to run, when it is not on `PATH`. OpenTofu's `tofu` takes the same commands.",
-        ),
+        )
+        .runs_program()
+        .or_program(&["tofu"]),
         Setting::new(
             "args",
             ARGS_VARIABLE,
             "",
             "Extra arguments for `terraform init`, `terraform plan` and `terraform apply`, split like a shell command line: `-parallelism=4`, `-lock-timeout=30s`. The calls that read a saved plan or the outputs get none.",
-        ),
+        ).takes_arguments(),
     ]
 }
 

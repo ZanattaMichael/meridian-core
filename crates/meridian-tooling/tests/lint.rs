@@ -273,6 +273,14 @@ fn unreferenceable_id_and_unsafe_document_name() {
 }
 
 #[test]
+fn a_repeated_resources_id_is_checked_once_worked_out() {
+    let text = doc(&format!(
+        "{CLEAN}    - id: site_${{{{ each.value }}}}\n      forEach: data.sites\n      type: file\n      params:\n        path: /srv/${{{{ each.value }}}}\n        content: x\n        mode: \"0644\"\n"
+    ));
+    assert_eq!(found(&text), []);
+}
+
+#[test]
 fn unused_resource_set_host() {
     let text = doc(CLEAN).replace("    host: web01\n", "    host: web01\n    ref: network\n");
     assert_eq!(found(&text), [pair("unused-resource-set-host", "network")]);

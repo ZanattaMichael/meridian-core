@@ -113,7 +113,7 @@ fn walk(root: &'static Shape, path: &[Seg]) -> Walk {
                 match &field.ty {
                     Type::Object(next) => out.shape = Some(next),
                     Type::List(next) => list = Some(next),
-                    Type::Params | Type::StringMap => free = true,
+                    Type::Params | Type::Values | Type::StringMap => free = true,
                     Type::String | Type::Enum(_) | Type::Bool | Type::StringList => {}
                 }
             }
@@ -222,6 +222,7 @@ fn type_words(ty: &Type) -> &'static str {
         Type::List(_) => "list",
         Type::StringMap => "mapping of names to strings",
         Type::Params => "mapping",
+        Type::Values => "mapping, or an expression that gives one",
         Type::Bool => "true or false",
         Type::StringList => "list of strings",
     }
@@ -603,7 +604,7 @@ impl Completer<'_> {
                     let values: Vec<&str> = choices.iter().map(|c| c.value).collect();
                     format!("{}: ${{1|{}|}}", field.name, values.join(","))
                 }
-                Type::Object(_) | Type::Params | Type::StringMap => {
+                Type::Object(_) | Type::Params | Type::Values | Type::StringMap => {
                     format!("{}:\n  $0", field.name)
                 }
                 Type::List(item) => {
@@ -1279,7 +1280,7 @@ pub fn complete(workspace: &Workspace, catalog: &Catalog, name: &str, pos: Pos) 
         let w = walk(scope.shape, &cursor.path);
         let holds_mapping = matches!(
             w.field.map(|f| &f.ty),
-            Some(Type::Object(_) | Type::Params | Type::StringMap)
+            Some(Type::Object(_) | Type::Params | Type::Values | Type::StringMap)
         ) && w.beyond.is_empty();
         let item = matches!(cursor.path.last(), Some(Seg::Index(_))) && w.shape.is_some();
         let own_line = scope

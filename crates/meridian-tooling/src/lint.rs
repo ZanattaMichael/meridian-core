@@ -391,7 +391,10 @@ impl Ctx<'_> {
                 non_portable_runtime_condition_message(&r.runtime_when),
             );
         }
+        // A repeated resource's id is worked out per item, and the id it
+        // comes to is checked when the document is resolved.
         if !r.id.is_empty()
+            && r.for_each.is_empty()
             && !r
                 .id
                 .chars()

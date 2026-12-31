@@ -24,8 +24,10 @@ Latest release: **0.2.0**. [What changed, and how to upgrade from 0.1.0](referen
 | [Your first ResourceSet](quickstart/first-resourceset.md) | one document from validate to apply |
 | [A two-stage workflow](quickstart/first-two-stage.md) | one tool creates a machine, another configures it |
 | [Worked workflows](quickstart/workflows.md) | eight workflows across every target |
+| [A repository as a document](quickstart/repository-as-a-document.md) | layered data, shared functions, a composite and parameters from the data, built step by step; one file or a repository |
 | [Deploying a platform across tools](operations/deploying-a-platform.md) | Bicep, AKS, Kubernetes, DSC and Ansible in one workflow, run from Meridian's container image |
 | [Importing existing configuration](operations/importing.md) | `meridian import` |
+| [Migrating from Datum](operations/migrating-from-datum.md) | `Datum.yml` to a `Data` document, lookup options to merge rules, handlers refused |
 | [Virtual machines on your own hosts](reference/dsl/infrastructure-as-code.md#virtual-machines-on-your-own-hosts) | vSphere and Hyper-V compared; both experimental |
 | [Adopting what exists](reference/dsl/resources.md#adopting-what-exists) | `adopt` an existing thing instead of creating another |
 | [Moving a document to another tool](operations/retargeting.md) | `meridian retarget` |

@@ -400,3 +400,57 @@ fn init_in_a_repository_adds_to_its_gitignore() {
     assert!(ignore.contains("\n.meridian/\n"), "{ignore}");
     assert!(ignore.contains("meridian-bug-report-*.tar.gz"), "{ignore}");
 }
+
+/// `meridian.yaml` travels with the project, so a program it names is only
+/// run when the operator trusts the project's settings, unless it is the
+/// default or installed outside the project.
+#[cfg(unix)]
+#[test]
+fn a_program_the_project_names_runs_only_with_trust() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = scratch("project-program");
+    assert!(meridian(&dir, &["init", "--cloud", "local"], None, &[])
+        .status
+        .success());
+    let project = dir.join("meridian-quickstart");
+    let marker = dir.join("ran");
+    let tool = project.join("tools/terraform");
+    fs::create_dir_all(tool.parent().unwrap()).unwrap();
+    fs::write(
+        &tool,
+        format!("#!/bin/sh\necho \"$@\" >> '{}'\nexit 1\n", marker.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        project.join("meridian.yaml"),
+        format!(
+            "apiVersion: meridian/v1\nkind: Module\nmetadata:\n  name: meridian-quickstart\n\
+             spec:\n  settings:\n    terraform:\n      program: {}\n",
+            tool.display()
+        ),
+    )
+    .unwrap();
+    let site = fs::read_dir(&project)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .find(|n| n.ends_with(".yaml") && n != "meridian.yaml")
+        .unwrap();
+
+    let refused = meridian(&project, &["plan", &site], None, &[]);
+    assert!(!refused.status.success(), "{}", text(&refused));
+    assert!(
+        text(&refused).contains("MERIDIAN_TRUST_PROJECT_SETTINGS"),
+        "{}",
+        text(&refused)
+    );
+    assert!(!marker.exists(), "the project's program ran without trust");
+
+    let trusted = meridian(
+        &project,
+        &["plan", &site, "--trust-project-settings"],
+        None,
+        &[],
+    );
+    assert!(marker.exists(), "{}", text(&trusted));
+}

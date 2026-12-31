@@ -158,6 +158,9 @@ fn run() -> ExitCode {
             state_dir,
             portable,
         } => load(&files, &state_dir, false).and_then(|bundle| validate(&bundle, portable)),
+        Command::Describe { files, state_dir } => {
+            load(&files, &state_dir, false).and_then(|bundle| commands::describe::describe(&bundle))
+        }
         Command::Module { command, state_dir } => module(command, &state_dir),
         Command::Secret {
             command: SecretCommand::Check { files, state_dir },

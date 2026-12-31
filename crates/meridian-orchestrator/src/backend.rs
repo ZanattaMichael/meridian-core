@@ -378,6 +378,11 @@ impl ExecBackend {
     }
 
     /// The environment variable a setting arrives in.
+    /// The program the backend runs.
+    pub fn program(&self) -> &std::path::Path {
+        &self.program
+    }
+
     pub fn setting_variable(setting: &str) -> String {
         let name: String = setting
             .chars()

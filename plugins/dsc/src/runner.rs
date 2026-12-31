@@ -53,13 +53,13 @@ pub fn settings() -> Vec<Setting> {
             PROGRAM_VARIABLE,
             "pwsh",
             "The PowerShell program, when it is not `pwsh` on `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "module",
             MODULE_VARIABLE,
             "Dsc.PipelineRunner",
             "The DscPipelineRunner module to import: a name PowerShell can find, or the path of its manifest.",
-        ),
+        ).runs_program(),
     ]
 }
 

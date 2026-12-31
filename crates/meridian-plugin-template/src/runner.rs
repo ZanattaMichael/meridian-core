@@ -28,7 +28,8 @@ pub fn settings() -> Vec<Setting> {
         PROGRAM_VARIABLE,
         "filesync",
         "The `filesync` program to run, when it is not on `PATH`.",
-    )]
+    )
+    .runs_program()]
 }
 
 /// Runs a compiled manifest with `filesync`.

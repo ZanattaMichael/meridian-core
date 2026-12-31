@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 lsp-server = { workspace = true }
 lsp-types = { workspace = true }
+meridian-ir = { path = "../meridian-ir" }
 meridian-module = { path = "../meridian-module" }
 meridian-plugin-host = { path = "../meridian-plugin-host" }
 meridian-tooling = { path = "../meridian-tooling" }

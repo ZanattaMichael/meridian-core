@@ -44,7 +44,12 @@ flowchart TD
 | [Conditions](conditions.md) | `runtimeWhen` and `when` |
 | [Expressions and functions](expressions.md) | the language a `when` and an interpolation are written in: values, operators, every function, every error |
 | [Interpolation, variables and named conditions](interpolation.md) | an expression inside a value, `spec.variables`, `spec.conditions`, and what is decided in which order |
-| [Repeating resources and templates](templates.md) | `forEach`, `file()`, `template()` with `for` and `if` blocks |
+| [Shared declarations](definitions.md) | the `Definitions` document: parameters, functions, variables, conditions, secrets and credentials every document of a run reads, overriding and `final` |
+| [Overlays: `extends`](extends.md) | `spec.extends`: a document as an overlay on another, merged by resource `id` and declaration name |
+| [Composites](composites.md) | the `Composite` document: a group of resources with parameters, used as one resource with `composite:` and `with:` |
+| [Requirements](requires.md) | `spec.requires`: what a run must have, checked before anything is resolved |
+| [Parameters](parameters.md) | `spec.parameters`: typed values a document asks for, read as `param.<name>`, given with `--param`, `MERIDIAN_PARAM_<NAME>` or a `--param-file`, every check |
+| [Repeating resources and templates](templates.md) | `forEach`, `include`, `file()`, `template()` with `for` and `if` blocks |
 | [Layered data](data.md) | the `Data` document: layers least specific first and how each key merges (like Datum's `Datum.yml`), one file or a repository, `meridian explain` |
 | [Secrets](secrets.md) | `spec.secrets`: declaring a secret by where it comes from, reading it as `secret.<name>`, what an expression may do with one, and when it is fetched |
 | [Credentials](credentials.md) | `spec.credentials`: an identity declared by name and type, its secret fields, and reaching a host as one with `targetHost.credential` |
@@ -128,7 +133,7 @@ spec:
 | Field | Required | Value |
 |---|---|---|
 | `apiVersion` | yes | The version of the language the document is written in: `meridian/v1`. Anything else is refused before the rest of the document is read. See [`apiVersion`](#apiversion) |
-| `kind` | yes | `Infrastructure` or `ResourceSet` |
+| `kind` | yes | `Infrastructure` or `ResourceSet`. A run also reads [`Data`](data.md), [`Definitions`](definitions.md) and [`Composite`](composites.md) documents |
 | `metadata` | yes | see [`metadata`](#metadata) |
 | `spec` | yes | depends on the kind |
 
@@ -234,13 +239,17 @@ All comma-separated requirements, and every `-l`, must hold.
 
 | Field | Required | Value |
 |---|---|---|
-| `target` | yes | the name of the plugin that compiles and runs the document, such as `terraform`. `meridian plugins` lists what is installed |
+| `extends` | no | the `metadata.name` of a document this one is an overlay on. See [`extends`](extends.md) |
+| `target` | yes, unless `extends` gives it | the name of the plugin that compiles and runs the document, such as `terraform`. `meridian plugins` lists what is installed |
 | `targetVersion` | no | text: the version of the tool to compile for. See [`targetVersion`](#targetversion) |
 | `when` | no | a [condition](conditions.md#where-a-when-can-be-written) on the whole document. False, and the document is skipped |
+| `parameters` | no | a mapping of typed values the document asks for, read as `param.<name>`. See [parameters](parameters.md) |
+| `functions` | no | named calculations, called as `name(...)`. See [the document's own functions](expressions.md#the-documents-own-functions) |
 | `variables` | no | a mapping of named values, read as `var.<name>`. See [variables](interpolation.md#variables) |
 | `conditions` | no | a mapping of named conditions, read as `cond.<name>`. See [named conditions](interpolation.md#named-conditions) |
 | `secrets` | no | a list of secrets, each a name and where it comes from, read as `secret.<name>`. See [secrets](secrets.md) |
 | `credentials` | no | a list of credentials, each a name, a type and the type's fields, used by name. See [credentials](credentials.md) |
+| `requires` | no | what the run must have: the Meridian version, environment variables, data keys, plugins, tool versions, programs. See [requirements](requires.md) |
 | `endpoint` | no | the cloud the document is applied to and the credential it is reached as. See [`endpoint`](#endpoint) |
 | `settings` | no | a mapping of the tool's own settings for the whole document. See [`settings`](#settings) |
 | `imports` | no | a list of [imports](#imports): values handed to this document from others |
@@ -253,13 +262,17 @@ All comma-separated requirements, and every `-l`, must hold.
 
 | Field | Required | Value |
 |---|---|---|
-| `target` | yes | the plugin, such as `ansible` |
+| `extends` | no | the `metadata.name` of a document this one is an overlay on. See [`extends`](extends.md) |
+| `target` | yes, unless `extends` gives it | the plugin, such as `ansible` |
 | `targetVersion` | no | text: the version of the tool to compile for. See [`targetVersion`](#targetversion) |
 | `when` | no | a [condition](conditions.md#where-a-when-can-be-written) on the whole document. False, and the document is skipped |
+| `parameters` | no | a mapping of typed values the document asks for, read as `param.<name>`. See [parameters](parameters.md) |
+| `functions` | no | named calculations, called as `name(...)`. See [the document's own functions](expressions.md#the-documents-own-functions) |
 | `variables` | no | a mapping of named values, read as `var.<name>`. See [variables](interpolation.md#variables) |
 | `conditions` | no | a mapping of named conditions, read as `cond.<name>`. See [named conditions](interpolation.md#named-conditions) |
 | `secrets` | no | a list of secrets, each a name and where it comes from, read as `secret.<name>`. See [secrets](secrets.md) |
 | `credentials` | no | a list of credentials, each a name, a type and the type's fields, used by name. See [credentials](credentials.md) |
+| `requires` | no | what the run must have: the Meridian version, environment variables, data keys, plugins, tool versions, programs. See [requirements](requires.md) |
 | `targetHost` | yes, to compile | the machine, and the credential it is reached as. See [`targetHost`](#targethost) |
 | `endpoint` | no | the cloud the document is applied to and the credential it is reached as, for a target that reaches no host. See [`endpoint`](#endpoint) |
 | `settings` | no | a mapping of the tool's own settings for the whole document. See [`settings`](#settings) |
@@ -407,12 +420,16 @@ in `targetHost.credential` or here. See
 
 | Field | Required | Value |
 |---|---|---|
-| `id` | yes | the resource's name inside the document. Unique in the document. `dependsOn`, `notifies` and `${...}` use it, and plans and errors report it |
-| `type` | yes | what kind of thing. Its meaning belongs to the [flavour](#the-meridian-language) |
+| `id` | yes, unless `include` | the resource's name inside the document. Unique in the document. `dependsOn`, `notifies` and `${...}` use it, and plans and errors report it |
+| `type` | yes, unless `composite` | what kind of thing. Its meaning belongs to the [flavour](#the-meridian-language) |
+| `composite` | no | the [`Composite`](composites.md) this resource is an instance of, in place of `type` and `params` |
+| `with` | no | an instance's values for the composite's parameters: a mapping, or one expression giving one |
+| `include` | no | an expression giving a list of resources, placed here; the entry has no other field. See [`include`](templates.md#include) |
 | `state` | no | what "as it should be" means for this type, such as `present` or `absent`. The values, and whether there are any, belong to the flavour |
 | `params` | no | a mapping: the type's settings. Free-form as far as the core is concerned; the target checks it |
 | `dependsOn` | no | a list. See [`dependsOn`](#dependson) |
 | `notifies` | no | a list. See [`notifies`](#notifies) |
+| `remove` | no | `true`, in a document that [`extends`](extends.md) another: drops the base's resource of this `id` |
 | `forEach` | no | an expression giving a list or a mapping: the resource is repeated per item, its `id` reading `each`. See [repeating resources](templates.md) |
 | `when` | no | text: a condition Meridian decides before compiling. A resource whose condition is false is left out. See [`when` and `runtimeWhen`](#when-and-runtimewhen) |
 | `runtimeWhen` | no | text, in the tool's own language. Only on targets that can check a condition while applying |

@@ -102,7 +102,7 @@ pub use schemas::{version_in, SchemaExport, SchemaRequest, SchemaSource};
 pub use secrets::{holds_secret, Written};
 pub use secrets::{SecretName, Secrets};
 pub use serve::{serve, Plugin, ServeError};
-pub use settings::Setting;
+pub use settings::{Setting, SettingKind};
 pub use types::{check_adopt, check_settings, emit_checked};
 pub use types::{
     Adoption, Artifact, Capabilities, CompileError, Data, Edge, EdgeKind, Emitted, Emitter,

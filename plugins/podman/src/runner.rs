@@ -67,13 +67,13 @@ pub fn settings() -> Vec<Setting> {
             PODMAN_VARIABLE,
             "podman",
             "The `podman` program on the host, when it is not on its `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "systemctl",
             SYSTEMCTL_VARIABLE,
             "systemctl",
             "The `systemctl` program on the host.",
-        ),
+        ).runs_program(),
         Setting::new(
             "scope",
             SCOPE_VARIABLE,
@@ -91,19 +91,19 @@ pub fn settings() -> Vec<Setting> {
             QUADLET_VARIABLE,
             "",
             "Where Quadlet's generator is on the host, when it is not in one of the places distributions put it.",
-        ),
+        ).runs_program(),
         Setting::new(
             "ssh",
             SSH_VARIABLE,
             "ssh",
             "The `ssh` program used to reach another host.",
-        ),
+        ).runs_program(),
         Setting::new(
             "ssh-args",
             SSH_ARGS_VARIABLE,
             "",
             "Extra arguments for every `ssh`, split like a shell command line: which user, which key, which port. For example `-l deploy -i ~/.ssh/deploy`.",
-        ),
+        ).takes_arguments(),
     ];
     declared.extend(meridian_sdk::agent::settings());
     declared

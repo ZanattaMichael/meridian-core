@@ -15,6 +15,9 @@ use crate::{Expr, Scope, Template};
 /// The largest file `file()` or `template()` reads.
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
+/// The most text one template may render.
+pub const MAX_TEMPLATE_OUTPUT: usize = 16 * 1024 * 1024;
+
 /// How deep one template may call another.
 pub const MAX_TEMPLATE_DEPTH: usize = 8;
 
@@ -211,6 +214,11 @@ fn render(pieces: &[Piece], scope: &Scope, path: &str, out: &mut String) -> Resu
     for piece in pieces {
         match piece {
             Piece::Line(n, line) => {
+                if out.len() > MAX_TEMPLATE_OUTPUT {
+                    return Err(format!(
+                        "{path}:{n}: the template renders more than {MAX_TEMPLATE_OUTPUT} bytes"
+                    ));
+                }
                 let template = Template::parse(line).map_err(|e| format!("{path}:{n}: {e}"))?;
                 match template
                     .eval(scope)
@@ -320,5 +328,10 @@ pub(crate) fn template(scope: &Scope, path: &str, vars: Option<&Value>) -> Resul
     }
     let mut out = String::new();
     render(&pieces, &inner, path, &mut out)?;
+    if out.len() > MAX_TEMPLATE_OUTPUT {
+        return Err(format!(
+            "template({path:?}): the template renders more than {MAX_TEMPLATE_OUTPUT} bytes"
+        ));
+    }
     Ok(out)
 }

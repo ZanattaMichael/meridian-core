@@ -67,13 +67,13 @@ pub fn settings() -> Vec<Setting> {
             PUPPET_VARIABLE,
             "puppet",
             "The `puppet` program, when it is not on `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "bolt",
             BOLT_VARIABLE,
             "bolt",
             "The `bolt` program, when it is not on `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "transport",
             TRANSPORT_VARIABLE,
@@ -85,7 +85,7 @@ pub fn settings() -> Vec<Setting> {
             ARGS_VARIABLE,
             "",
             "Extra arguments for every run, split like a shell command line.",
-        ),
+        ).takes_arguments(),
     ];
     declared.extend(meridian_sdk::agent::settings());
     declared

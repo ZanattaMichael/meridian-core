@@ -116,4 +116,13 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [A Data document lays out the layers and how each key merges](0096-a-data-document-lays-out-the-layers-and-how-each-key-merges.md) | Language | proposed |
 | [Merge rules reach any path](0097-merge-rules-reach-any-path.md) | Language | proposed |
 | [forEach and file templates](0098-foreach-and-file-templates.md) | Language | proposed |
-| [A `force` lets an absent mount remove its point, when it is empty](0099-a-force-lets-an-absent-mount-remove-its-point-when-it-is-empty.md) | Language | proposed |
+| [Parameters and functions](0099-parameters-and-functions.md) | Language | proposed |
+| [Definitions, `final` and requirements](0100-definitions-and-final.md) | Language | proposed |
+| [Composites](0101-composites.md) | Language | proposed |
+| [A project chooses what runs only when trusted](0102-a-project-chooses-what-runs-only-when-trusted.md) | Plugins | proposed |
+| [Composites and functions a module ships](0103-module-composites-and-functions.md) | Language, modules | proposed |
+| [`include`](0104-include.md) | Language | proposed |
+| [Data layers: several files, globs and `when`](0105-layer-paths-globs-and-when.md) | Data | proposed |
+| [`extends`: one document as an overlay on another](0106-extends.md) | Language | proposed |
+| [Parameters looked up in the data](0107-parameters-looked-up-in-data.md) | Language, data | proposed |
+| [A `force` lets an absent mount remove its point, when it is empty](0108-a-force-lets-an-absent-mount-remove-its-point-when-it-is-empty.md) | Language | proposed |

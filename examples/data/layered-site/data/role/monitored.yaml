@@ -1,0 +1,2 @@
+# A role every machine of this site has.
+packages: [node-exporter]

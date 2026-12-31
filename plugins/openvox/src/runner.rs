@@ -38,13 +38,13 @@ pub fn settings() -> Vec<Setting> {
             OPENVOX_VARIABLE,
             "",
             "OpenVox's `puppet` program, when it is not on `PATH` or in the places the OpenVox packages install it.",
-        ),
+        ).runs_program(),
         Setting::new(
             "openbolt",
             OPENBOLT_VARIABLE,
             "",
             "OpenBolt's `bolt` program, when it is not on `PATH` or in the places the OpenBolt packages install it.",
-        ),
+        ).runs_program(),
         Setting::new(
             "transport",
             TRANSPORT_VARIABLE,
@@ -56,7 +56,7 @@ pub fn settings() -> Vec<Setting> {
             ARGS_VARIABLE,
             "",
             "Extra arguments for every run, split like a shell command line.",
-        ),
+        ).takes_arguments(),
         Setting::new(
             "verify",
             VERIFY_VARIABLE,

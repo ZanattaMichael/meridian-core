@@ -71,6 +71,8 @@ pub enum Type {
     StringMap,
     /// A free-form mapping. Its keys belong to the target, not the language.
     Params,
+    /// A free-form mapping, or one expression that gives one.
+    Values,
 }
 
 /// One value an [`Type::Enum`] field accepts.
@@ -318,16 +320,41 @@ pub const RESOURCE: Shape = Shape {
     fields: &[
         text(
             "id",
-            true,
+            false,
             Role::ResourceId,
             "The resource's name within the document. `dependsOn`, `notifies` and \
-             `${id.param}` references use it, so it must be unique.",
+             `${id.param}` references use it, so it must be unique. Required, unless the \
+             entry is an `include`.",
         ),
         text(
             "type",
-            true,
+            false,
             Role::ResourceType,
-            "What kind of thing the resource is. The target decides which types exist.",
+            "What kind of thing the resource is. The target decides which types exist. \
+             Required, unless the resource is an instance of a `composite`.",
+        ),
+        text(
+            "composite",
+            false,
+            Role::None,
+            "The `Composite` document this resource is an instance of, in place of `type` \
+             and `params`. Its resources are named `<id>_<their id>`.",
+        ),
+        Field {
+            name: "with",
+            doc: "An instance's values for the composite's parameters: a mapping, or one \
+                  expression that gives one, such as `${{ each.value }}`.",
+            required: false,
+            ty: Type::Values,
+            role: Role::None,
+        },
+        text(
+            "include",
+            false,
+            Role::Condition,
+            "An expression giving a list of resources, such as a call of one of the \
+             document's functions: `open_ports(data.ports)`. The entry has no other field. \
+             What it gives is placed literally.",
         ),
         text(
             "state",
@@ -389,6 +416,11 @@ pub const RESOURCE: Shape = Shape {
             ty: Type::List(&NOTIFICATION),
             role: Role::None,
         },
+        flag(
+            "remove",
+            "In a document that `extends` another: drop the base's resource of this `id`. \
+             The entry gives only `id` and `remove`.",
+        ),
     ],
 };
 
@@ -592,6 +624,10 @@ pub const SECRET: Shape = Shape {
         flag(
             "optional",
             "A secret that cannot be found is `null` instead of an error.",
+        ),
+        flag(
+            "final",
+            "In a `Definitions` document: no document may declare a secret of this name.",
         ),
         Field {
             name: "fallback",
@@ -851,6 +887,10 @@ pub const CREDENTIAL: Shape = Shape {
              `password` or `passphrase`, which is refused without it. Not best practice: \
              a key, a token or a federated login is better.",
         ),
+        flag(
+            "final",
+            "In a `Definitions` document: no document may declare a credential of this name.",
+        ),
         text(
             "certificate",
             false,
@@ -994,12 +1034,41 @@ const RESOURCES: Field = Field {
     role: Role::None,
 };
 
+const EXTENDS: Field = text(
+    "extends",
+    false,
+    Role::None,
+    "The `metadata.name` of a document of the same kind in the run that this one is an \
+     overlay on. Its resources are matched on `id`: params merge key by key, other fields \
+     given replace, `remove: true` drops one, new ids are added. A base that is extended is \
+     not run on its own.",
+);
+
 const SPEC_WHEN: Field = text(
     "when",
     false,
     Role::Condition,
     "A condition on the whole document. When it is false the document is skipped.",
 );
+
+const PARAMETERS: Field = Field {
+    name: "parameters",
+    doc: "Typed values the document asks for, given with --param, MERIDIAN_PARAM_<NAME> or \
+          a --param-file, and read as `param.<name>`. Each takes a type, a default and \
+          checks.",
+    required: false,
+    ty: Type::Params,
+    role: Role::None,
+};
+
+const FUNCTIONS: Field = Field {
+    name: "functions",
+    doc: "Named calculations, called as `name(...)` in any expression of the document. Each \
+          has `args` and a `result` expression over them, data, param and meridian.",
+    required: false,
+    ty: Type::Params,
+    role: Role::None,
+};
 
 const VARIABLES: Field = Field {
     name: "variables",
@@ -1021,9 +1090,21 @@ const SETTINGS: Field = Field {
 
 const CONDITIONS: Field = Field {
     name: "conditions",
-    doc: "Named conditions, read as `cond.<name>` by any `when` in the document.",
+    doc: "Named conditions, read as `cond.<name>` by any `when` in the document. Each is \
+          an expression, or a mapping with `value`, a `description` and `final`.",
     required: false,
-    ty: Type::StringMap,
+    ty: Type::Params,
+    role: Role::None,
+};
+
+const REQUIRES: Field = Field {
+    name: "requires",
+    doc: "What must be true of the run: `meridian` (a version range), `environment` \
+          (variables that must be set), `data` (keys that must hold a value), `plugins` \
+          (`target/<name>`), `targets` (a target's tool version range) and `tools` \
+          (programs on PATH). Checked before anything is resolved.",
+    required: false,
+    ty: Type::Params,
     role: Role::None,
 };
 
@@ -1110,13 +1191,17 @@ pub const INFRASTRUCTURE_SPEC: Shape = Shape {
     name: "InfrastructureSpec",
     doc: "What an Infrastructure document provisions, and what it hands on.",
     fields: &[
+        EXTENDS,
         TARGET,
         TARGET_VERSION,
         SPEC_WHEN,
+        PARAMETERS,
+        FUNCTIONS,
         VARIABLES,
         CONDITIONS,
         SECRETS,
         CREDENTIALS,
+        REQUIRES,
         ENDPOINT_FIELD,
         SETTINGS,
         IMPORTS,
@@ -1137,13 +1222,17 @@ pub const RESOURCE_SET_SPEC: Shape = Shape {
     name: "ResourceSetSpec",
     doc: "What a ResourceSet document configures, and where.",
     fields: &[
+        EXTENDS,
         TARGET,
         TARGET_VERSION,
         SPEC_WHEN,
+        PARAMETERS,
+        FUNCTIONS,
         VARIABLES,
         CONDITIONS,
         SECRETS,
         CREDENTIALS,
+        REQUIRES,
         Field {
             name: "targetHost",
             doc: "The host this document configures.",
@@ -1197,6 +1286,105 @@ pub const RESOURCE_SET: Shape = Shape {
             doc: "What the document configures.",
             required: true,
             ty: Type::Object(&RESOURCE_SET_SPEC),
+            role: Role::None,
+        },
+    ],
+};
+
+/// `spec` of a `kind: Definitions` document (decision 0100).
+pub const DEFINITIONS_SPEC: Shape = Shape {
+    name: "DefinitionsSpec",
+    doc: "Declarations every document of the run shares. A document's own declaration of \
+          a name is used over one here, unless this one is `final`.",
+    fields: &[
+        PARAMETERS,
+        FUNCTIONS,
+        VARIABLES,
+        CONDITIONS,
+        SECRETS,
+        CREDENTIALS,
+        REQUIRES,
+    ],
+};
+
+/// `spec` of a `kind: Composite` document (issue 448 part 5).
+pub const COMPOSITE_SPEC: Shape = Shape {
+    name: "CompositeSpec",
+    doc: "A named group of resources with parameters, used inside a document as one \
+          resource. It reads only its parameters, its own functions and `meridian`.",
+    fields: &[
+        Field {
+            name: "targets",
+            doc: "The targets the composite can be used with. Left out, any.",
+            required: false,
+            ty: Type::StringList,
+            role: Role::None,
+        },
+        PARAMETERS,
+        FUNCTIONS,
+        RESOURCES,
+    ],
+};
+
+/// The values `kind` takes in a `Composite` document.
+pub const COMPOSITE_KINDS: &[Choice] = &[choice(
+    "Composite",
+    "A named group of resources with parameters, used in a document as one resource with \
+     `composite:` and `with:`.",
+)];
+
+/// A whole `kind: Composite` document. It is not a [`Kind`]: it is used by
+/// the documents of the run, and compiles nothing on its own.
+pub const COMPOSITE: Shape = Shape {
+    name: "Composite",
+    doc: "A named group of resources with parameters.",
+    fields: &[
+        API_VERSION,
+        Field {
+            name: "kind",
+            doc: "`Composite`.",
+            required: true,
+            ty: Type::Enum(COMPOSITE_KINDS),
+            role: Role::None,
+        },
+        METADATA_FIELD,
+        Field {
+            name: "spec",
+            doc: "The composite's parameters and resources.",
+            required: true,
+            ty: Type::Object(&COMPOSITE_SPEC),
+            role: Role::None,
+        },
+    ],
+};
+
+/// The values `kind` takes in a `Definitions` document.
+pub const DEFINITIONS_KINDS: &[Choice] = &[choice(
+    "Definitions",
+    "Declarations every document of the run shares: parameters, functions, variables, \
+     conditions, secrets and credentials.",
+)];
+
+/// A whole `kind: Definitions` document. It is not a [`Kind`]: it makes
+/// nothing, and its declarations are read into every document of the run.
+pub const DEFINITIONS: Shape = Shape {
+    name: "Definitions",
+    doc: "Declarations every document of the run shares.",
+    fields: &[
+        API_VERSION,
+        Field {
+            name: "kind",
+            doc: "`Definitions`.",
+            required: true,
+            ty: Type::Enum(DEFINITIONS_KINDS),
+            role: Role::None,
+        },
+        METADATA_FIELD,
+        Field {
+            name: "spec",
+            doc: "The shared declarations.",
+            required: true,
+            ty: Type::Object(&DEFINITIONS_SPEC),
             role: Role::None,
         },
     ],

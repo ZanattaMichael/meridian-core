@@ -53,8 +53,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use meridian_sdk::rules::{self, Rule};
 use meridian_sdk::{
-    Adoption, Artifact, Capabilities, Category, CompileError, Data, Emitted, Emitter, Position,
-    Resource, ResourceGraph, SshTakes,
+    Adoption, Artifact, Capabilities, Category, CompileError, Data, Emitted, Emitter, PlacedEscape,
+    Position, Resource, ResourceGraph, SshTakes,
 };
 
 /// What `ssh` can take of the credential a document reaches its host as:
@@ -295,6 +295,22 @@ impl Emitter for Podman {
             narrow_resource: false,
             adopt: Adoption::None,
         }
+    }
+
+    /// systemd expands `%h` specifiers and `$VAR` variables in what Quadlet
+    /// hands it, and splits an unbraced `$VAR` into words, so a value placed
+    /// from data could read the service's environment or add arguments to
+    /// `podman run`. Each `%` and `$` of a placed value is doubled, which
+    /// systemd reads back as the character. Meridian's own escape, `$${`,
+    /// is the text `${` to this plugin, so it gets one more `$` for systemd.
+    /// What the author wrote is untouched, so `HostName: web-%H` still
+    /// expands.
+    fn placed_text(&self) -> Vec<PlacedEscape> {
+        vec![
+            PlacedEscape::anywhere("$${", "$$${"),
+            PlacedEscape::anywhere("$", "$$"),
+            PlacedEscape::anywhere("%", "%%"),
+        ]
     }
 
     fn category(&self) -> Category {

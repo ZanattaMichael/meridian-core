@@ -66,12 +66,19 @@ jobs:
           nomad version
 
       # A dev agent is a server and a client in one, with nothing kept. The
-      # test's jobs use raw_exec, so they need no container runtime.
+      # test's jobs use raw_exec, so they need no container runtime. Cloud
+      # fingerprints are off: a runner's metadata endpoint can time out, and
+      # Nomad then refuses to start.
       - name: Start a dev agent
         run: |
           cat > "$RUNNER_TEMP/dev.hcl" <<'HCL'
           plugin "raw_exec" {
             config { enabled = true }
+          }
+          client {
+            options = {
+              "fingerprint.denylist" = "env_aws,env_gce,env_azure,env_digitalocean"
+            }
           }
           HCL
           nohup nomad agent -dev -bind 127.0.0.1 -config "$RUNNER_TEMP/dev.hcl" > "$RUNNER_TEMP/agent.log" 2>&1 &

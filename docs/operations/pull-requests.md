@@ -142,6 +142,12 @@ tree and applied behind the environment's approval. With a
 
 The comment is the `--report markdown` output, with no values.
 
+A pull request's plan runs what its branch holds, such as a document's `exec` secret
+provider, as the plan job's identity. Give that job a read-only cloud identity, keep
+the apply identity in the environment, and leave `MERIDIAN_TRUST_PROJECT_SETTINGS`
+unset so the branch's `meridian.yaml` cannot choose the
+[programs a target runs](../reference/plugin-settings.md).
+
 ## GitLab CI
 
 Not executed in CI. The plan job keeps the file and report as artifacts; a manual apply job

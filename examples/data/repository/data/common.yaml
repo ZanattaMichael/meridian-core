@@ -1,0 +1,3 @@
+domain: example.internal
+packages: [nginx, curl]
+sites: [shop]

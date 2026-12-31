@@ -1,0 +1,23 @@
+# A document's parameters looked up in the data under its name (decision 0107).
+#
+#   meridian compile examples/language/parameters-from-data.yaml \
+#     --data examples/language/parameters-from-data.data.yaml
+#
+# `data.webserver.port` gives `port`; `tls` keeps its default. `--param port=9000`
+# wins over the data, and the data over the default.
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: webserver
+spec:
+  target: ansible
+  parameters:
+    port: {type: integer, default: 80, min: 1, max: 65535}
+    tls: {type: bool, default: false}
+  targetHost: {from: inline, host: web1}
+  resources:
+    - id: conf
+      type: file
+      params:
+        path: /etc/nginx/conf.d/site.conf
+        content: "listen ${{ param.port }}; tls ${{ param.tls }};"

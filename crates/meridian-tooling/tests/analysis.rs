@@ -86,25 +86,33 @@ fn fields_come_from_the_language_and_leave_out_what_is_already_there() {
     assert_eq!(
         labels(&format!("{HEAD}      |")),
         [
+            "composite",
+            "with",
+            "include",
             "state",
             "forEach",
             "when",
             "runtimeWhen",
             "adopt",
             "dependsOn",
-            "notifies"
+            "notifies",
+            "remove"
         ]
     );
     assert_eq!(
         labels("kind: ResourceSet\nspec:\n  |"),
         [
+            "extends",
             "target",
             "targetVersion",
             "when",
+            "parameters",
+            "functions",
             "variables",
             "conditions",
             "secrets",
             "credentials",
+            "requires",
             "targetHost",
             "endpoint",
             "settings",
@@ -115,13 +123,17 @@ fn fields_come_from_the_language_and_leave_out_what_is_already_there() {
     assert_eq!(
         labels("kind: Infrastructure\nspec:\n  |"),
         [
+            "extends",
             "target",
             "targetVersion",
             "when",
+            "parameters",
+            "functions",
             "variables",
             "conditions",
             "secrets",
             "credentials",
+            "requires",
             "endpoint",
             "settings",
             "imports",
@@ -132,13 +144,17 @@ fn fields_come_from_the_language_and_leave_out_what_is_already_there() {
     assert_eq!(
         labels("kind: ResourceSet\nspec:\n  tar|"),
         [
+            "extends",
             "target",
             "targetVersion",
             "when",
+            "parameters",
+            "functions",
             "variables",
             "conditions",
             "secrets",
             "credentials",
+            "requires",
             "targetHost",
             "endpoint",
             "settings",
@@ -558,6 +574,7 @@ fn secrets_and_what_a_condition_can_read_are_offered() {
             "allowWideMode",
             "keepTrailingNewline",
             "optional",
+            "final",
             "fallback"
         ]
     );

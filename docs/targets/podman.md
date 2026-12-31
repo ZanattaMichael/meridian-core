@@ -222,6 +222,9 @@ Tested against a stand-in `podman` (`plugins/podman/tests/run.rs`) and real Podm
 
 - **Strings and lists** are expanded by systemd (`HostName: web-%H`).
 - **Map values** are literal: `Environment: {PASSWORD: "50%off$now"}` is escaped for systemd.
+  `%%` and `$$` in a map value also mean one `%` and one `$`.
+- **A value placed from data** (`${{ data.x }}`, a layer, `--set`) is always literal, in a
+  string, a list or a map: each `%` and `$` in it is doubled for systemd.
 
 `${...}` in a document is a Meridian reference (below). To hand `${HOME}` to systemd as
 written, escape it as `$${HOME}`.

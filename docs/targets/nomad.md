@@ -68,6 +68,13 @@ Durations are integers of nanoseconds, as in Nomad's API (`MinHealthyTime: 10000
 `Templates`): Nomad restarts or signals the task when the rendered template changes. It is
 not a Meridian notify.
 
+A template body (`EmbeddedTmpl`) is a consul-template, which reads Nomad Variables, Vault and
+Consul as the task. A `{{` that a value placed from data (`${{ data.x }}`, a layer, `--set`)
+brings into a body is written as `{{ "{{" }}`, which renders back as `{{`, so data cannot add
+an expression to a template. A template that sets its own `LeftDelim` reads that, not `{{`:
+keep its delimiters out of data. Nomad's own `${NOMAD_...}` names have no escape; they read the
+task's environment and node attributes and run nothing.
+
 ## References
 
 In `params`, a reference is settled when compiling, from what the document declares:
