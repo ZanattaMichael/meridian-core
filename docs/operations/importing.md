@@ -196,7 +196,7 @@ meaning**:
 ## From a live estate
 
 `--from-cloud azure --scope GROUP` reads what exists in an Azure resource group, instead of
-files, and writes one `bicep` document that adopts it ([decision 0116](../decisions/0116-import-from-a-live-cloud-reads-the-clouds-apis.md)).
+files, and writes one `bicep` document that adopts it ([decision 0117](../decisions/0117-import-from-a-live-cloud-reads-the-clouds-apis.md)).
 
 ```
 meridian import --from-cloud azure --scope web-prod -o imported

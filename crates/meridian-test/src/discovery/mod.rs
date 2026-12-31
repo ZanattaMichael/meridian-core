@@ -418,7 +418,7 @@ fn ask_gcp(
 }
 
 /// The transport every provider uses: `meridian-cloud`'s, shared with
-/// `meridian import --from-cloud` (decision 0116).
+/// `meridian import --from-cloud` (decision 0117).
 pub(crate) use meridian_cloud::http;
 
 #[cfg(test)]

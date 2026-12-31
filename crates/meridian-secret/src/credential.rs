@@ -15,7 +15,7 @@ use crate::{FetchError, SecretValue, Source};
 /// The credential types that can be resolved outside a run: the ones a
 /// project's manifest may declare. The language takes every type of
 /// [`credential_types`]. The three cloud types are here for the cloud
-/// readers, such as `meridian import --from-cloud` (decision 0116).
+/// readers, such as `meridian import --from-cloud` (decision 0117).
 pub const CREDENTIAL_TYPES: &[&str] = &[
     "aws",
     "azure",

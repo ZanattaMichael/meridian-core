@@ -1,5 +1,5 @@
 //! A resource group as Resource Graph reports it, written as one `bicep`
-//! document (decision 0116).
+//! document (decision 0117).
 //!
 //! Each row becomes one resource that takes over what exists: `adopt` is the
 //! row's ARM id. A virtual network whose subnets say nothing beyond an

@@ -233,7 +233,7 @@ sweep cannot find the group itself.
 
 The readers' transport is the `meridian-cloud` crate, shared with
 [`import --from-cloud`](importing.md#from-a-live-estate); the deletes are the lab's own
-([decision 0116](../decisions/0116-import-from-a-live-cloud-reads-the-clouds-apis.md)).
+([decision 0117](../decisions/0117-import-from-a-live-cloud-reads-the-clouds-apis.md)).
 
 The credential is the one the job already holds in its environment, and Meridian stores
 nothing: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (`AWS_REGION` or

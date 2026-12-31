@@ -1,5 +1,5 @@
 //! `meridian import --from-cloud`: what exists in a cloud in, a document
-//! that adopts it out (decision 0116).
+//! that adopts it out (decision 0117).
 //!
 //! The cloud is read by Meridian itself, through `meridian-cloud`'s
 //! read-only reader, with a credential the project declares in

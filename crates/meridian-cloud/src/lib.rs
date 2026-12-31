@@ -1,4 +1,4 @@
-//! Meridian's own clients for the clouds' APIs (decision 0116).
+//! Meridian's own clients for the clouds' APIs (decision 0117).
 //!
 //! Two commands read a cloud directly rather than through a plugin:
 //! `meridian lab sweep --by-tag` finds a lost lab's resources by their tags
