@@ -172,9 +172,12 @@ fn endpoint(name: &str) -> Result<Option<String>, Failure> {
 
 /// Whether `url`'s host is this machine.
 fn loopback(url: &str) -> bool {
-    let Some((_, rest)) = url.split_once("://") else {
+    let Some((scheme, rest)) = url.split_once("://") else {
         return false;
     };
+    if !matches!(scheme, "http" | "https") {
+        return false;
+    }
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
     if authority.contains('@') {
         return false;
@@ -291,6 +294,7 @@ mod tests {
             "http://127.0.0.1.evil.example/",
             "http://user@evil.example",
             "http://localhost@evil.example/",
+            "ftp://localhost/",
             "127.0.0.1",
         ] {
             assert!(!loopback(bad), "{bad}");

@@ -361,6 +361,24 @@ mod tests {
     }
 
     #[test]
+    fn an_adopted_resource_says_what_it_takes_over() {
+        let mut taken = resource("ip", "address");
+        taken.adopt = "/subscriptions/s/resourceGroups/g/providers/X/y/ip".to_owned();
+        let document = ImportedDocument {
+            name: "net".to_owned(),
+            target: "bicep".to_owned(),
+            resources: vec![taken, resource("other", "address")],
+            ..ImportedDocument::default()
+        };
+        let (text, _) = render(&document, &[], "the test source");
+        assert_eq!(text.matches("adopt:").count(), 1, "{text}");
+        assert!(
+            text.contains("adopt: /subscriptions/s/resourceGroups/g/providers/X/y/ip"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn settings_are_written_under_spec_before_the_resources() {
         let document = ImportedDocument {
             kind: DocumentKind::ResourceSet,

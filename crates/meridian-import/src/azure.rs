@@ -507,7 +507,8 @@ fn adopted(
         id: symbol.to_owned(),
         r#type: r#type.to_owned(),
         params,
-        adopt: arm_id.to_owned(),
+        // An id is the cloud's data: a `${` in it is literal.
+        adopt: arm_id.replace("${", "$${"),
         origin: arm_id.to_owned(),
         ..ImportedResource::default()
     }
@@ -656,6 +657,22 @@ mod tests {
         assert_eq!(imported.documents[0].resources.len(), 1);
         assert_eq!(imported.needing_attention(), 1);
         assert!(imported.notes[0].msg.contains("no API version"));
+    }
+
+    #[test]
+    fn an_adopted_id_is_literal() {
+        let imported = import(&[json!({
+            "id": format!("{RG}/providers/Microsoft.Network/publicIPAddresses/a${{b}}"),
+            "name": "a${b}",
+            "type": "microsoft.network/publicipaddresses",
+            "properties": {}
+        })]);
+        let ip = &imported.documents[0].resources[1];
+        assert!(
+            ip.adopt.ends_with("/publicIPAddresses/a$${b}"),
+            "{}",
+            ip.adopt
+        );
     }
 
     #[test]

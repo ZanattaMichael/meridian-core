@@ -1906,6 +1906,36 @@ mod tests {
     }
 
     #[test]
+    fn an_imported_resources_adopt_crosses_the_wire_and_none_stays_none() {
+        let imported = Imported {
+            documents: vec![ImportedDocument {
+                name: "net".to_owned(),
+                resources: vec![
+                    ImportedResource {
+                        id: "ip".to_owned(),
+                        r#type: "address".to_owned(),
+                        adopt: "/subscriptions/s/x/ip".to_owned(),
+                        ..ImportedResource::default()
+                    },
+                    ImportedResource {
+                        id: "other".to_owned(),
+                        r#type: "address".to_owned(),
+                        ..ImportedResource::default()
+                    },
+                ],
+                ..ImportedDocument::default()
+            }],
+            notes: Vec::new(),
+        };
+        let back = import_response_from_wire(import_response(Ok(imported)))
+            .unwrap()
+            .unwrap();
+        let resources = &back.documents[0].resources;
+        assert_eq!(resources[0].adopt, "/subscriptions/s/x/ip");
+        assert_eq!(resources[1].adopt, "");
+    }
+
+    #[test]
     fn an_import_name_crosses_the_wire_and_an_empty_list_is_no_bytes() {
         let graph = ResourceGraph {
             name: "web".to_owned(),

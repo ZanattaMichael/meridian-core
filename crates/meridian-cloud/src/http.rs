@@ -21,6 +21,20 @@ pub fn agent() -> ureq::Agent {
         .into()
 }
 
+/// [`agent`] that never goes through a proxy, whatever the environment says:
+/// for the instance metadata service, which a proxy cannot reach, and for an
+/// endpoint a test moved to this machine, which must not leave it.
+pub fn direct_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(TIMEOUT))
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .user_agent(concat!("meridian/", env!("CARGO_PKG_VERSION")))
+        .proxy(None)
+        .build()
+        .into()
+}
+
 /// Sends one request and returns its status and its body as text, whatever
 /// the status.
 pub fn call(

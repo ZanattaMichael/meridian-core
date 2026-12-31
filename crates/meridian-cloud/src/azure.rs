@@ -46,7 +46,10 @@ impl Default for Endpoints {
 impl Endpoints {
     fn token_url(&self, tenant_id: &str) -> String {
         self.login.clone().unwrap_or_else(|| {
-            format!("https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token")
+            format!(
+                "https://login.microsoftonline.com/{}/oauth2/v2.0/token",
+                http::encode(tenant_id)
+            )
         })
     }
 }
@@ -108,8 +111,10 @@ pub fn token(agent: &ureq::Agent, endpoints: &Endpoints, login: &Login) -> Resul
             if let Some(id) = client_id {
                 url.push_str(&format!("&client_id={}", http::encode(id)));
             }
+            // The metadata service is on the machine's own link: a proxy
+            // would answer for another machine, or not at all.
             http::call(
-                agent,
+                &http::direct_agent(),
                 "GET",
                 &url,
                 &[("metadata".to_owned(), "true".to_owned())],
@@ -336,7 +341,12 @@ impl Reader {
                  00000000-0000-0000-0000-000000000000"
             ));
         }
-        let agent = http::agent();
+        // An endpoint a test moved is on this machine, and stays there.
+        let agent = if endpoints == Endpoints::default() {
+            http::agent()
+        } else {
+            http::direct_agent()
+        };
         let token = token(&agent, &endpoints, login)?;
         Ok(Reader {
             agent,
@@ -383,10 +393,12 @@ impl Reader {
 
     /// The registration of a provider namespace, for its API versions.
     pub fn registration(&self, namespace: &str) -> Result<Value, String> {
-        if !namespace
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '.')
-        {
+        let well_formed = namespace.starts_with(|c: char| c.is_ascii_alphabetic())
+            && !namespace.contains("..")
+            && namespace
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.');
+        if !well_formed {
             return Err(format!("{namespace:?} is not a provider namespace"));
         }
         registration(

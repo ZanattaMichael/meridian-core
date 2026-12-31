@@ -280,6 +280,40 @@ fn a_resource_group_is_written_as_a_bicep_document_that_adopts_every_resource() 
 }
 
 #[test]
+fn a_proxy_in_the_environment_does_not_carry_a_moved_endpoint_off_this_machine() {
+    let server = FakeAzure::start(groups());
+    let dir = project("import-cloud-proxy", &azure_credential("prod"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_meridian"));
+    command
+        .current_dir(&dir)
+        .args(["import", "--from-cloud", "azure", "--scope", "web"])
+        .env("MERIDIAN_ANNOTATIONS", "off")
+        .env("IMPORT_TEST_AZURE_SECRET", "s3cr3t")
+        .env(
+            "MERIDIAN_CLOUD_AZURE_LOGIN_ENDPOINT",
+            format!("{}/token", server.endpoint),
+        )
+        .env("MERIDIAN_CLOUD_AZURE_MANAGEMENT_ENDPOINT", &server.endpoint);
+    // A proxy nothing listens on: a request sent through it fails.
+    for name in [
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+    ] {
+        command.env(name, "http://127.0.0.1:9");
+    }
+    for name in ["NO_PROXY", "no_proxy"] {
+        command.env_remove(name);
+    }
+    let output = command.output().unwrap();
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(server.requests().iter().any(|r| r.path == "/token"));
+}
+
+#[test]
 fn the_import_sends_nothing_that_writes() {
     let server = FakeAzure::start(groups());
     let dir = project("import-cloud-reads", &azure_credential("prod"));
