@@ -56,6 +56,10 @@ and protocol numbers are on that page.
 - `from:` layers in a `Data` document: `from: env` with a `prefix`, or a plugin's data source
   (a new optional `DataSource` plugin service; `Plugin::with_data_source`) (issue 448,
   decision 0114).
+- `apply` destroys an instance its endpoint's data no longer assigns, once the rest of the
+  apply succeeds; `plan` names it and `apply --keep-unassigned` leaves it. A configuration
+  management document on endpoints now stores a teardown for each instance (issue 448,
+  decision 0115).
 - `spec.endpoints.assign: data.configurations`: each endpoint's data lists the documents it
   runs, as Datum's `Configurations` (issue 448 part 6, decision 0110).
 - Modules ship composites (`composites/`) and functions (`functions/`), named

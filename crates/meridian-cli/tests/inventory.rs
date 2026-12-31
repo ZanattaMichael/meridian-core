@@ -811,3 +811,113 @@ fn every_assign_mistake_is_a_plain_error() {
         );
     }
 }
+
+// Decision 0115: an instance the data no longer assigns is destroyed by the
+// next apply, unless `--keep-unassigned` leaves it.
+
+fn fake_assigned(name: &str) -> String {
+    assigned_document(name)
+        .replace("target: ansible", "target: fake")
+        .replace(
+            &format!("params: {{path: /etc/{name}, content: "),
+            "params: {content: ",
+        )
+}
+
+fn run_fake(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_meridian"))
+        .env("MERIDIAN_ANNOTATIONS", "off")
+        .env("MERIDIAN_PLUGIN_DIR", meridian_target_fake::plugin_dir())
+        .env_remove("MERIDIAN_STATE_DIR")
+        .env_remove("MERIDIAN_BACKEND")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap()
+}
+
+fn motd(dir: &Path, instance: &str) -> PathBuf {
+    dir.join(".meridian/resourceset")
+        .join(instance)
+        .join("fake/current/files/motd")
+}
+
+#[test]
+fn an_instance_the_data_stops_assigning_is_destroyed_by_the_next_apply() {
+    let dir = site(
+        "unassign",
+        &[
+            ("inventory.yaml", INVENTORY),
+            ("values.yaml", "configurations: [webserver, extra]\n"),
+            ("webserver.yaml", &fake_assigned("webserver")),
+            ("extra.yaml", &fake_assigned("extra")),
+        ],
+    );
+    let apply = |extra: &[&str]| {
+        let mut args = vec!["apply", ".", "--data", "values.yaml", "--yes"];
+        args.extend_from_slice(extra);
+        let out = run_fake(&dir, &args);
+        assert!(out.status.success(), "{}", text(&out));
+        text(&out)
+    };
+    apply(&[]);
+    for host in ["web01", "web02", "db01"] {
+        assert!(motd(&dir, &format!("extra@{host}")).is_file(), "{host}");
+    }
+
+    // web02 no longer runs `extra`; nothing has gone yet when it is planned.
+    fs::write(dir.join("values.yaml"), "configurations: [webserver]\n").unwrap();
+    let out = run_fake(&dir, &["plan", ".", "--data", "values.yaml"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(
+        text(&out).contains(
+            "note: extra@web02: its endpoint's data no longer assigns it; an apply would destroy"
+        ),
+        "{}",
+        text(&out)
+    );
+    assert!(motd(&dir, "extra@web02").is_file());
+
+    // --keep-unassigned leaves it.
+    let said = apply(&["--keep-unassigned"]);
+    assert!(!said.contains("destroys"), "{said}");
+    assert!(motd(&dir, "extra@web02").is_file());
+
+    // A plain apply destroys every instance no longer assigned, and keeps the
+    // ones still assigned.
+    let said = apply(&[]);
+    assert!(said.contains("this apply destroys"), "{said}");
+    for host in ["web01", "web02", "db01"] {
+        assert!(
+            !motd(&dir, &format!("extra@{host}")).exists(),
+            "{host}: {said}"
+        );
+        assert!(motd(&dir, &format!("webserver@{host}")).is_file(), "{host}");
+    }
+
+    // Once destroyed it is never applied, so the next apply says nothing.
+    let said = apply(&[]);
+    assert!(!said.contains("no longer assigns"), "{said}");
+}
+
+#[test]
+fn a_failed_apply_destroys_nothing_unassigned() {
+    let dir = site(
+        "unassign-failed",
+        &[
+            ("inventory.yaml", INVENTORY),
+            ("values.yaml", "configurations: [webserver, extra]\n"),
+            ("webserver.yaml", &fake_assigned("webserver")),
+            ("extra.yaml", &fake_assigned("extra")),
+        ],
+    );
+    let out = run_fake(&dir, &["apply", ".", "--data", "values.yaml", "--yes"]);
+    assert!(out.status.success(), "{}", text(&out));
+    fs::write(dir.join("values.yaml"), "configurations: [webserver]\n").unwrap();
+    // The fake tool fails at a file holding FAIL.
+    let failing = fake_assigned("webserver").replace("${{ endpoint.name }}", "FAIL");
+    fs::write(dir.join("webserver.yaml"), failing).unwrap();
+    let out = run_fake(&dir, &["apply", ".", "--data", "values.yaml", "--yes"]);
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(motd(&dir, "extra@web01").is_file(), "{}", text(&out));
+}

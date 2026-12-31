@@ -12,6 +12,10 @@ Each stage's tool runs its own destroy, so what goes is what the tool's state sa
 A destroyed stage is removed from the [run-state](../reference/state.md): `drift` then reports
 it as never applied, and a later `apply` creates it again.
 
+`apply` also destroys an instance whose endpoint's data no longer
+[assigns](../reference/dsl/inventory.md#assign) it, after the rest of the apply succeeds;
+`--keep-unassigned` leaves it.
+
 ## Order
 
 Stages run in the reverse of the apply order: ResourceSets before the Infrastructure they run

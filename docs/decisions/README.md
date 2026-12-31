@@ -129,3 +129,4 @@ the parts are, what it costs — goes under one of the three as a `###`.
 | [Data per endpoint](0109-data-per-endpoint.md) | Language | proposed |
 | [Configurations assigned from data](0110-configurations-assigned-from-data.md) | Language | proposed |
 | [Data sources](0114-data-sources.md) | Language | proposed |
+| [Teardown of instances the data no longer assigns](0115-teardown-of-unassigned-instances.md) | Language | proposed |

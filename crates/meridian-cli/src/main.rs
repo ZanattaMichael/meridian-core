@@ -217,6 +217,7 @@ fn run() -> ExitCode {
             on_failure,
             plan,
             accept_unknown,
+            keep_unassigned,
             endpoint,
             resource,
             exact,
@@ -231,6 +232,7 @@ fn run() -> ExitCode {
                     rollback_on_failure: on_failure == FailureAction::Rollback,
                     from_plan: plan.as_deref(),
                     accept_unknown,
+                    keep_unassigned,
                     narrow: narrow.as_ref(),
                     confirmed: yes,
                     ..How::default()

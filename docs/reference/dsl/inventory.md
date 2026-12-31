@@ -97,7 +97,7 @@ spec:
 | Choice | `names`, `groups` and `selector` choose first; `assign` only leaves endpoints out |
 | Key | `data.` and names of letters, digits, `_` and `-`, joined by dots |
 | Nothing assigned | a run left with no document is an error |
-| Removed | an instance the data no longer assigns is left out of the run, not torn down |
+| Removed | an instance the data no longer assigns, applied before, is destroyed by the next `apply` once everything else succeeds, with its stored [teardown](../../operations/destroying.md) where its target has one. `plan` names it. `apply --keep-unassigned` and `apply --plan` leave it |
 
 ## `endpoint.*`
 

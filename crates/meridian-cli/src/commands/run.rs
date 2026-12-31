@@ -29,6 +29,8 @@ pub(crate) struct How<'a> {
     pub(crate) confirmed: bool,
     /// `plan --endpoint/--resource/--exact` and `apply`'s
     pub(crate) narrow: Option<&'a meridian_sdk::Narrowing>,
+    /// `apply --keep-unassigned` and `plan`'s
+    pub(crate) keep_unassigned: bool,
 }
 
 /// What `apply --plan` is given, against what the plan was taken with: a
@@ -206,7 +208,7 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
         &workflow.state.state_dir,
         Some("give the run id with --run-id"),
     )?;
-    assigned(&mut bundle, &data)?;
+    let unassigned = assigned(&mut bundle, &data)?;
     check_parameters(&bundle, &given_params)?;
     if selected(&bundle, &selector, &data) == 0 {
         // Doing nothing and reporting success would read as "all applied".
@@ -214,6 +216,33 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
             "no document's labels match the selector {selector}"
         )));
     }
+    // An instance the data no longer assigns is destroyed by the apply,
+    // with the teardown stored when it was applied (decision 0115). It is
+    // read before this apply stores the new one. A plan says what would go.
+    // `apply --plan` carries out the plan and nothing else, so it leaves
+    // them, as `--keep-unassigned` does.
+    let mut unassigned = match mode {
+        Mode::Apply | Mode::Plan
+            if !how.keep_unassigned
+                && !how.destroy
+                && how.from_plan.is_none()
+                && !unassigned.is_empty() =>
+        {
+            let mut gone = meridian_ir::Bundle::new(unassigned);
+            gone.definitions = bundle.definitions.clone();
+            gone.composites = bundle.composites.clone();
+            let use_ = if mode == Mode::Apply {
+                TeardownUse::Destroy {
+                    confirmed: how.confirmed,
+                }
+            } else {
+                TeardownUse::Preview
+            };
+            attach_teardowns(&mut gone, &files, &data, use_)?;
+            Some(gone)
+        }
+        _ => None,
+    };
     if let Some(teardowns) = teardowns {
         attach_teardowns(&mut bundle, &files, &data, teardowns)?;
     }
@@ -351,6 +380,36 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
     };
     let registry = registry(&workflow.state.plugins)?;
     check_requirements(&bundle, &selector, &options.data, &registry)?;
+    // Of the unassigned instances, only those applied before have anything
+    // to destroy.
+    if let Some(gone) = unassigned.as_mut() {
+        let state =
+            meridian_orchestrator::RunState::read(options.store().as_ref()).unwrap_or_default();
+        gone.documents.retain(|d| {
+            state
+                .get(&meridian_orchestrator::StageId {
+                    kind: meridian_orchestrator::StageKind::ResourceSet,
+                    name: d.name().to_owned(),
+                })
+                .is_some()
+                && selector.matches(&d.labels().clone())
+        });
+        for d in &gone.documents {
+            let what = if mode == Mode::Apply {
+                "this apply destroys"
+            } else {
+                "an apply would destroy"
+            };
+            eprintln!(
+                "note: {}: its endpoint's data no longer assigns it; {what} what it applied \
+                 (--keep-unassigned leaves it)",
+                d.name()
+            );
+        }
+        if mode != Mode::Apply || gone.documents.is_empty() {
+            unassigned = None;
+        }
+    }
     if mode == Mode::Destroy && !how.confirmed {
         confirm_destroy(&bundle, &selector, &options.data, &files)?;
     }
@@ -372,7 +431,24 @@ pub(crate) fn orchestrate(workflow: &Workflow, mode: Mode, how: &How<'_>) -> Res
         (report, Vec::new())
     } else {
         let mut keeper = Keeper::new(&mut printer, &workflow.state.state_dir, workflow.log_limit);
-        let report = run_selected(&bundle, &registry, mode, &options, &selector, &mut keeper);
+        let mut report = run_selected(&bundle, &registry, mode, &options, &selector, &mut keeper);
+        // Once the apply did all it was asked, what the data no longer
+        // assigns is destroyed, as part of the same run's result.
+        if let Some(gone) = unassigned.as_ref().filter(|_| report.succeeded()) {
+            let removed = run_selected(
+                gone,
+                &registry,
+                Mode::Destroy,
+                &options,
+                &selector,
+                &mut keeper,
+            );
+            report.stages.extend(removed.stages);
+            report.warnings.extend(removed.warnings);
+            if report.refused.is_none() {
+                report.refused = removed.refused;
+            }
+        }
         let warnings = keeper.close();
         (report, warnings)
     };

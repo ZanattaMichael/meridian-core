@@ -322,8 +322,11 @@ pub(crate) fn instance_data(
 }
 
 /// Drops the instances whose endpoint's data does not assign them
-/// (decision 0110).
-pub(crate) fn assigned(bundle: &mut meridian_ir::Bundle, run: &Data) -> Result<(), Failure> {
+/// (decision 0110), and gives them back.
+pub(crate) fn assigned(
+    bundle: &mut meridian_ir::Bundle,
+    run: &Data,
+) -> Result<Vec<meridian_ir::Document>, Failure> {
     meridian_ir::inventory::assigned(bundle, run).map_err(Failure::Message)
 }
 
