@@ -238,10 +238,7 @@ fn default_tags_on_a_document_with_no_common_resources_are_refused() {
     );
     let err = emit(&graph_from_text("infra.yaml", &text, "bicep")).unwrap_err();
     assert_eq!(err.rule, "invalid-setting");
-    assert!(
-        err.msg
-            .contains("read only for the common infrastructure types"),
-        "{}",
-        err.msg
-    );
+    assert!(err
+        .msg
+        .contains("read only for the common infrastructure types"));
 }
