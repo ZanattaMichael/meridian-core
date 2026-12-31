@@ -162,7 +162,7 @@ Unlisted params (`unsupported-param`) and states (`unsupported-state`) are refus
 - A `mount` with `state: absent` **and `force: true`** is **one task**, the
   module's own `state: absent`: it unmounts, drops the `/etc/fstab` entry and
   removes the mount point, which the module does with `os.rmdir`, so a non-empty
-  point fails the task and stays ([decision 0099](../decisions/0099-a-force-lets-an-absent-mount-remove-its-point-when-it-is-empty.md)).
+  point fails the task and stays ([decision 0108](../decisions/0108-a-force-lets-an-absent-mount-remove-its-point-when-it-is-empty.md)).
 - `exec` with `shell: true` uses `ansible.builtin.shell`; otherwise `ansible.builtin.command`.
 - `exec` runs every play unless `creates` or `removes` is set; without them check mode skips
   it and the plan is unknown.

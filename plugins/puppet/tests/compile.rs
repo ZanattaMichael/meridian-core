@@ -603,7 +603,7 @@ fn a_mount_requires_its_mount_point() {
 /// A document that forces the mount point away gets an `exec` running
 /// `rmdir` after the mount: Puppet's `file` with `ensure => absent` does
 /// nothing on a directory without `force`, and with it deletes recursively
-/// (decision 0099).
+/// (decision 0108).
 #[test]
 fn a_forced_absent_mount_removes_the_point_with_rmdir() {
     let site = manifest(
@@ -620,4 +620,22 @@ fn a_forced_absent_mount_removes_the_point_with_rmdir() {
         assert!(squeezed.contains(line), "{line} in {site}");
     }
     assert!(!site.contains("file {"), "{site}");
+}
+
+/// The mount path is one shell word in the `exec`: Puppet runs a command
+/// holding shell metacharacters through `/bin/sh` as root, so a `'` in the
+/// path must not end the quoting and run what follows it.
+#[test]
+fn a_quote_in_a_forced_mount_path_cannot_reach_the_shell() {
+    let site = manifest(
+        "    - id: data\n      type: mount\n      state: absent\n      params:\n        path: /srv/x';reboot;'\n        force: true\n",
+    );
+    let squeezed = site.split_whitespace().collect::<Vec<_>>().join(" ");
+    for line in [
+        r#"command => "rmdir '/srv/x'\\'';reboot;'\\'''","#,
+        r#"onlyif => "test -d '/srv/x'\\'';reboot;'\\'''","#,
+    ] {
+        assert!(squeezed.contains(line), "{line} in {site}");
+    }
+    assert!(!squeezed.contains("rmdir '/srv/x';reboot"), "{site}");
 }

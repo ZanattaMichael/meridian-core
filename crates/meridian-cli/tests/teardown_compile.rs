@@ -262,7 +262,7 @@ spec:
 fn a_forced_mount_stores_a_teardown_without_the_force() {
     // `force` is accepted only with `absent`, so a document that carried it
     // already removed the mount point when it was applied, and a stored
-    // teardown never carries it (decisions 0062 and 0099). A user who wants
+    // teardown never carries it (decisions 0062 and 0108). A user who wants
     // the point gone at destroy adds `force: true` to the stored file by hand.
     let text = r#"apiVersion: meridian/v1
 kind: ResourceSet

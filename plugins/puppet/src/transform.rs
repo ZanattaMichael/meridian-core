@@ -624,7 +624,7 @@ fn mount_point(r: &Resource, d: &Declaration) -> Option<Declaration> {
 /// whatever the point holds; a path such as `/srv` may hold files the document
 /// never made. Puppet's `exec` running `rmdir` is the removal that fails on a
 /// non-empty point and leaves it, which is the shape every other target here
-/// gives `force` (decision 0099).
+/// gives `force` (decision 0108).
 fn mount_removal(r: &Resource) -> Result<Option<Declaration>, CompileError> {
     if r.r#type != "mount" || native_type(r)?.is_some() {
         return Ok(None);
@@ -637,15 +637,19 @@ fn mount_removal(r: &Resource) -> Result<Option<Declaration>, CompileError> {
         return Ok(None);
     }
     let text = |s: &str| Attr::Value(Value::String(s.to_owned()));
+    // Puppet runs a command holding shell metacharacters through `/bin/sh`,
+    // as root: the path is one shell word, so a `'` in it cannot end the
+    // quoting and run what follows.
+    let point = shell_word(&m.path);
     Ok(Some(Declaration {
         r#type: "exec".to_owned(),
         title: r.id.clone(),
         attrs: BTreeMap::from([
-            ("command".to_owned(), text(&format!("rmdir '{}'", m.path))),
+            ("command".to_owned(), text(&format!("rmdir {point}"))),
             // `rmdir` is not an absolute path, so Puppet requires the search
             // path, and a point that is already gone is not an error.
             ("path".to_owned(), text("/usr/bin:/bin:/usr/sbin:/sbin")),
-            ("onlyif".to_owned(), text(&format!("test -d '{}'", m.path))),
+            ("onlyif".to_owned(), text(&format!("test -d {point}"))),
         ]),
         require: vec![Reference {
             r#type: "mount".to_owned(),
@@ -656,6 +660,11 @@ fn mount_removal(r: &Resource) -> Result<Option<Declaration>, CompileError> {
         resource_id: r.id.clone(),
         pos: r.pos.clone(),
     }))
+}
+
+/// `text` as one word for `sh`.
+fn shell_word(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
 }
 
 /// A `packageRepository`: a yum repository is Puppet's `yumrepo`. Puppet

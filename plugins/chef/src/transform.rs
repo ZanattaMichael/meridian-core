@@ -375,7 +375,7 @@ fn mount_blocks(r: &Resource) -> Result<Vec<Block>, CompileError> {
         // `force`: the point goes too. Chef's `directory` with `[:delete]` and
         // **no** `recursive` is `Dir.delete`, which fails on a non-empty
         // directory and leaves it; `recursive true` would `rm_r` whatever the
-        // point holds, which is not what the document made (decision 0099).
+        // point holds, which is not what the document made (decision 0108).
         let point = Block {
             resource: "directory".to_owned(),
             name: m.path.clone(),

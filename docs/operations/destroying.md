@@ -68,7 +68,7 @@ then runs the target's own inverse and names what it cannot remove.
 
 A `mount` that carried `force` is stored without it: `force` is accepted only with `absent`, so
 the apply already removed the mount point, and the inverse keeps to the unmount and the
-`/etc/fstab` line ([decision 0099](../decisions/0099-a-force-lets-an-absent-mount-remove-its-point-when-it-is-empty.md)).
+`/etc/fstab` line ([decision 0108](../decisions/0108-a-force-lets-an-absent-mount-remove-its-point-when-it-is-empty.md)).
 A stored teardown never removes a mount point; a user who wants it gone at destroy adds
 `force: true` to the stored file by hand, which 0062 allows.
 

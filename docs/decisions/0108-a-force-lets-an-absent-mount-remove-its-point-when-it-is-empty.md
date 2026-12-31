@@ -35,7 +35,7 @@ type, and no plugin writes a removal of a mount point.
   |---|---|
   | ansible | one task, `ansible.posix.mount` with `state: absent`: the module unmounts, edits `/etc/fstab` and calls `os.rmdir` |
   | chef | the `mount` block (`[:umount, :disable]`), then a `directory` block with `[:delete]` and **no** `recursive`: the default is `false`, which is `Dir.delete` |
-  | puppet, openvox | the `mount` declaration (`ensure => absent`), then an `exec` running `rmdir <path>` with `onlyif => test -d <path>` and a `path` search path, requiring the mount. Puppet's `file` with `ensure => absent` cannot remove a directory at all without `force => true`, and then it is `FileUtils.rmtree` |
+  | puppet, openvox | the `mount` declaration (`ensure => absent`), then an `exec` running `rmdir <path>` with `onlyif => test -d <path>` and a `path` search path, requiring the mount. The path is quoted as one `sh` word (`'\''` for a `'`), because Puppet runs a command holding shell metacharacters through `/bin/sh` as root. Puppet's `file` with `ensure => absent` cannot remove a directory at all without `force => true`, and then it is `FileUtils.rmtree` |
   | salt | `mount.unmounted` with `persist: true`, then `file.pruned` (`file.rmdir` with `recurse: false`) requiring it, under the derived ID `remove mount point <id>`, because one state file cannot hold two states under one ID |
   | cloud-init | refused for the state it would need: it mounts on a first boot and can neither unmount nor remove |
 
