@@ -1300,3 +1300,14 @@ fn a_mount_is_an_fstab_line_mounted_at_the_end() {
     let err = refusal("    - id: data\n      type: mount\n      state: unmounted\n      params:\n        path: /srv/data\n        device: /dev/sdb1\n        fstype: ext4\n");
     assert_eq!(err.rule, "unsupported-state", "{}", err.msg);
 }
+
+/// cloud-init cannot unmount or remove anything, so a `force` on a mount is
+/// refused for the state it would need, not silently ignored
+/// (decision 0111).
+#[test]
+fn a_forced_absent_mount_is_refused_for_its_state() {
+    let err = refusal(
+        "    - id: data\n      type: mount\n      state: absent\n      params:\n        path: /srv/data\n        force: true\n",
+    );
+    assert_eq!(err.rule, "unsupported-state", "{}", err.msg);
+}
