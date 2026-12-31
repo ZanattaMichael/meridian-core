@@ -307,6 +307,12 @@ const CASES: &[Case] = &[
     ),
     case(
         "firewall",
+        "a port with protocol `any`",
+        Same,
+        with_net!("    - id: fw\n      type: firewall\n      params:\n        network: \"${net}\"\n        rules: [{protocol: any, port: \"443\", cidr: 0.0.0.0/0}]\n"),
+    ),
+    case(
+        "firewall",
         "a port range backwards",
         Same,
         with_net!("    - id: fw\n      type: firewall\n      params:\n        network: \"${net}\"\n        rules: [{port: 9000-8000, cidr: 0.0.0.0/0}]\n"),
