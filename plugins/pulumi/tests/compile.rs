@@ -785,6 +785,22 @@ fn a_gcp_disk_store_and_record_are_the_gcp_types() {
 }
 
 #[test]
+fn a_gcp_vm_a_disk_attaches_to_ignores_its_attached_disks() {
+    let vm = format!(
+        "{GCP}{NET}    - id: s\n      type: subnet\n      params: {{network: \"${{net}}\", cidr: 10.0.1.0/24}}\n    - id: vm\n      type: vm\n      params: {{subnet: \"${{s}}\", size: e2-small, image: my-image}}\n"
+    );
+    assert!(!program(&vm).contains("ignoreChanges"));
+    let text = program(&format!(
+        "{vm}    - id: data\n      type: disk\n      params: {{vm: \"${{vm}}\", sizeGb: 20}}\n"
+    ));
+    assert!(text.contains("type: gcp:compute:AttachedDisk"), "{text}");
+    assert!(
+        text.contains("options:\n      ignoreChanges:\n        - attachedDisks"),
+        "{text}"
+    );
+}
+
+#[test]
 fn what_google_cloud_has_no_place_for_is_refused() {
     for (resources, param) in [
         (
@@ -827,4 +843,23 @@ fn a_gcp_secret_key_is_joined_to_its_user_by_reference() {
         "{text}"
     );
     assert!(!text.contains("placeholder"), "{text}");
+}
+
+#[test]
+fn default_tags_reach_every_common_resource_and_its_own_tags_win() {
+    let text = program(
+        "  settings:\n    cloud: aws\n    tags: {owner: platform, env: prod}\n  resources:\n    - id: net\n      type: network\n      params: {cidr: 10.0.0.0/16, tags: {env: test}}\n    - id: ip\n      type: address\n",
+    );
+    assert_eq!(text.matches("owner: platform").count(), 2, "{text}");
+    assert_eq!(text.matches("env: test").count(), 1, "{text}");
+    assert_eq!(text.matches("env: prod").count(), 1, "{text}");
+    // Google Cloud: a label on the address, none on the network.
+    let text = program(
+        "  settings:\n    cloud: gcp\n    location: europe-west1\n    tags: {owner: platform}\n  resources:\n    - id: net\n      type: network\n      params: {cidr: 10.0.0.0/16}\n    - id: ip\n      type: address\n",
+    );
+    assert_eq!(text.matches("owner: platform").count(), 1, "{text}");
+    let err = refusal(
+        "  settings:\n    cloud: gcp\n    location: europe-west1\n    tags: {Owner: platform}\n  resources:\n    - id: ip\n      type: address\n",
+    );
+    assert_eq!(err.rule, "invalid-label");
 }

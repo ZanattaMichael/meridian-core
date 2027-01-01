@@ -12,9 +12,17 @@ and protocol numbers are on that page.
   `spec.credentials` now takes `aws`, `azure` and `gcp`. `import --out --output json` prints
   one object. The cloud transport moved into the new `meridian-cloud` crate (issue 443 part
   1, decision 0117).
+- Default tags: `spec.settings.tags` goes on every common infrastructure resource that
+  carries tags (AWS tags, Azure tags, Google Cloud labels), under the resource's own, on
+  Terraform, OpenTofu, Pulumi, Bicep, ARM and CloudFormation. A Google Cloud tag that is not a
+  valid label is refused as `invalid-label` (issue 441, decision 0116).
 - Pulumi: the common infrastructure types compile to Google Cloud with the `gcp` package
   (`spec.settings.cloud: gcp`, or a document that uses `gcp:` resources or config), with the
   Terraform `google` column's resources, sizes, images and refusals (issue 435).
+- Common `firewall`: a rule with protocol `any` and a `port` is refused on every cloud
+  (`invalid-param`); name `tcp` or `udp`, or leave the port out. Google Cloud: a `vm` that a
+  `disk` attaches to ignores `attached_disk` (Terraform, OpenTofu) or `attachedDisks`
+  (Pulumi) changes, so a refresh does not plan to detach the disk (issue 460).
 - Layered data: a [`Data` document](dsl/data.md) lists the layers, least specific first, and
   how each key merges (`replace`, `deep`, `append`, `append` with `unique`), as Datum's
   `Datum.yml` does. `compile`, `plan`, `apply`, `inspect` and `meridian test` merge its layers

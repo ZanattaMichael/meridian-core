@@ -338,12 +338,16 @@ Checked like `params`; values may hold interpolation. Each target page lists its
   the rule it refuses under.
 - A setting is not a resource: no `id`, no `when`, no `dependsOn` or
   `notifies`. `spec.when` skips the whole document, settings included.
+- A secret in a setting is refused: settings reach the plugin as plain text. Put a secret
+  in a param the target's page says stays secret.
 
 Targets that take settings:
 
 | Target | Keys | What they say |
 |---|---|---|
 | `dsc` | `engine`, `target`, `credential` | [how the configuration is run](../../targets/dsc.md#how-the-configuration-is-run) |
+| `terraform`, `opentofu`, `pulumi` | `cloud`, `location`, `resourceGroup`, `tags` | [common infrastructure types](common-infrastructure-types.md#settings) |
+| `bicep`, `arm`, `cloudformation` | `tags` | [default tags](common-infrastructure-types.md#default-tags) |
 | every other target | none | the tool's own settings are a [settings resource](resources.md#type) for now, such as `stack` or `cluster` |
 
 Settings resources will move under `settings` one target at a time, compiling with a

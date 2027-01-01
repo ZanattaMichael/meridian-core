@@ -3003,6 +3003,13 @@
                       "boolean"
                     ]
                   },
+                  "force": {
+                    "description": "With `state: absent`: also remove the mount point, when it is an empty directory. A non-empty one is left and the resource fails.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
                   "fstype": {
                     "description": "The filesystem type, such as ext4, xfs or nfs.",
                     "type": [
@@ -3573,7 +3580,7 @@
                     ]
                   },
                   "rules": {
-                    "description": "The traffic allowed, one mapping per rule: `direction` (`in`, the default, or `out`), `protocol` (`tcp`, the default, `udp`, `icmp` or `any`), `port` (one port, `80`, or a range, `8000-9000`; left out for every port) and `cidr` (where the traffic comes from, or goes to; `0.0.0.0/0` for anywhere). Everything not allowed is refused. A firewall with no `out` rule lets everything out, which is every cloud's default.",
+                    "description": "The traffic allowed, one mapping per rule: `direction` (`in`, the default, or `out`), `protocol` (`tcp`, the default, `udp`, `icmp` or `any`), `port` (one port, `80`, or a range, `8000-9000`; left out for every port; refused with `icmp` or `any`) and `cidr` (where the traffic comes from, or goes to; `0.0.0.0/0` for anywhere). Everything not allowed is refused. A firewall with no `out` rule lets everything out, which is every cloud's default.",
                     "type": [
                       "array",
                       "string"
@@ -4410,7 +4417,7 @@
                     ]
                   },
                   "rules": {
-                    "description": "The traffic allowed, one mapping per rule: `direction` (`in`, the default, or `out`), `protocol` (`tcp`, the default, `udp`, `icmp` or `any`), `port` (one port, `80`, or a range, `8000-9000`; left out for every port) and `cidr` (where the traffic comes from, or goes to; `0.0.0.0/0` for anywhere). Everything not allowed is refused. A firewall with no `out` rule lets everything out, which is every cloud's default.",
+                    "description": "The traffic allowed, one mapping per rule: `direction` (`in`, the default, or `out`), `protocol` (`tcp`, the default, `udp`, `icmp` or `any`), `port` (one port, `80`, or a range, `8000-9000`; left out for every port; refused with `icmp` or `any`) and `cidr` (where the traffic comes from, or goes to; `0.0.0.0/0` for anywhere). Everything not allowed is refused. A firewall with no `out` rule lets everything out, which is every cloud's default.",
                     "type": [
                       "array",
                       "string"
@@ -5325,6 +5332,13 @@
                       "boolean"
                     ]
                   },
+                  "force": {
+                    "description": "With `state: absent`: also remove the mount point, when it is an empty directory. A non-empty one is left and the resource fails.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
                   "fstype": {
                     "description": "The filesystem type, such as ext4, xfs or nfs.",
                     "type": [
@@ -5959,6 +5973,13 @@
                       "boolean"
                     ]
                   },
+                  "force": {
+                    "description": "With `state: absent`: also remove the mount point, when it is an empty directory. A non-empty one is left and the resource fails.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
                   "fstype": {
                     "description": "The filesystem type, such as ext4, xfs or nfs.",
                     "type": [
@@ -6568,7 +6589,7 @@
                     ]
                   },
                   "rules": {
-                    "description": "The traffic allowed, one mapping per rule: `direction` (`in`, the default, or `out`), `protocol` (`tcp`, the default, `udp`, `icmp` or `any`), `port` (one port, `80`, or a range, `8000-9000`; left out for every port) and `cidr` (where the traffic comes from, or goes to; `0.0.0.0/0` for anywhere). Everything not allowed is refused. A firewall with no `out` rule lets everything out, which is every cloud's default.",
+                    "description": "The traffic allowed, one mapping per rule: `direction` (`in`, the default, or `out`), `protocol` (`tcp`, the default, `udp`, `icmp` or `any`), `port` (one port, `80`, or a range, `8000-9000`; left out for every port; refused with `icmp` or `any`) and `cidr` (where the traffic comes from, or goes to; `0.0.0.0/0` for anywhere). Everything not allowed is refused. A firewall with no `out` rule lets everything out, which is every cloud's default.",
                     "type": [
                       "array",
                       "string"
@@ -7958,7 +7979,7 @@
                     ]
                   },
                   "rules": {
-                    "description": "The traffic allowed, one mapping per rule: `direction` (`in`, the default, or `out`), `protocol` (`tcp`, the default, `udp`, `icmp` or `any`), `port` (one port, `80`, or a range, `8000-9000`; left out for every port) and `cidr` (where the traffic comes from, or goes to; `0.0.0.0/0` for anywhere). Everything not allowed is refused. A firewall with no `out` rule lets everything out, which is every cloud's default.",
+                    "description": "The traffic allowed, one mapping per rule: `direction` (`in`, the default, or `out`), `protocol` (`tcp`, the default, `udp`, `icmp` or `any`), `port` (one port, `80`, or a range, `8000-9000`; left out for every port; refused with `icmp` or `any`) and `cidr` (where the traffic comes from, or goes to; `0.0.0.0/0` for anywhere). Everything not allowed is refused. A firewall with no `out` rule lets everything out, which is every cloud's default.",
                     "type": [
                       "array",
                       "string"
@@ -8876,6 +8897,13 @@
                       "boolean"
                     ]
                   },
+                  "force": {
+                    "description": "With `state: absent`: also remove the mount point, when it is an empty directory. A non-empty one is left and the resource fails.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
                   "fstype": {
                     "description": "The filesystem type, such as ext4, xfs or nfs.",
                     "type": [
@@ -9512,7 +9540,7 @@
                     ]
                   },
                   "rules": {
-                    "description": "The traffic allowed, one mapping per rule: `direction` (`in`, the default, or `out`), `protocol` (`tcp`, the default, `udp`, `icmp` or `any`), `port` (one port, `80`, or a range, `8000-9000`; left out for every port) and `cidr` (where the traffic comes from, or goes to; `0.0.0.0/0` for anywhere). Everything not allowed is refused. A firewall with no `out` rule lets everything out, which is every cloud's default.",
+                    "description": "The traffic allowed, one mapping per rule: `direction` (`in`, the default, or `out`), `protocol` (`tcp`, the default, `udp`, `icmp` or `any`), `port` (one port, `80`, or a range, `8000-9000`; left out for every port; refused with `icmp` or `any`) and `cidr` (where the traffic comes from, or goes to; `0.0.0.0/0` for anywhere). Everything not allowed is refused. A firewall with no `out` rule lets everything out, which is every cloud's default.",
                     "type": [
                       "array",
                       "string"
@@ -10430,6 +10458,13 @@
                       "boolean"
                     ]
                   },
+                  "force": {
+                    "description": "With `state: absent`: also remove the mount point, when it is an empty directory. A non-empty one is left and the resource fails.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
                   "fstype": {
                     "description": "The filesystem type, such as ext4, xfs or nfs.",
                     "type": [
@@ -11083,6 +11118,13 @@
                       "boolean"
                     ]
                   },
+                  "force": {
+                    "description": "With `state: absent`: also remove the mount point, when it is an empty directory. A non-empty one is left and the resource fails.",
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  },
                   "fstype": {
                     "description": "The filesystem type, such as ext4, xfs or nfs.",
                     "type": [
@@ -11664,7 +11706,7 @@
                     ]
                   },
                   "rules": {
-                    "description": "The traffic allowed, one mapping per rule: `direction` (`in`, the default, or `out`), `protocol` (`tcp`, the default, `udp`, `icmp` or `any`), `port` (one port, `80`, or a range, `8000-9000`; left out for every port) and `cidr` (where the traffic comes from, or goes to; `0.0.0.0/0` for anywhere). Everything not allowed is refused. A firewall with no `out` rule lets everything out, which is every cloud's default.",
+                    "description": "The traffic allowed, one mapping per rule: `direction` (`in`, the default, or `out`), `protocol` (`tcp`, the default, `udp`, `icmp` or `any`), `port` (one port, `80`, or a range, `8000-9000`; left out for every port; refused with `icmp` or `any`) and `cidr` (where the traffic comes from, or goes to; `0.0.0.0/0` for anywhere). Everything not allowed is refused. A firewall with no `out` rule lets everything out, which is every cloud's default.",
                     "type": [
                       "array",
                       "string"

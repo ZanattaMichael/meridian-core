@@ -539,3 +539,23 @@ fn a_mount_point_is_created_before_the_mount() {
     assert!(!text.contains("directory"), "{text}");
     assert!(text.contains("action [:umount, :disable]"), "{text}");
 }
+
+/// A document that forces the mount point away removes it after the mount,
+/// and without `recursive`: Chef's `recursive true` is `rm_r`, which deletes
+/// what the point holds (decision 0111).
+#[test]
+fn a_forced_absent_mount_removes_the_point_without_recursing() {
+    let text = recipe(
+        "    - id: data\n      type: mount\n      state: absent\n      params:\n        path: /srv/data\n        force: true\n",
+    );
+    let mount = text
+        .find("mount 'data' do")
+        .unwrap_or_else(|| panic!("{text}"));
+    let point = text
+        .find("directory '/srv/data' do")
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(mount < point, "{text}");
+    // One action renders as `action :delete`, and no `recursive` beside it.
+    assert!(text.contains("action :delete"), "{text}");
+    assert!(!text.contains("recursive"), "{text}");
+}

@@ -76,7 +76,8 @@ Every resource a cell makes whose type takes `tags` (every
 | `meridian-lab-expires` | `meridian.lab.expires` |
 
 The target writes them as it writes the document's own tags: AWS tags, Azure tags, Google Cloud
-labels. A resource that carries no tags on its cloud (an Azure subnet; a Google Cloud network,
+labels. They go on top of the resource's own tags and the
+[default tags](../reference/dsl/common-infrastructure-types.md#default-tags). A resource that carries no tags on its cloud (an Azure subnet; a Google Cloud network,
 subnet or firewall) is left without them. A tool's own type, such as `aws_instance`, is tagged
 by its document:
 

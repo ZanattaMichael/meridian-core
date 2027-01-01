@@ -14,6 +14,10 @@ spec:
   target: terraform
   settings:
     cloud: aws
+    # Default tags: on every common resource that carries tags, under its own.
+    tags:
+      owner: platform
+      env: demo
   resources:
     - id: aws
       type: provider

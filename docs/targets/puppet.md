@@ -134,7 +134,7 @@ Unlisted params (`unsupported-param`) and states (`unsupported-state`) are refus
 | `user` | `user` | `present` (default), `absent` | `name`, `uid`, `home`, `shell`, `system`, `groups` | `name` |
 | `group` | `group` | `present` (default), `absent` | `name`, `gid`, `system` | `name` |
 | `cron` | `cron` | `present` (default), `absent` | `name`, `command`, `user`, `minute`, `hour`, `day` (`monthday`), `month`, `weekday` | `name`, `command` |
-| `mount` | `mount` | `mounted` (default), `unmounted`, `absent` | `path` (`name`), `device`, `fstype`, `options`; a `file` directory for the mount point, required first | `path`; `device`, `fstype` unless `absent` |
+| `mount` | `mount` | `mounted` (default), `unmounted`, `absent` | `path` (`name`), `device`, `fstype`, `options`; a `file` directory for the mount point, required first, and with `force` an `exec` running `rmdir` after; `force` only with `absent` | `path`; `device`, `fstype` unless `absent` |
 | `exec` | `exec` | none; an exec has no state | `command`, `chdir` (`cwd`), `creates`, `shell` | `command` |
 
 - The **id is the Puppet title**; the managed name comes from `name` or `path`. Two

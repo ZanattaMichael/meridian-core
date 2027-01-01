@@ -62,7 +62,9 @@
         "availability_zone": "${aws_instance.vm.availability_zone}",
         "size": 50,
         "tags": {
-          "Name": "store"
+          "Name": "store",
+          "env": "demo",
+          "owner": "platform"
         },
         "type": "gp3"
       }
@@ -71,7 +73,9 @@
       "web_ip": {
         "domain": "vpc",
         "tags": {
-          "Name": "web_ip"
+          "Name": "web_ip",
+          "env": "demo",
+          "owner": "platform"
         }
       }
     },
@@ -88,7 +92,9 @@
         "key_name": "${aws_key_pair.vm_key.key_name}",
         "subnet_id": "${aws_subnet.web.id}",
         "tags": {
-          "Name": "vm"
+          "Name": "vm",
+          "env": "demo",
+          "owner": "platform"
         },
         "vpc_security_group_ids": [
           "${aws_security_group.web_fw.id}"
@@ -127,7 +133,9 @@
     "aws_route_table": {
       "web_routes": {
         "tags": {
-          "Name": "web"
+          "Name": "web",
+          "env": "demo",
+          "owner": "platform"
         },
         "vpc_id": "${aws_vpc.net.id}"
       }
@@ -142,7 +150,9 @@
       "files": {
         "bucket": "files",
         "tags": {
-          "Name": "files"
+          "Name": "files",
+          "env": "demo",
+          "owner": "platform"
         }
       },
       "logs": {
@@ -161,7 +171,9 @@
       "web_fw": {
         "name": "web_fw",
         "tags": {
-          "Name": "web_fw"
+          "Name": "web_fw",
+          "env": "demo",
+          "owner": "platform"
         },
         "vpc_id": "${aws_vpc.net.id}"
       }
@@ -171,7 +183,9 @@
         "cidr_block": "10.0.1.0/24",
         "map_public_ip_on_launch": true,
         "tags": {
-          "Name": "web"
+          "Name": "web",
+          "env": "demo",
+          "owner": "platform"
         },
         "vpc_id": "${aws_vpc.net.id}"
       }
@@ -188,7 +202,9 @@
         "cidr_block": "10.0.0.0/16",
         "enable_dns_hostnames": true,
         "tags": {
-          "Name": "net"
+          "Name": "net",
+          "env": "demo",
+          "owner": "platform"
         }
       }
     },

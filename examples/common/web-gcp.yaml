@@ -13,6 +13,10 @@ spec:
   settings:
     cloud: gcp
     location: europe-west1
+    # Default tags: on every common resource that carries tags, under its own.
+    tags:
+      owner: platform
+      env: demo
   resources:
     - id: google
       type: provider

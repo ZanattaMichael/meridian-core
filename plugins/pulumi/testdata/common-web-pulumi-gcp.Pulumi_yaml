@@ -91,6 +91,9 @@ resources:
       tags:
         - meridian-web-fw
       zone: europe-west1-b
+    options:
+      ignoreChanges:
+        - attachedDisks
   store:
     type: gcp:compute:Disk
     properties:
