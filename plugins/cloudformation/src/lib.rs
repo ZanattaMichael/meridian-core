@@ -238,6 +238,12 @@ impl Emitter for CloudFormation {
         .to_vec()
     }
 
+    /// `tags`: the default tags every common resource takes
+    /// (`spec.settings.tags`), under the resource's own.
+    fn settings_keys(&self) -> Vec<String> {
+        vec![meridian_sdk::infra::SETTINGS_TAGS.to_owned()]
+    }
+
     /// CloudFormation cannot act on one resource because another changed,
     /// natively or otherwise, and it has no apply-time conditional that reads
     /// the state of the world. A secret is taken: it reaches CloudFormation

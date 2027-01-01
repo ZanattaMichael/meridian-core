@@ -23,6 +23,10 @@
   "resource": {
     "google_compute_address": {
       "web_ip": {
+        "labels": {
+          "env": "demo",
+          "owner": "platform"
+        },
         "name": "web-ip",
         "region": "europe-west1"
       }
@@ -35,6 +39,10 @@
     },
     "google_compute_disk": {
       "store": {
+        "labels": {
+          "env": "demo",
+          "owner": "platform"
+        },
         "name": "store",
         "size": 50,
         "type": "pd-balanced",
@@ -114,6 +122,10 @@
             ]
           }
         ],
+        "labels": {
+          "env": "demo",
+          "owner": "platform"
+        },
         "lifecycle": {
           "ignore_changes": [
             "attached_disk"
@@ -168,6 +180,10 @@
     },
     "google_storage_bucket": {
       "files": {
+        "labels": {
+          "env": "demo",
+          "owner": "platform"
+        },
         "location": "europe-west1",
         "name": "files",
         "uniform_bucket_level_access": true,

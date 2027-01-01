@@ -225,6 +225,12 @@ impl Emitter for Arm {
         .to_vec()
     }
 
+    /// `tags`: the default tags every common resource takes
+    /// (`spec.settings.tags`), under the resource's own.
+    fn settings_keys(&self) -> Vec<String> {
+        vec![meridian_sdk::infra::SETTINGS_TAGS.to_owned()]
+    }
+
     /// Resource Manager cannot act on one resource because another changed,
     /// and a template's `condition` is decided before anything is deployed,
     /// not from the state of what it deploys to.

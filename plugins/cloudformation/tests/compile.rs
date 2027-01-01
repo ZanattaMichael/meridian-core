@@ -301,3 +301,12 @@ fn a_location_on_anything_but_a_subnet_is_refused() {
     assert_eq!(err.rule, "unsupported-param");
     assert!(err.msg.contains("stack resource"), "{}", err.msg);
 }
+
+#[test]
+fn default_tags_reach_every_common_resource_and_its_own_tags_win() {
+    let text = template(&format!(
+        "  settings:\n    tags: {{owner: platform}}\n  resources:\n{NET}    - id: s\n      type: subnet\n      params: {{network: \"${{net}}\", cidr: 10.0.1.0/24, tags: {{owner: web}}}}\n"
+    ));
+    assert_eq!(text.matches("Value: platform").count(), 1, "{text}");
+    assert_eq!(text.matches("Value: web").count(), 1, "{text}");
+}

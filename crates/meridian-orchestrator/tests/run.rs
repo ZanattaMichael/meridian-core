@@ -745,6 +745,17 @@ fn settings_reach_the_plugin_or_the_document_is_refused() {
         "the document sets spec.settings.speed, and target \"fake\" takes only: mode"
     );
 
+    // A secret in a setting would reach the plugin masked, as plain text.
+    let secret = with("fake", "{mode: \"${{ secret.path }}\"}").replace(
+        "  resources:\n",
+        "  secrets:\n    - {name: path, from: env, key: PATH}\n  resources:\n",
+    );
+    let why = failure(outcome_of(&secret, &registry, "settings-secret"));
+    assert!(
+        why.starts_with("spec.settings.mode holds a secret, and a setting is not kept secret"),
+        "{why}"
+    );
+
     // A target that declares no keys takes no settings, and says so.
     let registry = in_process(&[]);
     assert_eq!(

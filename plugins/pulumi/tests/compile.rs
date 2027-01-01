@@ -844,3 +844,22 @@ fn a_gcp_secret_key_is_joined_to_its_user_by_reference() {
     );
     assert!(!text.contains("placeholder"), "{text}");
 }
+
+#[test]
+fn default_tags_reach_every_common_resource_and_its_own_tags_win() {
+    let text = program(
+        "  settings:\n    cloud: aws\n    tags: {owner: platform, env: prod}\n  resources:\n    - id: net\n      type: network\n      params: {cidr: 10.0.0.0/16, tags: {env: test}}\n    - id: ip\n      type: address\n",
+    );
+    assert_eq!(text.matches("owner: platform").count(), 2, "{text}");
+    assert_eq!(text.matches("env: test").count(), 1, "{text}");
+    assert_eq!(text.matches("env: prod").count(), 1, "{text}");
+    // Google Cloud: a label on the address, none on the network.
+    let text = program(
+        "  settings:\n    cloud: gcp\n    location: europe-west1\n    tags: {owner: platform}\n  resources:\n    - id: net\n      type: network\n      params: {cidr: 10.0.0.0/16}\n    - id: ip\n      type: address\n",
+    );
+    assert_eq!(text.matches("owner: platform").count(), 1, "{text}");
+    let err = refusal(
+        "  settings:\n    cloud: gcp\n    location: europe-west1\n    tags: {Owner: platform}\n  resources:\n    - id: ip\n      type: address\n",
+    );
+    assert_eq!(err.rule, "invalid-label");
+}

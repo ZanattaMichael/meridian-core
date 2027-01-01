@@ -214,6 +214,12 @@ impl Emitter for Bicep {
         .to_vec()
     }
 
+    /// `tags`: the default tags every common resource takes
+    /// (`spec.settings.tags`), under the resource's own.
+    fn settings_keys(&self) -> Vec<String> {
+        vec![meridian_sdk::infra::SETTINGS_TAGS.to_owned()]
+    }
+
     /// A deployment cannot act on one resource because another changed, and
     /// it has no conditional that reads the state of what it deploys to. A
     /// secret is taken: it reaches Azure as a `@secure()` parameter whose

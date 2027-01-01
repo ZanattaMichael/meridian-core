@@ -5,6 +5,10 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- Default tags: `spec.settings.tags` goes on every common infrastructure resource that
+  carries tags (AWS tags, Azure tags, Google Cloud labels), under the resource's own, on
+  Terraform, OpenTofu, Pulumi, Bicep, ARM and CloudFormation. A Google Cloud tag that is not a
+  valid label is refused as `invalid-label` (issue 441, decision 0116).
 - Pulumi: the common infrastructure types compile to Google Cloud with the `gcp` package
   (`spec.settings.cloud: gcp`, or a document that uses `gcp:` resources or config), with the
   Terraform `google` column's resources, sizes, images and refusals (issue 435).
