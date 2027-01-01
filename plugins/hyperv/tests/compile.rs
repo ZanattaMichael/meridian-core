@@ -177,7 +177,8 @@ fn a_type_the_tool_does_not_have_is_refused_and_the_common_vm_with_it() {
     let err = refusal("    - id: web\n      type: vm\n");
     assert_eq!(err.rule, "unsupported-resource-type");
     assert!(
-        err.msg.contains("vhd, virtualMachine, vmSwitch"),
+        err.msg
+            .contains("vhd, virtualMachine, vmCheckpoint, vmNetworkAdapter, vmSwitch"),
         "{}",
         err.msg
     );
@@ -354,4 +355,168 @@ fn an_output_a_type_does_not_report_is_refused() {
     let err = output_refusal(LAN, "${lan.address}");
     assert_eq!(err.rule, "invalid-reference");
     assert!(err.msg.contains("${lan.id}"), "{}", err.msg);
+}
+
+const NIC: &str = "    - id: nic\n      type: vmNetworkAdapter\n";
+const CHECKPOINT: &str = "    - id: baseline\n      type: vmCheckpoint\n";
+
+#[test]
+fn an_adapter_is_found_by_its_machine_and_its_own_name() {
+    let emitted = compile_with(
+        &format!(
+            "{LAN}{VM}        name: web-01\n{NIC}      params:\n        vm: ${{web}}\n        switch: ${{lan}}\n        macAddress: 00-15-5d-01-02-03\n"
+        ),
+        "",
+    )
+    .unwrap();
+    let objects = objects(&emitted);
+    let ids: Vec<&str> = objects
+        .iter()
+        .map(|o| field(o, &["id"]).as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["lan", "web", "nic"], "the machine is made first");
+    // The adapter's own name is the resource's id, and the machine is named
+    // as the document names it: the host finds the adapter by the pair.
+    assert_eq!(field(&objects[2], &["name"]), &Value::String("nic".into()));
+    assert_eq!(
+        field(&objects[2], &["properties", "vm"]),
+        &Value::String("web-01".into())
+    );
+    assert_eq!(
+        field(&objects[2], &["properties", "switch"]),
+        &Value::String("lan".into())
+    );
+    // A MAC address is written as Hyper-V reports it, whichever way it was
+    // written down.
+    assert_eq!(
+        field(&objects[2], &["properties", "macAddress"]),
+        &Value::String("00155D010203".into())
+    );
+    assert_eq!(
+        field(&objects[2], &["after"]),
+        &Value::List(vec![
+            Value::String("lan".into()),
+            Value::String("web".into())
+        ])
+    );
+}
+
+#[test]
+fn a_checkpoint_is_taken_of_a_machine() {
+    let emitted = compile(&format!(
+        "{LAN}{VM}        name: web-01\n{CHECKPOINT}      params:\n        vm: ${{web}}\n        name: before-patch\n"
+    ))
+    .unwrap();
+    let objects = objects(&emitted);
+    assert_eq!(
+        objects.len(),
+        3,
+        "the switch, the machine and the checkpoint"
+    );
+    assert_eq!(
+        field(&objects[2], &["type"]),
+        &Value::String("vmCheckpoint".into())
+    );
+    assert_eq!(
+        field(&objects[2], &["name"]),
+        &Value::String("before-patch".into())
+    );
+    assert_eq!(
+        field(&objects[2], &["properties", "vm"]),
+        &Value::String("web-01".into())
+    );
+    assert_eq!(
+        field(&objects[2], &["after"]),
+        &Value::List(vec![Value::String("web".into())])
+    );
+}
+
+#[test]
+fn an_adapter_or_a_checkpoint_needs_its_machine() {
+    for kind in [NIC, CHECKPOINT] {
+        let err = refusal(kind);
+        assert_eq!(err.rule, "missing-param", "{kind}");
+        assert!(err.msg.contains("\"vm\""), "{}", err.msg);
+    }
+    let err = refusal(&format!(
+        "{NIC}      params:\n        macAddress: 00155D010203\n"
+    ));
+    assert_eq!(err.rule, "missing-param");
+}
+
+#[test]
+fn an_adapter_and_a_checkpoint_take_only_their_own_params() {
+    for (resources, rule) in [
+        (
+            format!("{NIC}      params:\n        vm: web\n        vlan: 10\n"),
+            "unsupported-param",
+        ),
+        (
+            format!("{NIC}      params:\n        vm: web\n        macAddress: not-a-mac\n"),
+            "invalid-param",
+        ),
+        (
+            format!("{CHECKPOINT}      params:\n        vm: web\n        notes: x\n"),
+            "unsupported-param",
+        ),
+    ] {
+        let err = refusal(&resources);
+        assert_eq!(err.rule, rule, "{resources}");
+    }
+}
+
+#[test]
+fn a_machine_param_that_names_the_wrong_kind_of_object_is_refused() {
+    let err = refusal(&format!("{LAN}{NIC}      params:\n        vm: ${{lan}}\n"));
+    assert_eq!(err.rule, "invalid-reference");
+    assert!(
+        err.msg
+            .contains("is a vmSwitch, and vm takes a virtualMachine"),
+        "{}",
+        err.msg
+    );
+}
+
+#[test]
+fn an_absent_adapter_takes_its_machine_and_its_own_name() {
+    compile(&format!(
+        "{NIC}      state: absent\n      params:\n        vm: web-01\n"
+    ))
+    .unwrap();
+    let err = refusal(&format!(
+        "{NIC}      state: absent\n      params:\n        vm: web-01\n        switch: lab-lan\n"
+    ));
+    assert_eq!(err.rule, "param-conflicts-with-state");
+    assert!(err.msg.contains("\"name\" and \"vm\""), "{}", err.msg);
+}
+
+#[test]
+fn two_adapters_with_one_name_are_refused_on_one_machine_and_not_across_two() {
+    let one_machine = format!(
+        "{LAN}{VM}    - id: a\n      type: vmNetworkAdapter\n      params:\n        vm: ${{web}}\n        name: nic\n    - id: b\n      type: vmNetworkAdapter\n      params:\n        vm: ${{web}}\n        name: NIC\n"
+    );
+    let err = refusal(&one_machine);
+    assert_eq!(err.rule, "duplicate-resource");
+
+    let two_machines = "    - id: one\n      type: virtualMachine\n    - id: two\n      type: virtualMachine\n    - id: a\n      type: vmNetworkAdapter\n      params:\n        vm: ${one}\n        name: nic\n    - id: b\n      type: vmNetworkAdapter\n      params:\n        vm: ${two}\n        name: nic\n";
+    compile(two_machines).unwrap();
+}
+
+#[test]
+fn an_adapter_and_a_checkpoint_report_their_id() {
+    let emitted = compile_with(
+        &format!("{LAN}{VM}{NIC}      params:\n        vm: ${{web}}\n{CHECKPOINT}      params:\n        vm: ${{web}}\n"),
+        "  outputs:\n    - name: nic\n      value: ${nic.id}\n    - name: baseline\n      value: ${baseline.id}\n",
+    )
+    .unwrap();
+    let json = &emitted.artifact.files[DESIRED_PATH];
+    assert!(json.contains("\"field\": \"id\""), "{json}");
+    assert!(json.contains("\"id\": \"nic\""), "{json}");
+
+    let err = output_refusal(
+        &format!("{LAN}{VM}{NIC}      params:\n        vm: ${{web}}\n"),
+        "${nic.privateAddress}",
+    );
+    assert_eq!(err.rule, "invalid-reference");
+    assert!(err.msg.contains("${nic.id}"), "{}", err.msg);
 }

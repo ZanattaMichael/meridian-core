@@ -31,7 +31,9 @@ pub(crate) fn validate(host: &Host) -> Result<(), CompileError> {
                     }
                 }
             }
-            Kind::VmSwitch | Kind::VirtualMachine => name(object)?,
+            Kind::VmSwitch | Kind::VirtualMachine | Kind::VmNetworkAdapter | Kind::VmCheckpoint => {
+                name(object)?
+            }
         }
         if let Some(Value::String(path)) = object.properties.get("path") {
             if !is_absolute(path) {
@@ -54,7 +56,7 @@ pub(crate) fn validate(host: &Host) -> Result<(), CompileError> {
                 ));
             }
         }
-        let key = (object.kind, object.name.to_ascii_lowercase());
+        let key = (object.kind, identity(object));
         if let Some(first) = seen.insert(key, &object.id) {
             return Err(refuse_at(
                 &object.id,
@@ -63,12 +65,27 @@ pub(crate) fn validate(host: &Host) -> Result<(), CompileError> {
                 format!(
                     "is the {} {:?}, which resource {first:?} already is",
                     object.kind.as_str(),
-                    object.name
+                    object.qualified()
                 ),
             ));
         }
     }
     Ok(())
+}
+
+/// What makes two objects of one kind the same object: an adapter and a
+/// checkpoint are unique only within their machine, so the machine's name is
+/// part of it. Names compare without case, as Hyper-V compares them, and
+/// `\u{1}` cannot be in a name (a control character is refused below).
+fn identity(object: &Object) -> String {
+    match object.owner() {
+        Some(vm) => format!(
+            "{}\u{1}{}",
+            vm.to_ascii_lowercase(),
+            object.name.to_ascii_lowercase()
+        ),
+        None => object.name.to_ascii_lowercase(),
+    }
 }
 
 fn name(object: &Object) -> Result<(), CompileError> {

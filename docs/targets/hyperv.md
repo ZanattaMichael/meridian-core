@@ -15,18 +15,18 @@ has no plan of its own: Meridian reads the host and builds one
 
 | | |
 |---|---|
-| Resource types | `vmSwitch`, `vhd`, `virtualMachine` ([below](#resource-types)). The common `vm` is refused: a native `vm` would collide with it |
+| Resource types | `vmSwitch`, `vhd`, `virtualMachine`, `vmNetworkAdapter`, `vmCheckpoint` ([below](#resource-types)). The common `vm` is refused: a native `vm` would collide with it |
 | Document kind | `Infrastructure` |
 | Owns | Objects on the Hyper-V host. What runs inside a guest belongs to a later ResourceSet (`dsc`, `ansible`, ...) |
 | `dependsOn` | Yes. A reference (`switch: ${lan}`) orders too |
 | `notifies` | No. Refused: Hyper-V has no way to react to a change |
 | `runtimeWhen` | No. Refused |
 | `adopt` | Converge: an object is found by its name, so one that exists is made what the document says |
-| `state: absent` | Yes: the object is removed. An absent object takes only its name (`path` for a `vhd`) |
+| `state: absent` | Yes: the object is removed. An absent object takes only what finds it: its name (`path` for a `vhd`), and `vm` with `name` for an adapter or a checkpoint |
 | Plan | Yes, built by Meridian: the script reads each object, and only the params the document sets are compared |
 | Apply | Yes, then waits for each running machine's address ([below](#waiting-for-an-address)) |
-| Destroy | Yes, last first. A `vhd` the document only uses is never removed |
-| Outputs | `${id.id}` (switch, machine), `${id.privateAddress}` (machine), `${id.path}` (disk) |
+| Destroy | Yes, last first: a checkpoint, then an adapter, then its machine. A `vhd` the document only uses is never removed |
+| Outputs | `${id.id}` (switch, machine, adapter, checkpoint), `${id.privateAddress}` (machine), `${id.path}` (disk) |
 | Credentials, `spec.endpoint` | Not yet: refused. A remote host is reached as the identity Meridian runs as ([below](#reaching-the-host)) |
 | Secrets | No |
 | Compiles to | `hyperv.json` (the desired state) and `meridian-hyperv.ps1` (the same script for every document) |
@@ -37,8 +37,8 @@ has no plan of its own: Meridian reads the host and builds one
 ## A first document
 
 [`examples/hyperv/lab-web.yaml`](../../examples/hyperv/lab-web.yaml): an
-internal switch, a differencing disk on a prepared template, and a machine
-booting from it.
+internal switch, a differencing disk on a prepared template, a machine
+booting from it, a second adapter and a checkpoint taken once it is made.
 
 ```yaml
 apiVersion: meridian/v1
@@ -70,17 +70,33 @@ spec:
         secureBoot: false
         vhd: ${disk}
         switch: ${lan}
+    - id: mgmt
+      type: vmNetworkAdapter
+      params:
+        vm: ${web}
+        name: mgmt
+        switch: ${lan}
+    - id: baseline
+      type: vmCheckpoint
+      params:
+        vm: ${web}
+        name: baseline
   outputs:
     - name: web_address
       value: ${web.privateAddress}
 ```
 
+The template is a prepared image, so the plan below reads it rather than
+making it (`$ meridian plan`, against a host that has it):
+
 ```
-$ meridian plan examples/hyperv/lab-web.yaml
-lab-web (hyperv)
-  create lan: New-VMSwitch lab-lan
-  create disk: New-VHD D:\VMs\web-01.vhdx
-  create web: New-VM web-01
+lab-web (Infrastructure, target hyperv)
+  + create lan: New-VMSwitch lab-lan
+  + create disk: New-VHD D:\VMs\web-01.vhdx
+  + create web: New-VM web-01
+  + create mgmt: Add-VMNetworkAdapter web-01/mgmt
+  + create baseline: Checkpoint-VM web-01/baseline
+  5 changes to make
 ```
 
 A later ResourceSet configures the guest with `targetHost: {from: infrastructure,
@@ -133,6 +149,39 @@ is only used: the plan fails if it is not there, and destroy leaves it.
 only change while the machine is off: a running machine is stopped
 (`Stop-VM`), changed and started again, and the plan line says so.
 
+### `vmNetworkAdapter`
+
+An adapter on a machine, found by the machine's name and its own. A machine
+made by this document has one adapter already: its `switch` connects that one,
+and each `vmNetworkAdapter` adds another.
+
+| Param | Value |
+|---|---|
+| `vm` | Required. The machine it is on: a name, or `${web}` |
+| `name` | The adapter's name inside the machine. The id unless given |
+| `switch` | The switch it is connected to: a name, or `${lan}` |
+| `macAddress` | A fixed MAC address: 12 hex digits, `00155D010203` or `00-15-5D-01-02-03`. Hyper-V gives it a dynamic one unless given |
+
+The plan reads `Get-VMNetworkAdapter`'s `SwitchName`, `MacAddress` and
+`DynamicMacAddressEnabled` for the adapter and compares only the params the
+document declares. An adapter Hyper-V gave a dynamic address to is not in step
+with a declared `macAddress`, even when the address it has is the one the
+document names: the plan pins it with `Set-VMNetworkAdapter -StaticMacAddress`.
+
+### `vmCheckpoint`
+
+A checkpoint of a machine (`Checkpoint-VM`), found by the machine's name and
+its own. It cannot be changed once taken: a change to its params is a new
+checkpoint, not an edit, so the plan compares nothing but its existence.
+
+| Param | Value |
+|---|---|
+| `vm` | Required. The machine it is taken of: a name, or `${web}` |
+| `name` | The checkpoint's name. The id unless given |
+
+`destroy` removes a checkpoint the document declares, last first, so a
+checkpoint is gone before the machine it belongs to.
+
 ## Waiting for an address
 
 After an apply, Meridian waits for each machine that should be running, is
@@ -158,7 +207,10 @@ through `Invoke-Command -ComputerName` as the identity Meridian runs as
 
 The script finds each object by its exact name with `Where-Object`, never
 with a cmdlet's `-Name`, which reads wildcards. Two machines or switches with
-one name on the host fail the read.
+one name on the host fail the read. An adapter and a checkpoint are found
+inside their machine: `Get-VMNetworkAdapter -VM` then its `Name`, and
+`Get-VMSnapshot -VMName` then its `Name`, so two adapters with one name on
+two machines are two objects.
 
 ## Settings
 
@@ -179,14 +231,15 @@ machine both declare, and the last apply wins. Only `hyperv` reports outputs.
 
 | Refused | Rule |
 |---|---|
-| A type other than the three | `unsupported-resource-type` |
+| A type other than the five | `unsupported-resource-type` |
 | A param the type does not take | `unsupported-param` |
-| A value of the wrong kind or outside the list (`switchType`, `type`, `generation`, sizes) | `invalid-param` |
+| A value of the wrong kind or outside the list (`switchType`, `type`, `generation`, sizes, a MAC address that is not 12 hex digits) | `invalid-param` |
 | `External` without `netAdapterName`; `netAdapterName` or `allowManagementOS` on another type | `missing-param`, `invalid-param` |
 | A `vhd` with no `path`; `Differencing` with no `parentPath`; a `type` with neither size nor parent; a type that disagrees with `parentPath` | `missing-param`, `invalid-param` |
+| An adapter or a checkpoint with no `vm` | `missing-param` |
 | `secureBoot` on generation 1 | `invalid-param` |
 | A disk path that is not a full `.vhdx` or `.vhd` path; a machine `path` that is not full | `invalid-path` |
-| Two switches or machines with one name, two disks with one path, two machines booting from one disk | `duplicate-resource` |
+| Two switches or machines with one name, two disks with one path, two machines booting from one disk, two adapters or checkpoints with one name on one machine | `duplicate-resource` |
 | A name over 100 characters, with a line break or with a space at either end | `invalid-name` |
 | `${x}` naming the wrong kind of object | `invalid-reference` |
 | An output of a field the type does not report, or of an object the document removes | `invalid-reference`, `unsupported-output` |
@@ -207,7 +260,7 @@ that reports no address in time is `timed-out`.
 |---|---|
 | `plugins/hyperv/tests/compile.rs` | Every mapping and refusal, the example's golden files |
 | `plugins/hyperv/tests/run.rs` | The plan, the steps handed over, the wait and its timeout, destroy, failures, against a stand-in for `pwsh` |
-| `plugins/hyperv/tests/script.rs` | The real script under PowerShell 7 with Hyper-V's cmdlets mocked (`tests/script/Mock-HyperV.ps1`): a whole lifecycle, a stop-change-start, a move to another switch, a grown disk, destroy, a failed cmdlet. Runs when `MERIDIAN_TEST_PWSH` names `pwsh`, in [`hyperv.yml`](../../.github/workflows/hyperv.yml) on Linux and Windows |
+| `plugins/hyperv/tests/script.rs` | The real script under PowerShell 7 with Hyper-V's cmdlets mocked (`tests/script/Mock-HyperV.ps1`): a whole lifecycle, a stop-change-start, a move to another switch, a grown disk, an adapter and a checkpoint made, read and removed, destroy, a failed cmdlet. Runs when `MERIDIAN_TEST_PWSH` names `pwsh`, in [`hyperv.yml`](../../.github/workflows/hyperv.yml) on Linux and Windows |
 
 Not yet tested against a real Hyper-V host. GitHub's hosted runners have no
 nested virtualisation; a real test needs a self-hosted Windows Server runner
@@ -215,7 +268,6 @@ with the Hyper-V role.
 
 ## Not yet
 
-- `vmNetworkAdapter` (more than one adapter, VLANs) and `vmCheckpoint`.
 - The common `vm`, once on-premises endpoints are settled.
 - `spec.endpoint` with a credential for the host, and a real-host test.
 - Failover-cluster roles and System Center VMM.

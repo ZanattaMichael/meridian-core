@@ -5,6 +5,11 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- `hyperv` gains the types `vmNetworkAdapter` (a second or a third adapter on a machine, with a
+  fixed `macAddress` when the document asks for one) and `vmCheckpoint` (`Checkpoint-VM`). Both
+  are found by their machine's name and their own, so two with one name on two machines are two
+  objects, and `destroy` removes them before the machine they belong to
+  ([target: `hyperv`](../targets/hyperv.md); issue 394, part 2).
 - `meridian import --from-cloud azure --scope GROUP` reads a live resource group through
   Resource Graph and writes a `bicep` document in which every resource adopts its ARM id:
   plain networks, subnets and addresses as the common types, the rest as Azure's own types
