@@ -836,7 +836,7 @@ def schema_bundles() -> str:
 
 def adopt_flow() -> str:
     """adopt: one field on a resource, and what each kind of target makes of it."""
-    W, H = 1440, 470
+    W, H = 1440, 560
     p: list[str] = []
     p.append(card(40, 60, 300, 150, "a resource", None, WHITE, 17))
     p.append(lines(80, 112, ["- id: logs", "  type: aws_s3_bucket", "  adopt: example-logs", "  params:", "    bucket: example-logs"], 12.5, TEXT_SOFT, "start", mono=True))
@@ -860,8 +860,12 @@ def adopt_flow() -> str:
     p.append(card(1000, 250, 400, 108, "meridian plan", None, GREEN, 16))
     p.append(lines(1030, 302, ["= adopt logs: aws_s3_bucket", "~ update app: aws_subnet, adopted"], 12.5, TEXT_SOFT, "start", mono=True))
     p.append(text(1200, 346, "an import that also changes the thing is reported as the change", 11.5, 400, TEXT_SOFT))
+    # Where adopt comes from when the thing exists and no document does.
+    p.append(heading(40, 438, "From a live estate"))
+    p.append(card(40, 452, 560, 62, "meridian import --from-cloud azure --scope GROUP", None, IAC, 14))
+    p.append(text(620, 488, "reads Resource Graph, never writes, and gives each resource adopt: <its ARM id>", 13, 400, TEXT_SOFT, "start"))
     p.append(caption(W, H, "One field moves between tools: a stateful tool imports the thing, a converging tool already takes it as it finds it, a replacing tool remakes it."))
-    return doc(W, H, "adopt: a resource names the tool's identifier of a thing that exists; a stateful target compiles it into the tool's import and the plan reports adopt, a converging target accepts it and changes nothing, a replacing target removes the existing thing and makes it again from the document, and any other target is refused before its plugin is asked", "".join(p))
+    return doc(W, H, "adopt: a resource names the tool's identifier of a thing that exists; a stateful target compiles it into the tool's import and the plan reports adopt, a converging target accepts it and changes nothing, a replacing target removes the existing thing and makes it again from the document, and any other target is refused before its plugin is asked; meridian import --from-cloud writes adopt for each resource it reads from a live estate", "".join(p))
 
 
 def virtualization_flow() -> str:

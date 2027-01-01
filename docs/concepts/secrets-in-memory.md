@@ -120,9 +120,10 @@ private module registry.
 - A `CredentialDeclaration` is a name, a type and fields. A plain field holds
   text. A secret field holds a `Source`, never a value: a literal secret is
   refused, and the refusal does not repeat it.
-- Three types can be resolved today: `registry` (`server`, `user`,
-  `password`), `usernamePassword` (`user`, `domain`, `password`) and `token`
-  (`token`, `scheme`). The rest of [the plan's list](../plans/language-expansion.md#12-credentials)
+- Six types can be resolved today: `registry` (`server`, `user`,
+  `password`), `usernamePassword` (`user`, `domain`, `password`), `token`
+  (`token`, `scheme`), and `aws`, `azure` and `gcp` for the cloud readers of
+  [`import --from-cloud`](../operations/importing.md#from-a-live-estate). The rest of [the plan's list](../plans/language-expansion.md#12-credentials)
   arrive with credentials in documents.
 - Resolving fetches only that credential's secret fields, into locked memory.
   The returned `Credential` prints as its name and type, lends secret fields as

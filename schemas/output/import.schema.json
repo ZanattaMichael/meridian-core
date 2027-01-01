@@ -1,0 +1,62 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/ZanattaMichael/meridian-core/schemas/output/import.schema.json",
+  "title": "import",
+  "description": "An import written to files with --out: where it came from, each document written, and every note. Without --out the documents are printed instead and there is no object.",
+  "type": "object",
+  "properties": {
+    "command": {
+      "type": "string",
+      "const": "import",
+      "description": "The subcommand as it is typed"
+    },
+    "ok": {
+      "type": "boolean",
+      "description": "Whether the command did what was asked: false when a written document is not valid, or --strict found something to look at"
+    },
+    "source": {
+      "type": "string",
+      "description": "What was read: the paths, or azure:subscriptions/<id>/resourceGroups/<group> for --from-cloud azure"
+    },
+    "documents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "kind": { "type": "string", "enum": ["Infrastructure", "ResourceSet"] },
+          "target": { "type": "string", "description": "The target the document names; empty when the importing plugin is meant" },
+          "file": { "type": ["string", "null"], "description": "The file written" },
+          "resources": { "type": "integer", "minimum": 0 },
+          "adopted": { "type": "integer", "minimum": 0, "description": "How many resources have an adopt entry" },
+          "todos": { "type": "integer", "minimum": 0, "description": "How many TODO(meridian-import) markers the file holds" }
+        },
+        "required": ["name", "kind", "target", "file", "resources", "adopted", "todos"],
+        "additionalProperties": false
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "level": { "type": "string", "enum": ["note", "changed", "not translated"] },
+          "origin": { "type": "string" },
+          "subject": { "type": "string" },
+          "message": { "type": "string" },
+          "document": { "type": "string" },
+          "resource": { "type": "string" }
+        },
+        "required": ["level", "origin", "subject", "message", "document", "resource"],
+        "additionalProperties": false
+      }
+    },
+    "attention": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many notes leave something to do: the changed and not translated ones"
+    }
+  },
+  "required": ["command", "ok", "source", "documents", "notes", "attention"],
+  "additionalProperties": false
+}

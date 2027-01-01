@@ -575,3 +575,55 @@ fn a_data_source_named_as_its_provider_compiles_and_is_referenced() {
         "{text}"
     );
 }
+
+#[test]
+fn default_tags_reach_every_common_resource_and_its_own_tags_win() {
+    // AWS: on the network and the subnet, under each one's own tags.
+    let text = config(
+        "  settings:\n    cloud: aws\n    tags: {owner: platform, env: prod}\n  resources:\n    - id: net\n      type: network\n      params: {cidr: 10.0.0.0/16}\n    - id: s\n      type: subnet\n      params: {network: \"${net}\", cidr: 10.0.1.0/24, tags: {env: test}}\n",
+    );
+    assert_eq!(text.matches("\"owner\": \"platform\"").count(), 2, "{text}");
+    assert_eq!(text.matches("\"env\": \"prod\"").count(), 1, "{text}");
+    assert_eq!(text.matches("\"env\": \"test\"").count(), 1, "{text}");
+    // Azure: on the network, left off the subnet, which carries none.
+    let text = config(
+        "  settings:\n    cloud: azure\n    location: westeurope\n    resourceGroup: rg\n    tags: {owner: platform}\n  resources:\n    - id: net\n      type: network\n      params: {cidr: 10.0.0.0/16}\n    - id: s\n      type: subnet\n      params: {network: \"${net}\", cidr: 10.0.1.0/24}\n",
+    );
+    assert_eq!(text.matches("\"owner\": \"platform\"").count(), 1, "{text}");
+    // Google Cloud: labels on the address, none on the network.
+    let text = config(
+        "  settings:\n    cloud: gcp\n    location: europe-west1\n    tags: {owner: platform}\n  resources:\n    - id: net\n      type: network\n      params: {cidr: 10.0.0.0/16}\n    - id: ip\n      type: address\n",
+    );
+    assert_eq!(text.matches("\"owner\": \"platform\"").count(), 1, "{text}");
+    assert!(text.contains("\"labels\""), "{text}");
+}
+
+#[test]
+fn a_default_tag_google_cloud_cannot_take_as_a_label_is_refused() {
+    let err = refusal(
+        "  settings:\n    cloud: gcp\n    location: europe-west1\n    tags: {CostCentre: \"42\"}\n  resources:\n    - id: ip\n      type: address\n",
+    );
+    assert_eq!(err.rule, "invalid-label");
+    assert!(err.msg.contains("CostCentre"));
+    let err = refusal(
+        "  settings:\n    cloud: gcp\n    location: europe-west1\n  resources:\n    - id: ip\n      type: address\n      params: {tags: {team: Web Shop}}\n",
+    );
+    assert_eq!(err.rule, "invalid-label");
+    // The same tag is fine on AWS.
+    config(
+        "  settings:\n    cloud: aws\n    tags: {CostCentre: \"42\"}\n  resources:\n    - id: ip\n      type: address\n",
+    );
+}
+
+#[test]
+fn default_tags_must_be_text_and_need_a_common_resource() {
+    let err = refusal(
+        "  settings:\n    cloud: aws\n    tags: {owner: [a]}\n  resources:\n    - id: ip\n      type: address\n",
+    );
+    assert_eq!(err.rule, "invalid-setting");
+    let err = refusal(
+        "  settings:\n    tags: {owner: platform}\n  resources:\n    - id: b\n      type: aws_s3_bucket\n      params: {bucket: b}\n",
+    );
+    assert_eq!(err.rule, "invalid-setting");
+    assert!(err.msg.contains("common infrastructure types"));
+}

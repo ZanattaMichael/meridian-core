@@ -355,15 +355,126 @@ pub const LAB_TAG_CELL: &str = "meridian-lab-cell";
 pub const LAB_TAG_EXPIRES: &str = "meridian-lab-expires";
 const LAB_TAG_PREFIX: &str = "meridian-lab-";
 
-/// Whether a resource carries tags its author wrote, beside the ones a lab
-/// adds. A mapping for a resource that carries no tags on the chosen cloud
-/// refuses those, and leaves out the lab's.
-pub fn authored_tags(resource: &Resource) -> bool {
-    match resource.params.get("tags") {
+/// The `spec.settings` key that holds the tags every common resource takes:
+/// a mapping of text to text, merged under each resource's own `tags`.
+pub const SETTINGS_TAGS: &str = "tags";
+
+/// Whether a resource carries tags its author wrote on it, beside the ones a
+/// lab adds and the defaults from `spec.settings.tags`. A mapping for a
+/// resource that carries no tags on the chosen cloud refuses those, and
+/// leaves out the lab's and the defaults.
+///
+/// `graph` is the tree [`lower`] hands the mapping: it holds the resource as
+/// written, before the defaults were merged into the copy the mapping gets.
+pub fn authored_tags(resource: &Resource, graph: &ResourceGraph) -> bool {
+    let written = graph
+        .resources
+        .iter()
+        .find(|r| r.id == resource.id)
+        .unwrap_or(resource);
+    match written.params.get("tags") {
         Some(Value::Map(tags)) => tags.keys().any(|k| !k.starts_with(LAB_TAG_PREFIX)),
         Some(_) => true,
         None => false,
     }
+}
+
+/// The document's default tags, `spec.settings.tags`, checked: a mapping of
+/// text to text. `None` when the document sets none.
+pub fn default_tags(
+    graph: &ResourceGraph,
+) -> Result<Option<&BTreeMap<String, Value>>, CompileError> {
+    let invalid =
+        |msg: String| CompileError::at("", &Default::default(), &rules::INVALID_SETTING, msg);
+    match graph.settings.get(SETTINGS_TAGS) {
+        None => Ok(None),
+        Some(Value::Map(tags)) => {
+            if let Some((key, _)) = tags.iter().find(|(_, v)| matches!(v, Value::Secret(_))) {
+                return Err(CompileError::at(
+                    "",
+                    &Default::default(),
+                    &rules::UNSUPPORTED_SECRET_PLACE,
+                    format!(
+                        "spec.settings.tags: tag {key:?} is a secret, and a tag is plain \
+                         metadata on every cloud and goes on every common resource"
+                    ),
+                ));
+            }
+            if let Some((key, v)) = tags.iter().find(|(_, v)| !matches!(v, Value::String(_))) {
+                return Err(invalid(format!(
+                    "spec.settings.tags: tag {key:?} must be text, not {}",
+                    v.describe()
+                )));
+            }
+            Ok(Some(tags))
+        }
+        Some(other) => Err(invalid(format!(
+            "spec.settings.tags must be a mapping of text to text, not {}",
+            other.describe()
+        ))),
+    }
+}
+
+/// A resource with the document's default tags merged under its own: a tag
+/// the resource gives itself, or one a lab added, wins.
+fn with_default_tags(resource: &Resource, defaults: &BTreeMap<String, Value>) -> Resource {
+    let mut merged = resource.clone();
+    if defaults.is_empty()
+        || !COMMON_PARAMS
+            .iter()
+            .any(|(t, p, _, _, _)| *t == resource.r#type && *p == "tags")
+    {
+        return merged;
+    }
+    let mut tags = defaults.clone();
+    match merged.params.get("tags") {
+        Some(Value::Map(own)) => tags.extend(own.clone()),
+        // Not a mapping: check_common refuses it as the author wrote it.
+        Some(_) => return merged,
+        None => {}
+    }
+    merged.params.insert("tags".to_owned(), Value::Map(tags));
+    merged
+}
+
+/// Checks the tags a Google Cloud resource carries as labels: a key starts
+/// with a-z, and a key or value has only a-z, 0-9, `_` and `-`, at most 63
+/// of them. Google Cloud also takes international lower-case letters; this
+/// rule is stricter. A secret or a reference is the
+/// cloud's to check when it is known.
+pub fn check_gcp_labels(resource: &Resource) -> Result<(), CompileError> {
+    let Some(Value::Map(tags)) = resource.params.get("tags") else {
+        return Ok(());
+    };
+    let allowed = |s: &str| {
+        s.len() <= 63
+            && s.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+    };
+    for (key, value) in tags {
+        let bad_key =
+            key.is_empty() || !key.starts_with(|c: char| c.is_ascii_lowercase()) || !allowed(key);
+        let bad_value = match value {
+            Value::String(v) => !v.contains("${") && !allowed(v),
+            _ => false,
+        };
+        if bad_key || bad_value {
+            let what = if bad_key {
+                format!("key {key:?}")
+            } else {
+                format!("value {:?} of {key:?}", value.canonical())
+            };
+            return Err(CompileError::for_resource(
+                resource,
+                &rules::INVALID_LABEL,
+                format!(
+                    "tag {what} cannot be a Google Cloud label: a key starts with a-z, and a key \
+                     or value has only a-z, 0-9, `_` and `-`, at most 63"
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The outputs every target promises for a common type: type, output,
@@ -1268,12 +1379,24 @@ pub fn lower(
     let mut out = graph.clone();
     out.resources.clear();
     let mut reads: Reads = BTreeMap::new();
+    let defaults = default_tags(graph)?;
+    if defaults.is_some() && !graph.resources.iter().any(|r| is_common_type(&r.r#type)) {
+        return Err(CompileError::at(
+            "",
+            &Default::default(),
+            &rules::INVALID_SETTING,
+            "spec.settings.tags is read only for the common infrastructure types, and this \
+             document has none; give a native resource its tags in its own params"
+                .to_owned(),
+        ));
+    }
     for resource in &graph.resources {
         if !is_common_type(&resource.r#type) {
             out.resources.push(resource.clone());
             continue;
         }
-        let expansion = expand(resource, graph)?;
+        let merged = defaults.map(|d| with_default_tags(resource, d));
+        let expansion = expand(merged.as_ref().unwrap_or(resource), graph)?;
         debug_assert!(
             expansion.resources.iter().any(|r| r.id == resource.id),
             "an expansion keeps the common resource's id"
@@ -1571,6 +1694,51 @@ pub fn disk_size(resource: &Resource) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_secret_default_tag_is_refused() {
+        let graph = ResourceGraph {
+            settings: [(
+                SETTINGS_TAGS.to_owned(),
+                Value::Map([("owner".to_owned(), Value::Secret(crate::SecretRef::new(1)))].into()),
+            )]
+            .into(),
+            ..ResourceGraph::default()
+        };
+        assert_eq!(
+            default_tags(&graph).unwrap_err().rule,
+            "unsupported-secret-place"
+        );
+    }
+
+    #[test]
+    fn a_google_cloud_label_is_lower_case_and_at_most_63_long() {
+        let with = |key: &str, value: &str| Resource {
+            id: "ip".to_owned(),
+            r#type: "address".to_owned(),
+            params: [(
+                "tags".to_owned(),
+                Value::Map([(key.to_owned(), Value::String(value.to_owned()))].into()),
+            )]
+            .into(),
+            ..Resource::default()
+        };
+        for (key, value) in [("team", "web-shop_1"), ("a", ""), ("k", &"v".repeat(63))] {
+            assert!(check_gcp_labels(&with(key, value)).is_ok(), "{key}={value}");
+        }
+        for (key, value) in [
+            ("Team", "web"),
+            ("1team", "web"),
+            ("team", "Web"),
+            ("team", "web.shop"),
+            ("team", &"v".repeat(64)),
+        ] {
+            let err = check_gcp_labels(&with(key, value)).unwrap_err();
+            assert_eq!(err.rule, "invalid-label", "{key}={value}");
+        }
+        // A reference is the cloud's to check once it is known.
+        assert!(check_gcp_labels(&with("team", "${net.name}")).is_ok());
+    }
     use crate::Position;
 
     fn resource(r#type: &str, params: &[(&str, Value)]) -> Resource {

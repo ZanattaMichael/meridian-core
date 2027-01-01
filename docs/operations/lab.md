@@ -76,7 +76,8 @@ Every resource a cell makes whose type takes `tags` (every
 | `meridian-lab-expires` | `meridian.lab.expires` |
 
 The target writes them as it writes the document's own tags: AWS tags, Azure tags, Google Cloud
-labels. A resource that carries no tags on its cloud (an Azure subnet; a Google Cloud network,
+labels. They go on top of the resource's own tags and the
+[default tags](../reference/dsl/common-infrastructure-types.md#default-tags). A resource that carries no tags on its cloud (an Azure subnet; a Google Cloud network,
 subnet or firewall) is left without them. A tool's own type, such as `aws_instance`, is tagged
 by its document:
 
@@ -230,6 +231,10 @@ no labels, so it is never found by label. An instance a managed instance group m
 `created-by` metadata names the group; GKE nodes are such instances) is `failed: managed by
 <group>` and not deleted: the group would make it again, and a group takes no labels, so the
 sweep cannot find the group itself.
+
+The readers' transport is the `meridian-cloud` crate, shared with
+[`import --from-cloud`](importing.md#from-a-live-estate); the deletes are the lab's own
+([decision 0117](../decisions/0117-import-from-a-live-cloud-reads-the-clouds-apis.md)).
 
 The credential is the one the job already holds in its environment, and Meridian stores
 nothing: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (`AWS_REGION` or

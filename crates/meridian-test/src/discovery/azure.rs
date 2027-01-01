@@ -18,20 +18,13 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use serde_json::{json, Value};
+use serde_json::Value;
 
-use super::http;
+use super::http::{self, first_line};
 use super::{due, tags_to_found, Found, Provider, SweptTag, TagOutcome};
+use meridian_cloud::azure::{self as cloud, newest_version, type_of, RESOURCES_API_VERSION};
 use meridian_sdk::infra::LAB_TAG_RUN;
 
-/// The Resource Graph API version this asks.
-const GRAPH_API_VERSION: &str = "2024-04-01";
-/// The `Microsoft.Resources` API version: the one a resource group is deleted
-/// with, and the one a provider's registration is read with.
-const RESOURCES_API_VERSION: &str = "2021-04-01";
-/// The most pages Resource Graph is asked for, so an answer that always
-/// carries a token cannot loop for ever.
-const MAX_PAGES: usize = 1000;
 /// The longest `Retry-After` honoured between two looks at a delete.
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 /// The tests point the client at a local server with these. The login one
@@ -85,19 +78,19 @@ impl Client {
         })
     }
 
-    fn login_endpoint(&self) -> String {
-        self.login.clone().unwrap_or_else(|| {
-            format!(
-                "https://login.microsoftonline.com/{}/oauth2/v2.0/token",
-                self.credentials.tenant_id
-            )
-        })
+    fn endpoints(&self) -> cloud::Endpoints {
+        let mut endpoints = cloud::Endpoints {
+            login: self.login.clone(),
+            ..cloud::Endpoints::default()
+        };
+        if let Some(management) = &self.management {
+            endpoints.management = management.clone();
+        }
+        endpoints
     }
 
     fn management_endpoint(&self) -> String {
-        self.management
-            .clone()
-            .unwrap_or_else(|| "https://management.azure.com".to_owned())
+        self.endpoints().management
     }
 
     /// Every resource in the subscription carrying the run tag, and what the
@@ -131,124 +124,43 @@ impl Client {
 
     /// An access token for Resource Graph and Resource Manager.
     fn token(&self, agent: &ureq::Agent) -> Result<String, String> {
-        let url = self.login_endpoint();
-        let form = format!(
-            "grant_type=client_credentials&client_id={}&client_secret={}&scope={}",
-            encode(&self.credentials.client_id),
-            encode(&self.credentials.client_secret),
-            encode("https://management.azure.com/.default"),
-        );
-        let (status, text) = http::call(
+        cloud::token(
             agent,
-            "POST",
-            &url,
-            &[(
-                "content-type".to_owned(),
-                "application/x-www-form-urlencoded".to_owned(),
-            )],
-            Some(&form),
-        )?;
-        let answer: Option<Value> = serde_json::from_str(&text).ok();
-        if !(200..300).contains(&status) {
-            // A proxy's HTML error page is not JSON; the status still says
-            // what happened.
-            return Err(format!(
-                "the login endpoint answered {status}: {}",
-                first_line(
-                    answer
-                        .as_ref()
-                        .and_then(|a| a.get("error_description"))
-                        .and_then(Value::as_str)
-                        .unwrap_or(&text)
-                )
-            ));
-        }
-        let answer = answer.ok_or("the login endpoint's answer is not JSON")?;
-        answer
-            .get("access_token")
-            .and_then(Value::as_str)
-            .filter(|token| !token.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| "the login endpoint answered no access_token".to_owned())
+            &self.endpoints(),
+            &cloud::Login::ClientSecret {
+                tenant_id: &self.credentials.tenant_id,
+                client_id: &self.credentials.client_id,
+                client_secret: &self.credentials.client_secret,
+            },
+        )
     }
 
     /// Every resource in the subscription carrying the run tag, following the
     /// pages Resource Graph answers with.
     fn find(&self, agent: &ureq::Agent, token: &str) -> Result<Vec<Found>, String> {
-        let mut found = Vec::new();
-        let mut skip: Option<String> = None;
-        for _ in 0..MAX_PAGES {
-            let mut options = serde_json::Map::new();
-            // Objects, not the SDK's `columns`/`rows` table: one row per
-            // resource, named.
-            options.insert("resultFormat".to_owned(), Value::from("objectArray"));
-            if let Some(skip) = &skip {
-                options.insert("$skipToken".to_owned(), Value::from(skip.as_str()));
-            }
-            let body = json!({
-                "query": format!("Resources | where isnotnull(tags['{LAB_TAG_RUN}']) | project id, name, type, tags"),
-                "subscriptions": [self.credentials.subscription_id],
-                "options": Value::Object(options),
-            })
-            .to_string();
-            let url = format!(
-                "{}/providers/Microsoft.ResourceGraph/resources?api-version={GRAPH_API_VERSION}",
-                self.management_endpoint()
-            );
-            let (status, text) = http::call(
-                agent,
-                "POST",
-                &url,
-                &[
-                    ("content-type".to_owned(), "application/json".to_owned()),
-                    ("authorization".to_owned(), format!("Bearer {token}")),
-                ],
-                Some(&body),
-            )?;
-            if !(200..300).contains(&status) {
-                return Err(format!(
-                    "Resource Graph answered {status}: {}",
-                    first_line(&text)
-                ));
-            }
-            let answer: Value = serde_json::from_str(&text)
-                .map_err(|e| format!("Resource Graph's answer is not JSON: {e}"))?;
-            for row in answer
-                .get("data")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
-                let (Some(id), kind) = (
-                    row.get("id").and_then(Value::as_str),
-                    row.get("type")
-                        .and_then(Value::as_str)
-                        .unwrap_or("a resource"),
-                ) else {
-                    continue;
-                };
-                let Some(found_) = tags_to_found(
+        let rows = cloud::query(
+            agent,
+            &self.endpoints(),
+            token,
+            &lab_query(),
+            std::slice::from_ref(&self.credentials.subscription_id),
+        )?;
+        Ok(rows
+            .iter()
+            .filter_map(|row| {
+                let id = row.get("id").and_then(Value::as_str)?;
+                let kind = row
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .unwrap_or("a resource");
+                tags_to_found(
                     Provider::Azure,
                     id.to_owned(),
                     kind.to_owned(),
                     row.get("tags"),
-                ) else {
-                    continue;
-                };
-                found.push(found_);
-            }
-            skip = answer
-                .get("$skipToken")
-                .and_then(Value::as_str)
-                .filter(|token| !token.is_empty())
-                .map(str::to_owned);
-            if skip.is_none() {
-                return Ok(found);
-            }
-        }
-        Err(format!(
-            "Resource Graph kept answering pages past {MAX_PAGES}"
-        ))
+                )
+            })
+            .collect())
     }
 
     /// The API version to delete `id` with: the newest non-preview version
@@ -267,26 +179,13 @@ impl Client {
         };
         let key = namespace.to_ascii_lowercase();
         if !known.contains_key(&key) {
-            let url = format!(
-                "{}/subscriptions/{}/providers/{namespace}?api-version={RESOURCES_API_VERSION}",
-                self.management_endpoint(),
-                self.credentials.subscription_id
-            );
-            let (status, text) = http::call(
+            let registration = cloud::registration(
                 agent,
-                "GET",
-                &url,
-                &[("authorization".to_owned(), format!("Bearer {token}"))],
-                None,
+                &self.endpoints(),
+                token,
+                &self.credentials.subscription_id,
+                &namespace,
             )?;
-            if !(200..300).contains(&status) {
-                return Err(format!(
-                    "reading the API versions of {namespace}: Resource Manager answered {status}: {}",
-                    first_line(&text)
-                ));
-            }
-            let registration: Value = serde_json::from_str(&text)
-                .map_err(|e| format!("the registration of {namespace} is not JSON: {e}"))?;
             known.insert(key.clone(), registration);
         }
         newest_version(&known[&key], &resource_type).ok_or_else(|| {
@@ -415,44 +314,6 @@ fn progress_of(answer: &http::Answer, by_status: bool) -> Result<super::Progress
     }
 }
 
-/// The provider namespace and the resource type of an ARM id, the type
-/// written as the registration does (`virtualNetworks/subnets` for a
-/// subnet). `None` for an id with no provider in it: a resource group.
-fn type_of(id: &str) -> Option<(String, String)> {
-    let (_, rest) = id.rsplit_once("/providers/")?;
-    let mut parts = rest.split('/');
-    let namespace = parts.next()?.to_owned();
-    let words: Vec<&str> = parts.collect();
-    let types: Vec<&str> = words.iter().step_by(2).copied().collect();
-    if namespace.is_empty() || types.is_empty() {
-        return None;
-    }
-    Some((namespace, types.join("/")))
-}
-
-/// The newest non-preview API version a registration names for
-/// `resource_type`, or its newest version when all are previews.
-fn newest_version(registration: &Value, resource_type: &str) -> Option<String> {
-    let versions: Vec<&str> = registration
-        .get("resourceTypes")?
-        .as_array()?
-        .iter()
-        .find(|t| {
-            t.get("resourceType")
-                .and_then(Value::as_str)
-                .is_some_and(|name| name.eq_ignore_ascii_case(resource_type))
-        })?
-        .get("apiVersions")?
-        .as_array()?
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    let stable = versions.iter().filter(|v| !v.contains("preview")).max();
-    stable
-        .or_else(|| versions.iter().max())
-        .map(|v| (*v).to_owned())
-}
-
 /// When a resource is deleted, from its id: compute first, then what attaches
 /// to a network, then the network, then a resource group. A type not named
 /// here goes in the middle.
@@ -472,75 +333,15 @@ fn delete_rank(id: &str) -> u8 {
     }
 }
 
-/// A form field, escaped as `application/x-www-form-urlencoded` says: only
-/// the unreserved characters stand for themselves.
-pub(super) fn encode(text: &str) -> String {
-    use std::fmt::Write as _;
-    let mut out = String::with_capacity(text.len());
-    for byte in text.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
-                out.push(byte as char);
-            }
-            _ => {
-                let _ = write!(out, "%{byte:02X}");
-            }
-        }
-    }
-    out
-}
-
-/// The first line of an error body, capped, for a report line.
-pub(super) fn first_line(text: &str) -> String {
-    let line = text.lines().next().unwrap_or("").trim();
-    let capped: String = line.chars().take(300).collect();
-    if capped.is_empty() {
-        "no message".to_owned()
-    } else {
-        capped
-    }
+/// The query that finds what carries the run tag.
+fn lab_query() -> String {
+    format!("Resources | where isnotnull(tags['{LAB_TAG_RUN}']) | project id, name, type, tags")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn an_id_names_its_provider_and_its_type() {
-        assert_eq!(
-            type_of(
-                "/subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v"
-            ),
-            Some(("Microsoft.Network".to_owned(), "virtualNetworks".to_owned()))
-        );
-        assert_eq!(
-            type_of("/subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v/subnets/a"),
-            Some(("Microsoft.Network".to_owned(), "virtualNetworks/subnets".to_owned()))
-        );
-        assert_eq!(type_of("/subscriptions/s/resourceGroups/g"), None);
-    }
-
-    #[test]
-    fn the_newest_stable_version_of_the_type_is_used() {
-        let registration = json!({
-            "namespace": "Microsoft.Network",
-            "resourceTypes": [
-                { "resourceType": "virtualNetworks",
-                  "apiVersions": ["2024-07-01", "2025-01-01-preview", "2023-11-01"] },
-                { "resourceType": "privateDnsZones",
-                  "apiVersions": ["2024-06-01-preview", "2023-07-01-preview"] }
-            ]
-        });
-        assert_eq!(
-            newest_version(&registration, "VirtualNetworks").as_deref(),
-            Some("2024-07-01")
-        );
-        assert_eq!(
-            newest_version(&registration, "privateDnsZones").as_deref(),
-            Some("2024-06-01-preview")
-        );
-        assert_eq!(newest_version(&registration, "loadBalancers"), None);
-    }
+    use serde_json::json;
 
     #[test]
     fn a_vm_is_deleted_before_its_nic_and_the_network_last() {
@@ -601,16 +402,6 @@ mod tests {
     }
 
     #[test]
-    fn a_secret_is_escaped_for_the_form() {
-        assert_eq!(encode("aB0-._~"), "aB0-._~");
-        assert_eq!(encode("a+b/c="), "a%2Bb%2Fc%3D");
-        assert_eq!(
-            encode("https://management.azure.com/.default"),
-            "https%3A%2F%2Fmanagement.azure.com%2F.default"
-        );
-    }
-
-    #[test]
     fn a_row_becomes_the_resource_it_names() {
         let row = json!({
             "id": "/subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/web",
@@ -637,9 +428,7 @@ mod tests {
 
     #[test]
     fn the_query_asks_for_the_run_tag_and_names_the_projection() {
-        let query = format!(
-            "Resources | where isnotnull(tags['{LAB_TAG_RUN}']) | project id, name, type, tags"
-        );
+        let query = lab_query();
         assert!(query.contains("meridian-lab-run"));
         assert!(query.contains("project id, name, type, tags"));
     }

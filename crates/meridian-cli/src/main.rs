@@ -27,6 +27,7 @@ macro_rules! out {
 mod args;
 mod commands;
 mod import;
+mod import_cloud;
 mod interrupt;
 mod lab_report;
 mod output;
@@ -349,6 +350,29 @@ fn run() -> ExitCode {
         ),
         Command::Unlock { id, state } => unlock(&state, &id),
         Command::Import {
+            from_cloud: Some(cloud),
+            scope,
+            credential,
+            name,
+            out,
+            force,
+            strict,
+            ..
+        } => import_cloud::run(&import_cloud::Request {
+            cloud,
+            scope: scope.as_deref().unwrap_or_default(),
+            credential: credential.as_deref(),
+            write: import::Request {
+                paths: &[],
+                from: None,
+                name: name.as_deref(),
+                out: out.as_deref(),
+                recursive: false,
+                force,
+                strict,
+            },
+        }),
+        Command::Import {
             paths,
             from,
             name,
@@ -357,6 +381,7 @@ fn run() -> ExitCode {
             force,
             strict,
             plugins,
+            ..
         } => import_configuration(
             &plugins,
             &import::Request {

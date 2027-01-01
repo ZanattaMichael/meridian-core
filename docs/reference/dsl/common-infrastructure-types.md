@@ -142,7 +142,7 @@ without it. On Azure, reading `publicAddress` of a vm with no `address` is refus
 | `cidr` | text, required | the address range, such as `10.0.0.0/16` |
 | `name` | text | the name in the cloud; the id unless given |
 | `location` | text | an Azure location. Refused on AWS, where the provider's or the stack's region decides |
-| `tags` | mapping of text | labels on the resource. A [lab](../../operations/lab.md#tags) cell adds its own |
+| `tags` | mapping of text | labels on the resource, over the [default tags](#default-tags). A [lab](../../operations/lab.md#tags) cell adds its own |
 
 | Terraform, AWS | CloudFormation | Terraform, Azure | Bicep |
 |---|---|---|---|
@@ -407,17 +407,45 @@ A document that already uses one of these ids is refused as `duplicate-resource`
 
 ## Settings
 
-Terraform, OpenTofu and Pulumi read these [`spec.settings`](index.md#settings) keys:
+Terraform, OpenTofu and Pulumi read these [`spec.settings`](index.md#settings) keys.
+Bicep, ARM and CloudFormation read only `tags` (the deployment's resource group and
+location, or the stack's region, place the rest; a CloudFormation subnet's `location` is its zone).
 
 | Key | |
 |---|---|
 | `cloud` | `aws`, `azure` or `gcp`. Needed only when the document configures more than one provider or none |
 | `location` | Azure: the location of every common resource that gives none. Google Cloud: the region of every subnet, address and object store that gives none, and zone `b` of it for a vm |
 | `resourceGroup` | Azure: the resource group every common resource is created in. Required on Azure |
+| `tags` | mapping of text: the [default tags](#default-tags). Every target that takes the common types |
 
-`location` and `resourceGroup` are refused on a document with no common resources.
-Bicep and ARM need no settings (the deployment's resource group and its location).
-CloudFormation needs none (the stack's region; a subnet's `location` is its zone).
+`location`, `resourceGroup` and `tags` are refused on a document with no common resources.
+
+### Default tags
+
+```yaml
+spec:
+  settings:
+    tags: {owner: platform, cost-centre: "4021", env: prod}
+  resources:
+    - id: net
+      type: network
+      params: {cidr: 10.0.0.0/16, tags: {env: test}}   # env: test wins
+```
+
+- Merged into the `tags` of every common resource; a resource's own tag of the same key wins.
+  [Lab](../../operations/lab.md#tags) tags go on top of both.
+- Written where the resource's own tags go: AWS tags, Azure tags, Google Cloud labels.
+  Each resource carries them; provider-level defaults (AWS `default_tags`, Google
+  `default_labels`, CloudFormation stack tags) are not used ([decision 0116](../../decisions/0116-default-tags.md)).
+- Left off a resource that carries no tags on its cloud (an Azure subnet; a Google Cloud
+  network, subnet or firewall rule), where its own tags are refused.
+- Not applied to native resource types: give those their tags in their own params.
+- On Google Cloud every tag, default or own, must be a valid label: a key starts with
+  `a-z`; keys and values hold only `a-z`, `0-9`, `_` and `-`, at most 63 (stricter than the
+  cloud, which also takes international lower-case letters). Otherwise `invalid-label`. A
+  `${...}` value is left to the cloud.
+- A secret in `spec.settings.tags` is refused, as in any [setting](index.md#settings): tags
+  are plain metadata.
 
 ## Refusals
 
@@ -429,7 +457,8 @@ CloudFormation needs none (the stack's region; a subnet's `location` is its zone
 | `invalid-reference` | a read of a promised output that this cloud cannot give, such as `publicAddress` of an Azure vm with no address |
 | `unsupported-state` | any state but `present` |
 | `missing-resource` | Terraform: the cloud cannot be told from the document; or Azure with no `resourceGroup` |
-| `invalid-setting` | a setting with a value that is not one it takes |
+| `invalid-setting` | a setting with a value that is not one it takes; `spec.settings.tags` that is not a mapping of text, or on a document with no common resources |
+| `invalid-label` | Google Cloud: a tag, default or own, that is not a valid label |
 | `duplicate-resource` | an id the document uses is one a common type adds |
 
 ## Why so few

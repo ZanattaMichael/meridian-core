@@ -44,6 +44,11 @@ const ALLOWED: &[(&str, &str)] = &[
          standard input",
     ),
     (
+        "crates/meridian-cli/src/import_cloud.rs",
+        "import --from-cloud encodes an Azure client secret into the one token request it is sent \
+         in, as a registry login's password is",
+    ),
+    (
         "crates/meridian-target-fake/src/lib.rs",
         "the test target prints a secret in its debug output, so a test can show the host masks it",
     ),

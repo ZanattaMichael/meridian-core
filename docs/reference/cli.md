@@ -23,6 +23,7 @@ meridian report   [RUN] [--format FORMAT] [--out FILE] [--from FILE]
 meridian unlock   <ID>
 meridian plugins
 meridian import   <paths>... [--from TARGET] [--name NAME] [-o DIR] [-r] [--force] [--strict]
+meridian import   --from-cloud azure --scope GROUP [--credential NAME] [--name NAME] [-o DIR] [--force] [--strict]
 meridian migrate  <files>... [--to APIVERSION] [--check]
 meridian retarget <file> --to TARGET [--out FILE] [--no-adopt] [--state-dir DIR]
 meridian version
@@ -502,6 +503,7 @@ Turns a tool's configuration into documents, running no tool.
 meridian import ./compose.yaml                      # print the document
 meridian import ./infra --from terraform -o imported  # write imported/<name>.yaml
 meridian import ./playbooks -r -o imported --strict  # fail if anything was lost
+meridian import --from-cloud azure --scope web-prod -o imported  # a live resource group
 ```
 
 | Option | Meaning |
@@ -513,6 +515,10 @@ meridian import ./playbooks -r -o imported --strict  # fail if anything was lost
 | `-r`, `--recursive` | look in the directories inside a directory too |
 | `--force` | replace a document that already exists under `--out` |
 | `--strict` | exit `1` when anything was changed or not translated. The documents are still written |
+| `--from-cloud CLOUD`, `--scope SCOPE` | read what exists in a cloud instead of files: `azure` and a resource group. Each needs the other, and neither takes `PATHS`, `--from` or `-r` |
+| `--credential NAME` | the `meridian.yaml` credential to read the cloud with; left out, the only one of the cloud's type |
+
+With `--out` and `--output json`, the result is one [`import` object](cli-json.md#import).
 
 The stderr report lists documents, then what was **not translated**, **changed**, and
 **notes**; the first two are also `TODO(meridian-import)` comments. Documents are validated

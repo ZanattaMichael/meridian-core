@@ -10,6 +10,7 @@ It runs no tool and writes only the documents.
 
 | It reads | With the plugin | And writes |
 |---|---|---|
+| An Azure resource group, live ([`--from-cloud`](#from-a-live-estate)) | none: Meridian reads Resource Graph | one Infrastructure document for `bicep` |
 | Terraform configuration, `*.tf` and `*.tf.json` | [terraform](../targets/terraform.md#importing) | one Infrastructure document |
 | OpenTofu configuration, `*.tf`, `*.tofu` and their JSON forms | [opentofu](../targets/opentofu.md#importing) | one Infrastructure document |
 | Ansible playbooks and task files | [ansible](../targets/ansible.md#importing) | one ResourceSet for each play |
@@ -192,12 +193,75 @@ meaning**:
 - **Local state** must be moved, or a `backend` added. See
   [coexistence](../plans/migration-and-adoption.md#2-coexistence-model).
 
+## From a live estate
+
+`--from-cloud azure --scope GROUP` reads what exists in an Azure resource group, instead of
+files, and writes one `bicep` document that adopts it ([decision 0117](../decisions/0117-import-from-a-live-cloud-reads-the-clouds-apis.md)).
+
+```
+meridian import --from-cloud azure --scope web-prod -o imported
+```
+
+```
+imported azure:subscriptions/<subscription>/resourceGroups/web-prod from Azure Resource Graph: 1 document, 6 resources
+  web-prod (Infrastructure, 6 resources) -> imported/web-prod.yaml
+notes (1):
+  4 kept as Azure's own type, with every property Resource Graph reported and the newest stable API version Azure registers; ...
+everything in the source was carried over
+```
+
+| | |
+|---|---|
+| Reads | Resource Graph, for the one group in the credential's subscription: every resource with its `properties`. Each provider's registration, for API versions |
+| Writes | one Infrastructure document for [bicep](../targets/bicep.md): a `deployment` naming the group, then one resource per resource |
+| As a common type | a virtual network with one address range whose subnets set only a range: `network` and `subnet`. A Standard, static IPv4 public address with nothing else set: `address` |
+| As Azure's own type | everything else: `Namespace/type@version`, the newest stable version Azure registers, with `name`, `location`, `sku`, `kind`, `identity`, `zones`, `plan`, `extendedLocation`, `tags` and `properties` as Graph reports them, without what Azure sets itself (`provisioningState`, `resourceGuid`, `etag`, `creationTime`, `timeCreated`, `vmId`, an identity's principal and tenant) |
+| References | a property that is another imported resource's id becomes `${id.id}`, which also orders the deployment |
+| `adopt` | every resource, with its ARM id. On `bicep` it changes nothing, and the compile warns |
+| Not translated | a type Azure registers no API version for |
+| Never | creates, changes or deletes anything: only a token request, Resource Graph queries and `GET`s are sent |
+
+The credential is one the project declares in `meridian.yaml`, by name with `--credential`, or
+the only `azure` one. It needs `subscriptionId`, and either `tenantId`, `clientId` and
+`clientSecret`, or `managedIdentity: true` (`clientId` for a user-assigned one). A
+`certificate` is refused for now. It needs to read the group and the subscription's
+resource provider registrations (for the API versions); `Reader` on the subscription covers
+both.
+
+```yaml
+apiVersion: meridian/v1
+kind: Module
+metadata:
+  name: estate
+spec:
+  credentials:
+    - name: prod-reader
+      type: azure
+      tenantId: 00000000-0000-0000-0000-000000000000
+      clientId: 00000000-0000-0000-0000-000000000000
+      subscriptionId: 00000000-0000-0000-0000-000000000000
+      clientSecret:
+        from: env
+        key: AZURE_CLIENT_SECRET
+```
+
+Then `meridian plan imported/web-prod.yaml`: what-if compares each resource with itself, so
+the plan is empty when Graph reported every property the API version takes. Whatever it
+lists is where they differ.
+
+Not yet: `--from-cloud gcp` and `aws` (issue 443's next parts), the `arm` target. The
+`--from-cloud` flag without `--scope`, `--scope` without it, and either with a file, `--from`
+or `-r` are usage errors.
+
 ## Options
 
 | Option | Meaning |
 |---|---|
 | `PATHS...` | the files to import, or directories holding them |
 | `--from TARGET` | the plugin whose tool the files belong to; needed when the names fit more than one |
+| `--from-cloud CLOUD` | read what exists in a cloud instead of files: `azure`. Needs `--scope` ([above](#from-a-live-estate)) |
+| `--scope SCOPE` | what `--from-cloud` reads: on Azure, a resource group |
+| `--credential NAME` | the `spec.credentials` entry of `meridian.yaml` to read the cloud with; left out, the only one of the cloud's type |
 | `--name NAME` | what to call the imported document |
 | `-o DIR`, `--out DIR` | write the documents into this directory, one file each; left out, they are printed |
 | `-r`, `--recursive` | look in the directories inside a directory too |

@@ -30,8 +30,6 @@ use std::time::{Duration, Instant};
 use crate::sweep::now;
 use meridian_sdk::infra::{LAB_TAG_CELL, LAB_TAG_EXPIRES, LAB_TAG_RUN};
 
-/// The most of a provider's answer this reads.
-const MAX_BODY: u64 = 8 * 1024 * 1024;
 /// How long one accepted delete is watched before it is reported `pending`.
 const DELETE_DEADLINE: Duration = Duration::from_secs(600);
 /// The tests shorten [`DELETE_DEADLINE`] with this, in seconds.
@@ -419,119 +417,9 @@ fn ask_gcp(
     Ok(swept)
 }
 
-/// A tiny HTTP client over `ureq`, shared by the providers. Each provider's
-/// endpoints are constants, and the tests move them with an environment
-/// variable of the provider's own, named in that provider's module.
-pub(crate) mod http {
-    use std::time::Duration;
-
-    const TIMEOUT: Duration = Duration::from_secs(120);
-
-    pub(crate) fn agent() -> ureq::Agent {
-        ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(TIMEOUT))
-            .timeout_connect(Some(Duration::from_secs(20)))
-            .user_agent(concat!("meridian/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .into()
-    }
-
-    /// Sends one request and returns its status and its body as text, whatever
-    /// the status: a provider's error body is part of the answer.
-    pub(crate) fn call(
-        agent: &ureq::Agent,
-        method: &str,
-        url: &str,
-        headers: &[(String, String)],
-        body: Option<&str>,
-    ) -> Result<(u16, String), String> {
-        call_with_headers(agent, method, url, headers, body)
-            .map(|answer| (answer.status, answer.text))
-    }
-
-    /// One answer: its status, its body as text, and its headers, named in
-    /// lower case.
-    pub(crate) struct Answer {
-        pub(crate) status: u16,
-        pub(crate) text: String,
-        pub(crate) headers: Vec<(String, String)>,
-    }
-
-    impl Answer {
-        /// A header's value, by its name in any case.
-        pub(crate) fn header(&self, name: &str) -> Option<&str> {
-            self.headers
-                .iter()
-                .find(|(n, _)| n.eq_ignore_ascii_case(name))
-                .map(|(_, v)| v.as_str())
-        }
-    }
-
-    /// [`call`], keeping the answer's headers.
-    pub(crate) fn call_with_headers(
-        agent: &ureq::Agent,
-        method: &str,
-        url: &str,
-        headers: &[(String, String)],
-        body: Option<&str>,
-    ) -> Result<Answer, String> {
-        let response = match (method, body) {
-            ("GET", None) => {
-                let mut request = agent.get(url);
-                for (name, value) in headers {
-                    request = request.header(name.as_str(), value.as_str());
-                }
-                request.call()
-            }
-            ("DELETE", None) => {
-                let mut request = agent.delete(url);
-                for (name, value) in headers {
-                    request = request.header(name.as_str(), value.as_str());
-                }
-                request.call()
-            }
-            ("POST", Some(body)) => {
-                let mut request = agent.post(url);
-                for (name, value) in headers {
-                    request = request.header(name.as_str(), value.as_str());
-                }
-                request.send(body)
-            }
-            ("POST", None) => {
-                let mut request = agent.post(url);
-                for (name, value) in headers {
-                    request = request.header(name.as_str(), value.as_str());
-                }
-                request.send_empty()
-            }
-            (other, _) => return Err(format!("{other} is not a method this sweep uses")),
-        };
-        let response = response.map_err(|e| format!("{url}: {e}"))?;
-        let status = response.status().as_u16();
-        let answer_headers = response
-            .headers()
-            .iter()
-            .filter_map(|(name, value)| {
-                Some((
-                    name.as_str().to_ascii_lowercase(),
-                    value.to_str().ok()?.to_owned(),
-                ))
-            })
-            .collect();
-        let text = response
-            .into_body()
-            .with_config()
-            .limit(super::MAX_BODY)
-            .read_to_string()
-            .map_err(|e| format!("{url}: {e}"))?;
-        Ok(Answer {
-            status,
-            text,
-            headers: answer_headers,
-        })
-    }
-}
+/// The transport every provider uses: `meridian-cloud`'s, shared with
+/// `meridian import --from-cloud` (decision 0117).
+pub(crate) use meridian_cloud::http;
 
 #[cfg(test)]
 mod tests {

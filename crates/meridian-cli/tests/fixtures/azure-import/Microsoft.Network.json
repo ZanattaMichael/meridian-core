@@ -1,0 +1,4 @@
+{ "namespace": "Microsoft.Network", "resourceTypes": [
+  { "resourceType": "virtualNetworks", "apiVersions": ["2025-01-01-preview", "2024-05-01", "2023-09-01"] },
+  { "resourceType": "networkInterfaces", "apiVersions": ["2024-05-01", "2023-09-01"] },
+  { "resourceType": "publicIPAddresses", "apiVersions": ["2024-05-01", "2023-09-01"] } ] }

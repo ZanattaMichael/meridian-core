@@ -62,7 +62,7 @@ Command-line mistakes are text, exit `2`.
   `--report json=FILE`.
 - `meridian report --format json` writes the [report](reporting.md#json), a different shape.
 - `lint --json` and `schema status --json` stay line-per-item.
-- `meridian schema`, `import` without `--out`, and `lsp` are unaffected.
+- `meridian schema`, `import` without `--out` (the documents are standard output), and `lsp` are unaffected.
 
 ## The commands
 
@@ -432,6 +432,16 @@ target takes what exists (`import`, `converge` or `none`); one row per
 document with `name`, `from`, `adopted` (the resource ids given `adopt:`)
 and `notes`; and `warning`, set when the new target will create every
 resource again. Schema: `schemas/output/retarget.schema.json`.
+
+### `import`
+
+With `--out`: `source`, what was read (the paths, or
+`azure:subscriptions/<id>/resourceGroups/<group>`); one row per document with `name`,
+`kind`, `target`, `file`, `resources`, `adopted` (how many have `adopt`) and `todos`;
+`notes`, each with `level` (`note`, `changed`, `not translated`), `origin`, `subject`,
+`message`, `document` and `resource`; and `attention`, how many notes leave something to
+do. `ok` is false when a document is invalid or `--strict` found something. Schema:
+`schemas/output/import.schema.json`.
 
 ### `plugins`
 
