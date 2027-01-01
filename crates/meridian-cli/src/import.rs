@@ -323,25 +323,92 @@ pub(crate) fn run(registry: &Registry, request: &Request) -> Result<(), Failure>
         .map(|p| p.display().to_string())
         .collect::<Vec<_>>()
         .join(", ");
-    let rendered = render_all(&imported, &label);
+    let how = format!("with the {} plugin", info.name);
+    finish(&imported, &label, &how, request)
+}
+
+/// Writes or prints the documents of an import, checks them, and reports
+/// what happened: the same for files and for a cloud. `label` says where
+/// they came from, and `how` what read it.
+pub(crate) fn finish(
+    imported: &Imported,
+    label: &str,
+    how: &str,
+    request: &Request,
+) -> Result<(), Failure> {
+    let rendered = render_all(imported, label);
 
     // Stdout is the documents, or nothing; the account of what happened goes
     // to stderr so a redirect captures a clean file.
     let written = write_documents(&rendered, request)?;
     let invalid = check(&rendered);
-    report(&imported, &rendered, &written, &info.name, &label);
+    report(imported, &rendered, &written, how, label);
 
-    if invalid {
-        return Err(Failure::Reported);
-    }
-    if request.strict && imported.needing_attention() > 0 {
+    let strict = request.strict && imported.needing_attention() > 0;
+    if strict {
         eprintln!(
             "error: --strict: {} to look at; see the {TODO_MARKER} markers",
             count(imported.needing_attention(), "thing")
         );
+    }
+    // With the documents printed, standard output is theirs; the object is
+    // printed only when they went to files.
+    if crate::output::json_output() && request.out.is_some() {
+        crate::output::emit(
+            !invalid && !strict,
+            json_body(imported, &rendered, &written, label),
+        );
+    }
+    if invalid || strict {
         return Err(Failure::Reported);
     }
     Ok(())
+}
+
+/// The `--output json` object of an import written to files.
+fn json_body(
+    imported: &Imported,
+    rendered: &[Rendered],
+    written: &[PathBuf],
+    label: &str,
+) -> serde_json::Map<String, serde_json::Value> {
+    use serde_json::json;
+    let documents: Vec<serde_json::Value> = imported
+        .documents
+        .iter()
+        .enumerate()
+        .map(|(index, document)| {
+            json!({
+                "name": document.name,
+                "kind": document.kind.as_str(),
+                "target": document.target,
+                "file": written.get(index).map(|p| p.display().to_string()),
+                "resources": document.resources.len(),
+                "adopted": document.resources.iter().filter(|r| !r.adopt.is_empty()).count(),
+                "todos": rendered.get(index).map_or(0, |r| r.todos),
+            })
+        })
+        .collect();
+    let notes: Vec<serde_json::Value> = imported
+        .notes
+        .iter()
+        .map(|note| {
+            json!({
+                "level": note.level.as_str(),
+                "origin": note.origin,
+                "subject": note.subject,
+                "message": note.msg,
+                "document": note.document,
+                "resource": note.resource,
+            })
+        })
+        .collect();
+    crate::output::body([
+        ("source", json!(label)),
+        ("documents", json!(documents)),
+        ("notes", json!(notes)),
+        ("attention", json!(imported.needing_attention())),
+    ])
 }
 
 /// Writes the documents to the output directory, or prints them. Returns
@@ -399,16 +466,10 @@ fn check(rendered: &[Rendered]) -> bool {
     invalid
 }
 
-fn report(
-    imported: &Imported,
-    rendered: &[Rendered],
-    written: &[PathBuf],
-    plugin: &str,
-    label: &str,
-) {
+fn report(imported: &Imported, rendered: &[Rendered], written: &[PathBuf], how: &str, label: &str) {
     let resources: usize = imported.documents.iter().map(|d| d.resources.len()).sum();
     eprintln!(
-        "imported {label} with the {plugin} plugin: {}, {}",
+        "imported {label} {how}: {}, {}",
         count(imported.documents.len(), "document"),
         count(resources, "resource")
     );

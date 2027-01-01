@@ -5,6 +5,13 @@ and protocol numbers are on that page.
 
 ## Unreleased
 
+- `meridian import --from-cloud azure --scope GROUP` reads a live resource group through
+  Resource Graph and writes a `bicep` document in which every resource adopts its ARM id:
+  plain networks, subnets and addresses as the common types, the rest as Azure's own types
+  with their properties. Read-only, with an `azure` credential from `meridian.yaml`, whose
+  `spec.credentials` now takes `aws`, `azure` and `gcp`. `import --out --output json` prints
+  one object. The cloud transport moved into the new `meridian-cloud` crate (issue 443 part
+  1, decision 0117).
 - Default tags: `spec.settings.tags` goes on every common infrastructure resource that
   carries tags (AWS tags, Azure tags, Google Cloud labels), under the resource's own, on
   Terraform, OpenTofu, Pulumi, Bicep, ARM and CloudFormation. A Google Cloud tag that is not a

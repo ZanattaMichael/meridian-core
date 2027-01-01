@@ -232,6 +232,10 @@ no labels, so it is never found by label. An instance a managed instance group m
 <group>` and not deleted: the group would make it again, and a group takes no labels, so the
 sweep cannot find the group itself.
 
+The readers' transport is the `meridian-cloud` crate, shared with
+[`import --from-cloud`](importing.md#from-a-live-estate); the deletes are the lab's own
+([decision 0117](../decisions/0117-import-from-a-live-cloud-reads-the-clouds-apis.md)).
+
 The credential is the one the job already holds in its environment, and Meridian stores
 nothing: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (`AWS_REGION` or
 `AWS_DEFAULT_REGION` for the region), and `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,

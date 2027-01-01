@@ -342,15 +342,30 @@ pub(crate) enum Command {
     /// carried over is reported and marked in the documents with
     /// TODO(meridian-import); nothing is dropped quietly. Nothing is run and
     /// nothing is changed: importing only reads.
+    ///
+    /// With --from-cloud and --scope it reads what exists in a cloud instead
+    /// of files, and writes a document that adopts it.
     Import {
         /// The files to import, or directories holding them
-        #[arg(required = true)]
+        #[arg(required_unless_present = "from_cloud", conflicts_with = "from_cloud")]
         paths: Vec<PathBuf>,
         /// The tool the files belong to, as the name of its plugin, such as
         /// terraform or ansible. Left out, it is worked out from the file
         /// names when only one plugin claims them
-        #[arg(long, value_name = "TARGET")]
+        #[arg(long, value_name = "TARGET", conflicts_with = "from_cloud")]
         from: Option<String>,
+        /// Read what exists in this cloud instead of files: azure. Needs
+        /// --scope
+        #[arg(long, value_name = "CLOUD", requires = "scope")]
+        from_cloud: Option<crate::import_cloud::Cloud>,
+        /// What to read with --from-cloud: on Azure, a resource group
+        #[arg(long, value_name = "SCOPE", requires = "from_cloud")]
+        scope: Option<String>,
+        /// The credential to read the cloud with, by its name in
+        /// spec.credentials of meridian.yaml. Left out, the one credential
+        /// of the cloud's type there
+        #[arg(long, value_name = "NAME", requires = "from_cloud")]
+        credential: Option<String>,
         /// What to call the imported document. Defaults to the name of the
         /// directory or file
         #[arg(long, value_name = "NAME")]
@@ -360,7 +375,7 @@ pub(crate) enum Command {
         #[arg(short, long, value_name = "DIR")]
         out: Option<PathBuf>,
         /// Look in the directories inside a directory too
-        #[arg(short, long)]
+        #[arg(short, long, conflicts_with = "from_cloud")]
         recursive: bool,
         /// Replace a document that already exists in the output directory
         #[arg(long)]

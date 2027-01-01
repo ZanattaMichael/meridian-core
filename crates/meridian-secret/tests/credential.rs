@@ -98,7 +98,17 @@ fn every_type_resolves_with_the_fields_it_has() {
     let admin = resolve_credential(&project, "admin").unwrap();
     assert_eq!(admin.text("domain"), Some("CORP"));
     assert!(admin.secret("password").is_some());
-    assert_eq!(CREDENTIAL_TYPES, ["registry", "token", "usernamePassword"]);
+    assert_eq!(
+        CREDENTIAL_TYPES,
+        [
+            "aws",
+            "azure",
+            "gcp",
+            "registry",
+            "token",
+            "usernamePassword"
+        ]
+    );
 }
 
 #[test]
@@ -173,13 +183,13 @@ fn every_rule_of_a_declaration() {
     );
     assert_eq!(
         problems(declared("a", "", &[])),
-        ["type: a credential needs a type: one of registry, token, usernamePassword"]
+        ["type: a credential needs a type: one of aws, azure, gcp, registry, token, usernamePassword"]
     );
     assert_eq!(
         problems(declared("a", "ssh", &[("user", text("deploy"))])),
         [
-            "type: \"ssh\" is not a credential type this version has; type is one of registry, \
-          token, usernamePassword"
+            "type: \"ssh\" is not a credential type this version has; type is one of aws, \
+          azure, gcp, registry, token, usernamePassword"
         ]
     );
     assert_eq!(
