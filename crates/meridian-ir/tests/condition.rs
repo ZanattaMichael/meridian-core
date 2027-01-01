@@ -104,8 +104,8 @@ fn a_condition_that_is_not_in_the_language_is_refused_when_it_is_read() {
         ("data.a === 1", "unexpected \"=\""),
         ("data.a & data.b", "unexpected \"&\""),
         (
-            "param.x == 1",
-            "unknown name \"param\" (an expression reads data.<key>, var.<name>, cond.<name>, secret.<name> or meridian.run.id; text is quoted)",
+            "params.x == 1",
+            "unknown name \"params\" (an expression reads data.<key>, param.<name>, var.<name>, cond.<name>, secret.<name> or meridian.run.id; text is quoted)",
         ),
         ("nosuch(data.a)", "unknown function \"nosuch\""),
         (

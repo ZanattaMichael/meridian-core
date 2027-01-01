@@ -1,0 +1,39 @@
+# Tests for the same implementation in one file. Run them with `meridian test` from examples/data.
+# Both test files expect the same playbook: one file and a repository agree.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: repository-in-one-file
+  description: Data, shared functions, a composite and parameters looked up in the data, as one implementation
+spec:
+  documents: [../repository-in-one-file.yaml]
+  cases:
+    - name: production takes its port and tls from data.webserver and adds the admin site
+      set: {env: prod}
+      expect:
+        webserver:
+          outcome: compiled
+          files:
+            playbook.yml:
+              contains:
+                - "hosts: web1.example.com"
+                - "server { listen 443; root /srv/shop; }"
+                - "server { listen 443; root /srv/admin; }"
+                - "name: node-exporter"
+                - "dest: /etc/nginx/conf.d/tls.conf"
+    - name: development keeps one site, no tls and port 8080
+      set: {env: dev}
+      expect:
+        webserver:
+          files:
+            playbook.yml:
+              contains:
+                - "hosts: web1.example.internal"
+                - "server { listen 8080; root /srv/shop; }"
+      assert:
+        - "!contains(stages.webserver.files['playbook.yml'], 'tls.conf')"
+        - "!contains(stages.webserver.files['playbook.yml'], '/srv/admin')"
+    - name: a value set on the command line wins over the layers
+      set: {env: prod, webserver: {port: 9443}}
+      assert:
+        - contains(stages.webserver.files['playbook.yml'], 'listen 9443;')

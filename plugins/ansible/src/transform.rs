@@ -445,7 +445,8 @@ fn inventory_vars(
 /// before Meridian. Meridian removes only what the document made, so the state
 /// compiles to the pair this target's own destroy-time inverse writes
 /// (`inverse.rs`, decision 0061): unmount, then remove the fstab entry alone,
-/// and leave the mount point.
+/// and leave the mount point. A document that carried `force` is the exception
+/// and takes the module's own `absent` (decision 0111).
 fn tasks_for(r: &Resource, state: &str) -> Result<Vec<Task>, CompileError> {
     if r.r#type == "mount" && state == "absent" {
         return mount_absent_tasks(r);
@@ -454,7 +455,10 @@ fn tasks_for(r: &Resource, state: &str) -> Result<Vec<Task>, CompileError> {
 }
 
 /// A `mount` in `absent`: unmount, then take the `/etc/fstab` entry out,
-/// keeping the mount point. See [`tasks_for`].
+/// keeping the mount point. A document that carried `force` gets the module's
+/// own `state: absent` instead, which also removes the point when it is empty
+/// (`os.rmdir`, so a non-empty one fails the task and stays). See
+/// [`tasks_for`].
 fn mount_absent_tasks(r: &Resource) -> Result<Vec<Task>, CompileError> {
     let m = meridian_sdk::schema::mount(r).map_err(|e| CompileError {
         target: NAME.to_owned(),
@@ -474,6 +478,9 @@ fn mount_absent_tasks(r: &Resource) -> Result<Vec<Task>, CompileError> {
         resource_id: r.id.clone(),
         pos: r.pos.clone(),
     };
+    if m.force {
+        return Ok(vec![one("absent")]);
+    }
     Ok(vec![one("unmounted"), one("absent_from_fstab")])
 }
 

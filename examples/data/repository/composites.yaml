@@ -1,0 +1,24 @@
+# One site: used once per entry of data.sites (decision 0101).
+apiVersion: meridian/v1
+kind: Composite
+metadata:
+  name: nginx_site
+spec:
+  parameters:
+    name:
+      type: string
+    port:
+      type: integer
+  resources:
+    - id: root
+      type: file
+      state: directory
+      params:
+        path: /srv/${{ param.name }}
+    - id: vhost
+      type: file
+      params:
+        path: /etc/nginx/sites-enabled/${{ param.name }}.conf
+        content: "server { listen ${{ param.port }}; root ${root.path}; }\n"
+      dependsOn:
+        - resource: root

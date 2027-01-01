@@ -58,13 +58,13 @@ pub fn settings() -> Vec<Setting> {
             SSH_AGENT_VARIABLE,
             "ssh-agent",
             "The `ssh-agent` program, when it is not on `PATH`. It is started for the length of a stage when the document reaches its host as a credential with a private key, which the tool is then given through the agent and nothing else.",
-        ),
+        ).runs_program(),
         Setting::new(
             "ssh-add",
             SSH_ADD_VARIABLE,
             "ssh-add",
             "The `ssh-add` program, when it is not on `PATH`. It loads the credential's key into the agent from its standard input.",
-        ),
+        ).runs_program(),
     ]
 }
 

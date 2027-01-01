@@ -73,7 +73,7 @@ SECTION_TITLES = {
 }
 # Pages whose order matters more than their file name.
 PAGE_ORDER = {
-    "quickstart": ["quickstart", "install", "first-resourceset", "first-two-stage", "workflows"],
+    "quickstart": ["quickstart", "install", "first-resourceset", "first-two-stage", "workflows", "repository-as-a-document"],
     "concepts": ["ir-overview", "dependencies", "capability-model", "two-stage-architecture"],
     "tooling": ["language-server", "vscode", "other-editors", "formatter", "linter", "json-schema"],
     "reference": ["cli", "resource-types", "capability-matrix", "conformance-matrix", "infra-conformance-matrix", "refusal-rules", "failure-causes", "lint"],

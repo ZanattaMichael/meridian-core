@@ -25,11 +25,42 @@ pub(crate) fn project_settings() -> Result<BTreeMap<String, BTreeMap<String, Str
         .map_err(module_failure)
 }
 
+/// Checks the signature of a program Meridian starts from a plugin
+/// directory besides a target plugin (a state backend, a policy engine, an
+/// analyzer, a notify sink), as `--plugin-signatures` says: under `require`
+/// a program that does not pass is not started; under `warn` it is, and
+/// that is said.
+pub(crate) fn check_helper(
+    plugins: &PluginDirs,
+    what: &str,
+    program: &Path,
+) -> Result<(), Failure> {
+    match plugins.verification()?.check(program) {
+        Ok(Signature::Unsigned) => {
+            eprintln!("warning: {what} {} is not signed", program.display());
+            Ok(())
+        }
+        Ok(Signature::Invalid(why)) => {
+            eprintln!(
+                "warning: {what} {}: its signature does not pass: {why}",
+                program.display()
+            );
+            Ok(())
+        }
+        Ok(Signature::NotChecked | Signature::Verified { .. }) => Ok(()),
+        Err(e) => Err(Failure::Message(format!(
+            "{what} {} was not started: {e}",
+            program.display()
+        ))),
+    }
+}
+
 pub(crate) fn registry(plugins: &PluginDirs) -> Result<Registry, Failure> {
     let dirs = plugin_dirs(plugins);
     let options = StartOptions {
         verification: plugins.verification()?,
         settings: project_settings()?,
+        trust_project_settings: plugins.trust_project_settings,
         ..StartOptions::default()
     };
     let mut registry = Registry::new();

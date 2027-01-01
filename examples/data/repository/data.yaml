@@ -1,0 +1,27 @@
+# An implementation as a repository: the layers of its data and how each key
+# merges. Least specific first: a later layer wins (decisions 0096, 0105).
+#
+#   meridian compile examples/data/repository --set env=prod --out out
+#   meridian explain data.webserver examples/data/repository --set env=prod
+apiVersion: meridian/v1
+kind: Data
+metadata:
+  name: shop
+spec:
+  layers:
+    - name: common
+      path: data/common.yaml
+    - name: environment
+      path: data/environment/%{env}.yaml
+    # Every role file, in name order.
+    - name: roles
+      paths: data/role/*.yaml
+      optional: true
+  merge:
+    keys:
+      packages:
+        strategy: append
+        unique: true
+      # The parameters of the document named webserver (decision 0107).
+      webserver:
+        strategy: deep

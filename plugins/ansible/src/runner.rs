@@ -40,25 +40,25 @@ pub fn settings() -> Vec<Setting> {
             PROGRAM_VARIABLE,
             "ansible-playbook",
             "The `ansible-playbook` program to run, when it is not on `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "args",
             ARGS_VARIABLE,
             "",
             "Extra arguments for every run, split like a shell command line: how to connect, which user, which key. For example `--user deploy --private-key ~/.ssh/deploy`.",
-        ),
+        ).takes_arguments(),
         Setting::new(
             "doc",
             DOC_VARIABLE,
             "ansible-doc",
             "The `ansible-doc` program `meridian schema sync` runs to describe the modules the documents use, when it is not on `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "galaxy",
             GALAXY_VARIABLE,
             "ansible-galaxy",
             "The `ansible-galaxy` program `meridian schema sync` runs to read the installed collections' versions, when it is not on `PATH`.",
-        ),
+        ).runs_program(),
     ]
 }
 

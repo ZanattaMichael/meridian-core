@@ -1,0 +1,15 @@
+# Runs only on the endpoints whose data lists it in configurations
+# (decision 0110): web01 here.
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: monitoring
+spec:
+  target: ansible
+  endpoints:
+    assign: data.configurations
+  resources:
+    - id: exporter
+      type: package
+      params:
+        name: prometheus-node-exporter

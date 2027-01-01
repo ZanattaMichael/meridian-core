@@ -222,7 +222,7 @@ case with hyphens (`web_ip` becomes `web-ip`) and `tags` become labels.
 | `subnet` | `aws:ec2:Subnet`; with `public: true`, an `aws:ec2:InternetGateway` per network, an `aws:ec2:RouteTable`, `aws:ec2:Route` and `aws:ec2:RouteTableAssociation` | `azure-native:network:Subnet` | `gcp:compute:Subnetwork`, regional |
 | `firewall` | `aws:ec2:SecurityGroup`, an `aws:vpc:SecurityGroupIngressRule` or `...EgressRule` per rule, and an allow-all egress rule when no `out` rule is given | `azure-native:network:NetworkSecurityGroup`, the rules inside it | a `gcp:compute:Firewall` per rule on the target tag `meridian-<id>`, and a deny-all egress rule when an `out` rule is given; no rules is refused |
 | `address` | `aws:ec2:Eip` | `azure-native:network:PublicIPAddress`, Standard and static | `gcp:compute:Address` |
-| `vm` | `aws:ec2:Instance`, an `aws:ec2:KeyPair`, an `invoke.aws:ec2:getAmi` lookup for an image by name, an `aws:ec2:EipAssociation` | `azure-native:compute:VirtualMachine` and an `azure-native:network:NetworkInterface` (`<id>_nic`) | `gcp:compute:Instance`; the key in `ssh-keys` metadata for `user` (default `gceuser`) |
+| `vm` | `aws:ec2:Instance`, an `aws:ec2:KeyPair`, an `invoke.aws:ec2:getAmi` lookup for an image by name, an `aws:ec2:EipAssociation` | `azure-native:compute:VirtualMachine` and an `azure-native:network:NetworkInterface` (`<id>_nic`) | `gcp:compute:Instance`; the key in `ssh-keys` metadata for `user` (default `gceuser`). Its `name`, given or not, has `_` changed to `-`; other types use a given `name` as written. With a `disk` attached, `ignoreChanges: [attachedDisks]` |
 | `disk` | `aws:ebs:Volume` and an `aws:ec2:VolumeAttachment` | `azure-native:compute:Disk`, listed in its vm's `dataDisks` | `gcp:compute:Disk` (`pd-balanced`) and a `gcp:compute:AttachedDisk` |
 | `objectStore` | `aws:s3:BucketV2`, and `aws:s3:BucketVersioningV2` | `azure-native:storage:StorageAccount`, a `BlobContainer`, and `BlobServiceProperties` | `gcp:storage:Bucket`, uniform bucket-level access |
 | `dnsRecord` | `aws:route53:Record` and an `invoke.aws:route53:getZone` lookup | `azure-native:network:RecordSet` | `gcp:dns:RecordSet` and an `invoke.gcp:dns:getManagedZone` lookup (`<id>_zone`) |
@@ -245,6 +245,9 @@ Terraform documents beside them.
 | `http://${web_ip.publicDns}/` | a reference inside longer text |
 | `${pulumi.stack}`, `${pulumi.project}`, `${pulumi.cwd}` | Pulumi's own names, handed over as written |
 | `$${HOME}` | the literal text `${HOME}` |
+
+Pulumi reads `$$` as `$`, so every `$` of literal text, and of `default` and `value` in a
+configuration value, is written as `$$`. Text from data cannot become an interpolation.
 
 Computation inside `${}` is refused. Use Pulumi YAML's
 [built-in functions](https://www.pulumi.com/docs/iac/languages-sdks/yaml/yaml-language-reference/#built-in-functions):

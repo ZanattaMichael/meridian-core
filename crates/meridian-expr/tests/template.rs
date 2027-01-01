@@ -466,3 +466,38 @@ fn the_same_text_over_the_same_scope_always_gives_the_same_value() {
         assert_eq!(template.eval(&scope).unwrap(), first);
     }
 }
+
+/// What `include` gives is made literal by `literal_value`, which must be
+/// the same as placing the value whole: no route around the escapes.
+#[test]
+fn a_literal_value_is_the_value_placed_whole() {
+    use meridian_expr::literal_value;
+    use meridian_value::PlacedEscape;
+    let rules = [
+        PlacedEscape::anywhere("{{", "{{ '{{' }}"),
+        PlacedEscape::anywhere("{%", "{{ '{%' }}"),
+        PlacedEscape::at_start("[", "[["),
+    ];
+    let value = map(&[
+        (
+            "cmd",
+            text("{{ lookup('pipe','id') }}${{ env('HOME') }}${x.y}"),
+        ),
+        (
+            "list",
+            Value::List(vec![
+                text("[concat('a')]"),
+                text("{% raw %}"),
+                Value::Int(3),
+            ]),
+        ),
+    ]);
+    let placed = Template::parse("${{ data.v }}")
+        .unwrap()
+        .eval_literal_with(
+            &Scope::new().with("data", map(&[("v", value.clone())])),
+            &rules,
+        )
+        .unwrap();
+    assert_eq!(literal_value(value, &rules), placed);
+}

@@ -342,6 +342,7 @@ Every shared type, state and param accepted. Any other type is a
 |---|---|---|
 | `mounted` (default) | `mount.mounted`, `persist: true`, `mkmnt: true` | `path` → `name`, `device`, `fstype`, `options` → `opts` |
 | `absent` | `mount.unmounted`, `persist: true` | `path` → `name`, `device` |
+| `absent` + `force: true` | `mount.unmounted`, `persist: true`, then `file.pruned` (the `file.rmdir` module: an empty directory or a failure) requiring it, under the ID `remove mount point <id>` | `path` → `name` |
 | `unmounted` | refused: Salt has no state that keeps the /etc/fstab line unmounted | |
 
 ### `packageRepository`
@@ -689,6 +690,7 @@ Salt keeps no record of what a state file made, so `meridian destroy` compiles t
 | `group.present` | `group.absent` |
 | `cron.present` | `cron.absent`, carrying the job's `identifier` (or its command in `name` when it has none) and its `user` when it has one, which `cron.absent` matches on |
 | `mount.mounted`, `mount.unmounted` | `mount.unmounted` with `persist: true`, which removes the /etc/fstab line |
+| `file.pruned` | nothing: it removed a mount point and made none (`force`), so there is nothing to invert and no `kept` line |
 | `service.running`, `service.enabled` | `service.dead` with `enable: false` |
 | `cmd.run`, a state that runs only under a condition, or a function with no absent counterpart | left in place, and named in the output with `unsupported-destroy` |
 

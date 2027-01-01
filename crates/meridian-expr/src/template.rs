@@ -195,6 +195,17 @@ impl Template {
         out
     }
 
+    /// Every function the text's expressions call, by name.
+    pub fn calls(&self) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        for part in &self.parts {
+            if let Part::Expr { expr, .. } = part {
+                out.extend(expr.calls());
+            }
+        }
+        out
+    }
+
     /// The expression's own text, when the whole of the text is one
     /// interpolation. A condition may be written this way, and means the
     /// same as the expression written bare.
@@ -292,6 +303,15 @@ impl Template {
                     text = &text[rule.text.len() - k..];
                 }
             }
+            if out.len().saturating_add(text.len()) > crate::eval::MAX_VALUE_WEIGHT {
+                return Err(Error::new(
+                    Kind::Limit,
+                    format!(
+                        "the text would be larger than the most an expression may build ({} MiB)",
+                        crate::eval::MAX_VALUE_WEIGHT >> 20
+                    ),
+                ));
+            }
             out.push_str(text);
             last_placed = is_placed;
             Ok(())
@@ -369,6 +389,12 @@ impl Template {
 /// What opens a reference the tool resolves, and its escaped, literal form.
 const REFERENCE: &str = concat!("$", "{");
 const ESCAPED: &str = concat!("$$", "{");
+
+/// A value made literal, as a placed one is: no text in it opens a
+/// reference, an interpolation or one of the tool's own expressions.
+pub fn literal_value(value: Value, rules: &[PlacedEscape]) -> Value {
+    escape(value, rules)
+}
 
 /// Makes every reference opening in a placed value literal, however deep,
 /// and every opening of the target's own with it.

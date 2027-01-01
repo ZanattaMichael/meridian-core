@@ -1,0 +1,38 @@
+# Layers read from a data source instead of a file (decision 0114). The
+# environment is built in; any other name is a plugin's data source.
+#
+#   SITE_port=8443 meridian compile examples/data/from-sources.yaml --out out
+#   SITE_port=8443 meridian explain data.port examples/data/from-sources.yaml
+apiVersion: meridian/v1
+kind: Data
+metadata:
+  name: site
+spec:
+  layers:
+    - name: common
+      values:
+        port: "80"
+        banner: welcome
+    # Each variable that starts with SITE_, under the rest of its name.
+    - name: environment
+      from: env
+      settings: {prefix: SITE_}
+    # A plugin's data source, such as a key-value store:
+    #   - name: store
+    #     from: consul
+    #     settings: {path: site/web}
+---
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web
+spec:
+  target: ansible
+  targetHost: {from: inline, host: web1}
+  resources:
+    - id: motd
+      type: file
+      params:
+        path: /etc/motd
+        mode: "0644"
+        content: "${{ data.banner }} on port ${{ data.port }}"

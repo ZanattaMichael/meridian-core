@@ -158,6 +158,9 @@ fn run() -> ExitCode {
             state_dir,
             portable,
         } => load(&files, &state_dir, false).and_then(|bundle| validate(&bundle, portable)),
+        Command::Describe { files, state_dir } => {
+            load(&files, &state_dir, false).and_then(|bundle| commands::describe::describe(&bundle))
+        }
         Command::Module { command, state_dir } => module(command, &state_dir),
         Command::Secret {
             command: SecretCommand::Check { files, state_dir },
@@ -214,6 +217,7 @@ fn run() -> ExitCode {
             on_failure,
             plan,
             accept_unknown,
+            keep_unassigned,
             endpoint,
             resource,
             exact,
@@ -228,6 +232,7 @@ fn run() -> ExitCode {
                     rollback_on_failure: on_failure == FailureAction::Rollback,
                     from_plan: plan.as_deref(),
                     accept_unknown,
+                    keep_unassigned,
                     narrow: narrow.as_ref(),
                     confirmed: yes,
                     ..How::default()
@@ -374,12 +379,14 @@ fn run() -> ExitCode {
             files,
             data,
             set,
+            endpoint,
             state_dir,
         } => explain(&ExplainQuery {
             key: &key,
             files: &files,
             data: &data,
             set: &set,
+            endpoint: endpoint.as_deref(),
             state_dir: &state_dir,
         }),
         Command::Rules {

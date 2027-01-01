@@ -167,9 +167,11 @@ fn examples() -> Vec<(String, PathBuf)> {
                 .count();
             documents == 1
                 && !text.contains(&open)
-                && !text
-                    .lines()
-                    .any(|line| line.trim_start().starts_with("when:"))
+                && !text.lines().any(|line| {
+                    let line = line.trim_start();
+                    // `include` is decided while resolving, as `when` is.
+                    line.starts_with("when:") || line.starts_with("- include:")
+                })
         });
         if let Some(file) = plain {
             found.push((target, file));

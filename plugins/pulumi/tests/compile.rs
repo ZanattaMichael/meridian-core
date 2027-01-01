@@ -207,7 +207,8 @@ fn text_that_only_looks_like_a_reference_stays_literal() {
     let text = program(
         "  resources:\n    - id: vm\n      type: aws:ec2:Instance\n      params:\n        userData: \"echo $${HOME} for $5\"\n        tags:\n          Name: web-${pulumi.stack}\n",
     );
-    assert!(text.contains("userData: echo $${HOME} for $5\n"), "{text}");
+    // Pulumi reads `$$` as `$`, so every literal dollar is doubled.
+    assert!(text.contains("userData: echo $${HOME} for $$5\n"), "{text}");
     // Pulumi's own names are handed over as written.
     assert!(text.contains("Name: web-${pulumi.stack}\n"), "{text}");
 }
@@ -781,6 +782,22 @@ fn a_gcp_disk_store_and_record_are_the_gcp_types() {
     ] {
         assert!(text.contains(want), "{want:?} not in\n{text}");
     }
+}
+
+#[test]
+fn a_gcp_vm_a_disk_attaches_to_ignores_its_attached_disks() {
+    let vm = format!(
+        "{GCP}{NET}    - id: s\n      type: subnet\n      params: {{network: \"${{net}}\", cidr: 10.0.1.0/24}}\n    - id: vm\n      type: vm\n      params: {{subnet: \"${{s}}\", size: e2-small, image: my-image}}\n"
+    );
+    assert!(!program(&vm).contains("ignoreChanges"));
+    let text = program(&format!(
+        "{vm}    - id: data\n      type: disk\n      params: {{vm: \"${{vm}}\", sizeGb: 20}}\n"
+    ));
+    assert!(text.contains("type: gcp:compute:AttachedDisk"), "{text}");
+    assert!(
+        text.contains("options:\n      ignoreChanges:\n        - attachedDisks"),
+        "{text}"
+    );
 }
 
 #[test]

@@ -35,6 +35,17 @@ A setting is read from the first of these that has it:
 3. **The default** in the third column; *none* means the setting is off or
    empty until set.
 
+A setting of kind *program* or *arguments* decides what runs on the machine
+running Meridian, so `meridian.yaml` sets it only when the operator trusts the
+project's settings: `--trust-project-settings` or
+`MERIDIAN_TRUST_PROJECT_SETTINGS=1`. Without that trust the plugin is not
+started when `meridian.yaml` sets one to anything but its default, except a
+*program* given as an absolute path outside the project to a program of the
+default's name, or a program in the quick start's tools directory
+(`MERIDIAN_TOOLS_DIR`, or `~/.meridian/tools`). The environment variable
+always works. Do not trust the project's settings in a job that runs a
+pull request's changes: whoever can push a branch would choose what runs.
+
 An argument list (`args`, `ssh-args`, `kubectl-args` and the like) is split
 the way a POSIX shell splits a command line: words are separated by blanks,
 `\"...\"` and `'...'` hold a word together, and a backslash outside single
@@ -65,7 +76,9 @@ fn page() -> String {
             out.push_str("This target's runner declares no settings.\n\n");
             continue;
         }
-        out.push_str("| Setting | Variable | Default | What it does |\n|---|---|---|---|\n");
+        out.push_str(
+            "| Setting | Variable | Default | Kind | What it does |\n|---|---|---|---|---|\n",
+        );
         for s in &settings {
             let default = if s.default.is_empty() {
                 "none".to_owned()
@@ -73,10 +86,11 @@ fn page() -> String {
                 format!("`{}`", s.default)
             };
             out.push_str(&format!(
-                "| `{}` | `{}` | {} | {} |\n",
+                "| `{}` | `{}` | {} | {} | {} |\n",
                 s.name,
                 s.variable,
                 default,
+                s.effective_kind().as_str(),
                 s.description.replace('|', "\\|")
             ));
         }
@@ -132,6 +146,17 @@ fn every_setting_is_well_formed_and_every_variable_is_declared() {
                 problems.push(format!(
                     "{}: {} is read by two settings",
                     target.name, s.variable
+                ));
+            }
+            // A setting that names a program, or carries arguments, must
+            // say so: the host only takes such a value from meridian.yaml
+            // when the operator trusts the project.
+            let names_program = s.description.to_ascii_lowercase().contains("program");
+            if names_program && s.effective_kind() == meridian_sdk::SettingKind::Value {
+                problems.push(format!(
+                    "{}: setting {} names a program; declare it with .runs_program() \
+                     or .takes_arguments()",
+                    target.name, s.name
                 ));
             }
             if s.description.trim().is_empty() {

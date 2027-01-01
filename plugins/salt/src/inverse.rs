@@ -63,6 +63,7 @@ pub(crate) fn destroy_states(source: &str) -> Result<(String, Vec<Kept>), String
     // Reverse order: what was made last is removed first.
     for (id, body) in states.iter().rev() {
         match inverse_state(id, body, &gated) {
+            Ok(rendered) if rendered.is_empty() => {}
             Ok(rendered) => {
                 out.push('\n');
                 out.push_str(&rendered);
@@ -145,6 +146,11 @@ fn inverse_state(
             }
             Ok(state(id, "cron.absent", out))
         }
+        // `file.pruned` removes an empty directory and made nothing itself,
+        // so there is nothing left to invert: the mount point a document
+        // forced away (`transform.rs`, `mount_point_removal`) is already
+        // gone from the forward converge.
+        "file.pruned" => Ok(String::new()),
         // `mount.unmounted` leaves the /etc/fstab line unless `persist` is
         // set, so the mount would come back on reboot; it is passed.
         "mount.mounted" | "mount.unmounted" => Ok(state(
@@ -650,5 +656,26 @@ conf:
         assert_eq!(kept.len(), 1, "{kept:?}");
         assert_eq!(kept[0].resource, "apache");
         assert!(!yaml.contains("pkg.removed"), "{yaml}");
+    }
+
+    #[test]
+    fn a_pruned_mount_point_is_not_kept() {
+        // `file.pruned` removed an empty directory and made nothing, so the
+        // inverse has nothing to remove and nothing to report.
+        let sls = "\
+#!yaml
+data:
+  mount.unmounted:
+    - name: /mnt/data
+    - persist: true
+remove mount point data:
+  file.pruned:
+    - name: /mnt/data
+    - require:
+      - mount: data
+";
+        let (yaml, kept) = invert(sls);
+        assert!(kept.is_empty(), "{kept:?}");
+        assert!(!yaml.contains("file.pruned"), "{yaml}");
     }
 }

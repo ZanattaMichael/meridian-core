@@ -55,13 +55,13 @@ pub fn settings() -> Vec<Setting> {
             CLIENT_VARIABLE,
             "chef-client",
             "The `chef-client` program, when it is not on `PATH`. Cinc's `cinc-client` takes the same arguments.",
-        ),
+        ).runs_program(),
         Setting::new(
             "run",
             RUN_VARIABLE,
             "chef-run",
             "The `chef-run` program, when it is not on `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "transport",
             TRANSPORT_VARIABLE,
@@ -73,13 +73,13 @@ pub fn settings() -> Vec<Setting> {
             ARGS_VARIABLE,
             "",
             "Extra arguments for every run, split like a shell command line.",
-        ),
+        ).takes_arguments(),
         Setting::new(
             "inspector",
             INSPECTOR_VARIABLE,
             "chef-resource-inspector",
             "The resource inspector `meridian schema sync` runs to read what each resource takes, when it is not `chef-resource-inspector` on `PATH`; `cinc-resource-inspector`, then the copies the Cinc and Chef packages keep under `/opt/cinc` and `/opt/chef`, are tried when that does not run.",
-        ),
+        ).runs_program(),
     ];
     declared.extend(meridian_sdk::agent::settings());
     declared

@@ -25,6 +25,7 @@ Two required halves, two optional:
 | Compiling | [`Emitter`](../../crates/meridian-sdk/src/types.rs) | turns a `ResourceGraph` into an `Artifact` (paths and file contents, as data), or refuses | none, ever |
 | Running | [`Runner`](../../crates/meridian-sdk/src/run.rs) | writes the artifact to a work directory and drives the tool to `plan`, `apply` and report `outputs` | whatever the tool does |
 | Importing, optional | [`Importer`](../../crates/meridian-sdk/src/import.rs) | reads the tool's existing configuration, handed to it as text, and returns documents as data with notes on what it could not carry over. See [An importer](#an-importer) | none, ever |
+| Data source, optional | [`DataSource`](../../crates/meridian-sdk/src/data_source.rs) | gives the values of a `Data` layer that reads `from:` the plugin, such as a key-value store. See [A data source](#a-data-source) | reads; changes nothing |
 | Describing the tool's types, optional | [`SchemaSource`](../../crates/meridian-sdk/src/schemas.rs) | asks the installed tool for the schemas of its own resource types, so editors complete and check them. Called by `meridian schema sync` only, never by an editor. See [A schema source](#a-schema-source) | runs the tool, inside a work directory the host gives it |
 
 The core has already parsed, validated and ordered the document. The one rule:
@@ -700,6 +701,39 @@ hand-written equivalent. Add a second test asserting the notes for an untranslat
 
 Document it in an **Importing** section on the target page, add it to the `target!` entry in
 `crates/meridian-all-targets/src/lib.rs`, and regenerate the matrix.
+
+## A data source
+
+Optional. A `Data` layer with `from: <name>` gets its values from the plugin that lists
+`<name>` ([decision 0114](../decisions/0114-data-sources.md)).
+
+```rust
+use meridian_sdk::{Data, DataSource, DataSourceRequest};
+
+pub struct MyStore;
+
+impl DataSource for MyStore {
+    fn sources(&self) -> Vec<String> {
+        vec!["mystore".to_owned()]
+    }
+
+    fn read(&self, request: &DataSourceRequest) -> Result<Data, String> {
+        // request.settings: the layer's settings, literal.
+        // request.root: the Data document's directory.
+        todo!()
+    }
+}
+```
+
+Serve it with `Plugin::new(MyTool).with_data_source(MyStore)`.
+
+| Rule | |
+|---|---|
+| Reads only | a read changes nothing |
+| Values are data | the host places every value literally; `meridian` as a top-level key is refused |
+| Credentials | from a credential provider or the plugin's own environment; never from `settings`, which are in the repository |
+| Size | at most 10,000 top-level keys |
+| Deadline | as long as an import |
 
 ## A schema source
 

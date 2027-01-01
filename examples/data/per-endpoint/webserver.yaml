@@ -1,0 +1,14 @@
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: webserver
+spec:
+  target: ansible
+  endpoints:
+    selector: role=web
+  resources:
+    - id: nginx_conf
+      type: file
+      params:
+        path: /etc/nginx/conf.d/meridian.conf
+        content: "listen ${{ data.nginx.port }}; worker_processes ${{ data.nginx.workers }}; user ${{ data.nginx.user }};"

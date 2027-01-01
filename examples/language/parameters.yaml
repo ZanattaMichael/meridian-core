@@ -1,0 +1,46 @@
+# Typed parameters: what this document asks whoever runs it.
+#
+#   meridian compile examples/language/parameters.yaml --out out
+#   meridian compile examples/language/parameters.yaml --out out \
+#     --param environment=prod --param 'sites=[shop, blog]'
+#   MERIDIAN_PARAM_REPLICAS=4 meridian plan examples/language/parameters.yaml
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web-parameters
+spec:
+  target: ansible
+  parameters:
+    environment:
+      type: string
+      enum: [dev, staging, prod]
+      default: dev
+      description: which environment this is
+    replicas:
+      type: integer
+      default: 2
+      min: 1
+      max: 20
+    sites:
+      type: list
+      items: {type: string, pattern: "^[a-z]+$"}
+      minLength: 1
+      default: [shop]
+    rollout:
+      type: string
+      default: "${{ param.environment == 'prod' ? 'rolling' : 'all' }}"
+      validate:
+        - rule: param.rollout != 'all' || param.environment != 'prod'
+          message: production is never rolled out all at once
+  variables:
+    root: /srv/${{ param.environment }}
+  targetHost:
+    from: inline
+    host: web1.example.internal
+  resources:
+    - id: site_${{ each.value }}
+      type: file
+      forEach: param.sites
+      params:
+        path: ${{ var.root }}/${{ each.value }}/rollout.txt
+        content: "${{ param.rollout }}, ${{ param.replicas }} workers\n"

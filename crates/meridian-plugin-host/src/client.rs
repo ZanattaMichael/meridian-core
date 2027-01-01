@@ -6,6 +6,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use meridian_sdk::pb::data_source_client::DataSourceClient;
 use meridian_sdk::pb::emitter_client::EmitterClient;
 use meridian_sdk::pb::importer_client::ImporterClient;
 use meridian_sdk::pb::runner_client::RunnerClient;
@@ -158,6 +159,14 @@ pub struct StartOptions {
     /// [`meridian_sdk::settings::PROJECT_SETTINGS_ENV`] when it starts,
     /// and refused if the map names a setting it does not declare.
     pub settings: BTreeMap<String, BTreeMap<String, String>>,
+    /// Whether the operator trusts `settings` to choose programs and
+    /// arguments. Without it, a setting the plugin declares as a program or
+    /// as arguments is refused unless it is the default (see
+    /// [`meridian_sdk::settings::project_value_refused`]).
+    pub trust_project_settings: bool,
+    /// The project directory `settings` came from, which a program setting
+    /// may not point into without trust. Empty means the current directory.
+    pub project_dir: std::path::PathBuf,
     /// How long to wait for the handshake line and the first reply.
     pub handshake_timeout: Duration,
     /// Whether, and against which keys, the binary's signature is checked
@@ -174,6 +183,8 @@ impl Default for StartOptions {
             args: Vec::new(),
             env: None,
             settings: BTreeMap::new(),
+            trust_project_settings: false,
+            project_dir: std::path::PathBuf::new(),
             handshake_timeout: HANDSHAKE_TIMEOUT,
             verification: Verification::off(),
             deadlines: Deadlines::default(),
@@ -335,6 +346,7 @@ impl Client {
             probes: wire::probes_from_wire(reply.probes),
             acts: wire::acts_from_wire(reply.acts),
             import_formats: wire::import_formats_from_wire(reply.import_formats),
+            data_sources: reply.data_sources,
             exports_schemas: reply.exports_schemas,
             settings: wire::settings_from_wire(reply.settings),
             path: path.to_owned(),
@@ -364,6 +376,42 @@ impl Client {
                     }
                 );
                 return Err(process.fail(path, "the plugin was not started", cause));
+            }
+            // A program or its arguments chosen by the project runs on this
+            // machine as whoever runs Meridian, so it takes the operator's
+            // trust. The plugin is stopped before any call reads them.
+            if !options.trust_project_settings {
+                let dir = if options.project_dir.as_os_str().is_empty() {
+                    std::path::Path::new(".")
+                } else {
+                    options.project_dir.as_path()
+                };
+                let refused: Vec<String> = project
+                    .iter()
+                    .filter_map(|(name, value)| {
+                        let setting = info.settings.iter().find(|s| s.name == *name)?;
+                        // The plugin's environment wins over the project, so
+                        // a value set there is what runs.
+                        let overridden = match &options.env {
+                            Some(env) => env
+                                .iter()
+                                .any(|(k, v)| *k == setting.variable && !v.trim().is_empty()),
+                            None => meridian_sdk::settings::variable(&setting.variable).is_some(),
+                        };
+                        if overridden {
+                            return None;
+                        }
+                        meridian_sdk::settings::project_value_refused(setting, value, dir)
+                    })
+                    .collect();
+                if !refused.is_empty() {
+                    let cause = format!(
+                        "meridian.yaml sets, for target {:?} under spec.settings: {}",
+                        info.name,
+                        refused.join("; ")
+                    );
+                    return Err(process.fail(path, "the plugin was not started", cause));
+                }
             }
         }
         Ok(Client {
@@ -498,6 +546,50 @@ impl Client {
             }
         }
         Ok(imported)
+    }
+
+    /// The values of a `Data` layer that reads `from:` one of this plugin's
+    /// data sources (decision 0114). A plugin that listed none is never
+    /// asked. Given as long as an import.
+    pub fn read_data(
+        &self,
+        request: &meridian_sdk::DataSourceRequest,
+    ) -> Result<meridian_sdk::Data, String> {
+        if !self.info.data_sources.contains(&request.source) {
+            return Err(format!(
+                "the plugin {} serves no data source named {:?}",
+                self.info.name, request.source
+            ));
+        }
+        let Some(channel) = &self.channel else {
+            return Err("the plugin has been shut down".to_owned());
+        };
+        let mut client = DataSourceClient::new(channel.clone());
+        let wire_request = meridian_sdk::pb::DataSourceRequest {
+            source: request.source.clone(),
+            settings_json: meridian_sdk::canonical_map(&request.settings).into_bytes(),
+            root: request.root.clone(),
+        };
+        let timeout = self.deadlines.import;
+        let reply = match self.unary(timeout, wire_request, move |r| async move {
+            client.read(r).await
+        }) {
+            Ok(reply) => reply,
+            Err(Unanswered::Deadline(elapsed)) => {
+                return Err(self.out_of_time("read data", timeout, elapsed).to_string())
+            }
+            Err(Unanswered::Failed(e)) => {
+                return Err(format!(
+                    "the plugin failed while reading data: {}",
+                    status(&e)
+                ))
+            }
+        };
+        if !reply.error.is_empty() {
+            return Err(reply.error);
+        }
+        meridian_sdk::decode_map(&reply.values_json)
+            .map_err(|e| format!("the plugin sent values this host cannot read: {e}"))
     }
 
     /// Asks the plugin's tool for the schemas of the types in `request`. A

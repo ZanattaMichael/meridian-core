@@ -35,13 +35,13 @@ pub fn settings() -> Vec<Setting> {
             PROGRAM_VARIABLE,
             "nomad",
             "The `nomad` program to run, when it is not on `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "args",
             ARGS_VARIABLE,
             "",
             "Extra arguments for every `nomad` call, after the subcommand, split like a shell command line: `-address=https://nomad.example:4646`.",
-        ),
+        ).takes_arguments(),
         Setting::new(
             "wait-timeout",
             WAIT_TIMEOUT_VARIABLE,

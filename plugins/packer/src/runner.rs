@@ -34,13 +34,13 @@ pub fn settings() -> Vec<Setting> {
             PROGRAM_VARIABLE,
             "packer",
             "The `packer` program to run, when it is not on `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "args",
             ARGS_VARIABLE,
             "",
             "Extra arguments for `packer validate` and `packer build`, split like a shell command line: `-only=amazon-ebs.web`, `-parallel-builds=1`.",
-        ),
+        ).takes_arguments(),
     ]
 }
 

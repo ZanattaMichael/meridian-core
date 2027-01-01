@@ -524,6 +524,13 @@ fn the_modules_example_runs_as_its_readme_says() {
         playbook.contains("/etc/ssh/sshd_config.d/10-no-root.conf"),
         "{playbook}"
     );
+    // The module's composite, with the function it takes in from the module.
+    let playbook = fs::read_to_string(format!("{state}/out/web/playbook.yml")).unwrap();
+    assert!(playbook.contains("- name: login_issue_net"), "{playbook}");
+    assert!(
+        playbook.contains("Authorised use only. Owner: Platform team"),
+        "{playbook}"
+    );
 }
 
 #[test]

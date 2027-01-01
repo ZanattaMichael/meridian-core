@@ -331,7 +331,7 @@ A file `/etc/cron.d/<name>` under `write_files`: `<minute> <hour> <day> <month> 
 
 ### `mount`
 
-A `runcmd` line: `mkdir -p <path>`, `<device> <path> <fstype> <options> 0 0` appended to /etc/fstab, `mount <path>`. It runs after packages, so an NFS client can be installed first. State: `mounted` only.
+A `runcmd` line: `mkdir -p <path>`, `<device> <path> <fstype> <options> 0 0` appended to /etc/fstab, `mount <path>`. It runs after packages, so an NFS client can be installed first. State: `mounted` only, so `force` is refused for the state it would need: cloud-init cannot unmount or remove one.
 
 ### `packageRepository`
 

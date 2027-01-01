@@ -43,19 +43,19 @@ pub fn settings() -> Vec<Setting> {
             PROGRAM_VARIABLE,
             "pulumi",
             "The `pulumi` program to run, when it is not on `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "args",
             ARGS_VARIABLE,
             "",
             "Extra arguments for `pulumi preview`, `pulumi up` and `pulumi destroy`, split like a shell command line: `--parallel 4`. The calls that select the stack or read its outputs get none. Pulumi's own `PULUMI_BACKEND_URL` and `PULUMI_CONFIG_PASSPHRASE` are read as Pulumi reads them.",
-        ),
+        ).takes_arguments(),
         Setting::new(
             "aws",
             AWS_VARIABLE,
             "aws",
             "The `aws` program a Meridian-run notify on an AWS resource calls, when it is not on `PATH`.",
-        ),
+        ).runs_program(),
     ]
 }
 

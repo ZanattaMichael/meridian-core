@@ -15,7 +15,9 @@ flowchart LR
 ```
 
 - **It always ends.** No loops or recursion; `map` and `filter` run once per item.
-  Nesting is limited to 64 levels and 1,000 operators, field reads and indexes.
+  Nesting is limited to 64 levels and 1,000 operators, field reads and indexes. A value
+  one expression or one interpolated text builds is at most 16 MiB: bytes of text plus
+  one per list item, map entry and other value.
 - **It is pure.** Only `env` reads outside.
 - **It never guesses.** Unset names, mismatched types and non-boolean conditions are
   errors. Nothing is converted silently.
@@ -27,6 +29,7 @@ flowchart LR
 - [Operators](#operators)
 - [Paths, indexes and missing values](#paths-indexes-and-missing-values)
 - [Functions](#functions)
+- [The document's own functions](#the-documents-own-functions)
 - [Errors](#errors)
 - [Writing an expression in YAML](#writing-an-expression-in-yaml)
 
@@ -48,19 +51,21 @@ What an expression can read depends on where it is written:
 | Name | Holds | Available in |
 |---|---|---|
 | `data.<key>` | the values given with [`--data` and `--set`](conditions.md#giving-the-data) | every `when` and every [interpolation](interpolation.md) |
+| `param.<name>` | a [parameter](parameters.md) the document declares, as given or its default | every `when` and every interpolation |
 | `var.<name>` | a [variable](interpolation.md#variables) the document declares | every `when` and every interpolation |
 | `cond.<name>` | a [named condition](interpolation.md#named-conditions) the document declares: `true` or `false` | every `when` and every interpolation |
 | `secret.<name>` | a [secret](secrets.md) the document declares. The expression holds a reference to it, never the value | a `when`, a named condition, a variable, and an interpolation in `params`; [refused](secrets.md#where-a-secret-cannot-be-used) where a value is shown or stored |
 | `meridian.run.id` | the run id given with `--run-id` or `MERIDIAN_RUN_ID`, or by [`meridian test`](../testing.md#the-run-id); unset otherwise. For names and tags of what one environment makes | every `when` and every interpolation |
+| `endpoint.<field>` | in an [instance](inventory.md#endpoint), its endpoint: `name`, `address`, `labels.<key>`, `vars.<key>`, `groups` | every `when` and every interpolation of a document with `spec.endpoints` |
 | `meridian.lab.<axis>` | in a [lab](../../operations/lab.md) cell, the cell's value for that matrix axis; also `meridian.lab.run` (the lab run's id) and `meridian.lab.cell` (the cell's number) | every `when` and every interpolation |
 | `facts.<path>` | facts about the machine | nowhere yet: refused, with a reason |
 
-More names (`param`, `endpoint`, `outputs`) arrive with
+More names (`endpoint`, `outputs`) arrive with
 the [language expansion](../../plans/language-expansion.md#22-names-an-expression-can-read).
 A name the place does not offer is refused when the document is validated:
 
 ```
-site.yaml:9:7: spec.resources[1].when: unknown name "env" (an expression reads data.<key>, var.<name>, cond.<name>, secret.<name> or meridian.run.id; text is quoted)
+site.yaml:9:7: spec.resources[1].when: unknown name "env" (an expression reads data.<key>, param.<name>, var.<name>, cond.<name>, secret.<name> or meridian.run.id; text is quoted)
 ```
 
 ## Operators
@@ -307,6 +312,42 @@ See [repeating resources and templates](templates.md).
 |---|---|
 | `matchesSelector(labels, 'tier=web,env!=dev')` | whether a mapping of labels meets a selector, in the language of [`-l`](index.md#labels-and-selectors): `key=value`, `key!=value`, `key`, `!key`, separated by commas |
 
+## The document's own functions
+
+`spec.functions` names calculations that any expression of the document calls like a
+built-in ([decision 0099](../../decisions/0099-parameters-and-functions.md)):
+
+```yaml
+spec:
+  functions:
+    fqdn:
+      args: [host]
+      result: "host + '.' + param.domain"
+      description: a host's full name
+  resources:
+    - id: site_${{ each.key }}
+      type: file
+      forEach: data.sites
+      params:
+        path: /etc/hosts.d/${{ fqdn(each.key) }}
+```
+
+| Field | Value |
+|---|---|
+| `args` | the arguments' names, at most 16. Not `data`, `param`, `var`, `cond`, `secret`, `meridian` or `each` |
+| `result` | one expression, written bare, over the arguments, `data`, `param`, `meridian` and other functions. Not `var`, `cond`, `secret` or `each`: pass them in as arguments |
+| `description` | shown by [`meridian describe`](../cli.md#describe) |
+| `from` | in place of the others: a function a module ships, as `{from: acme/web::port_files}`. See [what a module ships](../modules.md#composites-and-functions-a-module-ships) |
+
+| Rule | |
+|---|---|
+| name | letters, digits and `_`, starting with a letter; not a built-in's name |
+| a call | the number of arguments is checked at `validate` |
+| calls | a function that calls itself, directly or through others, is refused at `validate`, naming the circle |
+| work | one expression makes at most 100,000 calls of the document's functions; more is an error, not a hang |
+| example | [`examples/language/functions.yaml`](../../../examples/language/functions.yaml) |
+| where | every `when`, `forEach`, interpolation and variable of the document. Not a parameter's `default` or rule, which are worked out first, and not inside a `template()` file |
+
 ## Errors
 
 Errors give the file, line and field, and what to write instead where possible.
@@ -315,7 +356,7 @@ Errors give the file, line and field, and what to write instead where possible.
 |---|---|
 | Not in the language | `unexpected "=" (to compare two values in a condition, write ==)` |
 | Unfinished | `expected ")", but the condition ends` |
-| An unknown name | `unknown name "env" (an expression reads data.<key>, var.<name>, cond.<name>, secret.<name> or meridian.run.id; text is quoted)` |
+| An unknown name | `unknown name "env" (an expression reads data.<key>, param.<name>, var.<name>, cond.<name>, secret.<name> or meridian.run.id; text is quoted)` |
 | An unknown function | `unknown function "Length" (did you mean length?)` |
 | The wrong number of arguments | `replace(...) takes 3 arguments, and was given 2` |
 | A name that is not set | `data.env is not set (give it with --data or --set, or test for it with defined(data.env))` |

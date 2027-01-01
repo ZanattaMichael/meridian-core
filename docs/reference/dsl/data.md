@@ -11,7 +11,10 @@ There are two ways to give data, and both stay whole:
 | **One file** | a document with its own `variables`, given `--data` and `--set`, or a `Data` document with `values` layers in the same file | `--data` files by top-level key, then `--set` |
 | **A repository** | a `Data` document beside layer files: common, environment, role, node | per key, by the `Data` document's strategies, then `--data`, then `--set` |
 
-Without a `Data` document nothing changes.
+Without a `Data` document nothing changes. A step-by-step build is
+[a repository as a document](../../quickstart/repository-as-a-document.md).
+
+<p align="center"><img src="../../graphics/meridian-layered-config.svg" alt="Layered configuration: a Data document's layers merge per key into data; parameters are looked up in it; Definitions, composites and extends overlays make one document per configuration; each target gets literal values" width="100%"></p>
 
 ## A repository
 
@@ -84,12 +87,102 @@ See [`examples/data/layers-in-one-file.yaml`](../../../examples/data/layers-in-o
 | `metadata.name` | required |
 | `spec.layers[]` | at least one, **least specific first**: a later layer wins |
 | `layers[].name` | required, unique; letters, digits, `-` and `_`. `explain` reports it |
-| `layers[].path` | a YAML or JSON file of a mapping, relative to the document's directory. It may not leave that directory. `%{KEY}` reads a top-level text, number or true/false value of a `--data` file, and a `--set` value over it |
+| `layers[].path` | a YAML or JSON file of a mapping, 16 MiB at most, relative to the document's directory. It may not leave that directory, by `..` or by a link. `%{KEY}` reads a top-level text, number or true/false value of a `--data` file, and a `--set` value over it |
+| `layers[].paths` | instead of `path`: several files, one layer each under the layer's name, in order. A path or a list of paths; each may be a glob, whose matches are taken in name order. See [several files and conditions](#several-files-and-conditions) |
 | `layers[].values` | a mapping written in place, instead of `path` |
-| `layers[].optional` | `true`: a missing file is an empty layer. Otherwise a missing file is an error naming the layer |
+| `layers[].optional` | `true`: a missing file is an empty layer, and a glob may match none. Otherwise a missing file is an error naming the layer |
+| `layers[].when` | a condition over the command line's values and the endpoint: the layer takes part only when it holds |
 | `spec.merge.default` | the strategy of a key no rule names: `replace` (the default), `deep`, `append`, `prepend` or `forbid` |
 | `spec.merge.keys.<path>` | a rule: `strategy`, `unique`, `key`, `sortBy`, `nulls`, `final` |
 | `spec.rules` | the compile rules file, relative to the document. Default: `rules.yaml` beside it, when there is one |
+
+## Several files and conditions
+
+A layer can read several files, and take part only under a condition ([decision 0105](../../decisions/0105-layer-paths-globs-and-when.md)).
+
+```yaml
+spec:
+  layers:
+    - name: common
+      path: data/common.yaml
+    - name: roles
+      paths: data/role/*.yaml               # every role file, in name order
+    - name: sites
+      paths: [data/site/main.yaml, "data/site/%{site}.yaml"]
+    - name: audit
+      path: data/audit.yaml
+      when: input.env == 'prod' && input.audited == 'true'
+```
+
+| Rule | |
+|---|---|
+| Glob | `*` matches any run of characters and `?` one, within one directory. `**` is refused. Hidden entries and links are passed over; a glob stays in the document's directory |
+| Order | the entries in the order written; a glob's matches in name order. A later file wins. A file named twice is read once, where it is first named |
+| Files | at most 1,000 per layer |
+| `when` | one expression, written bare. It reads the command line's values, what `%{KEY}` reads, as `input.<key>`; they are text, so `input.debug == 'true'`. It reads the endpoint as `endpoint.*` (below). It cannot read `data`: the data is what the layers make |
+| `explain` | names each file's layer |
+
+## From a data source
+
+A layer can take its values from the environment or from a plugin, instead of a file
+([decision 0114](../../decisions/0114-data-sources.md)).
+
+```yaml
+spec:
+  layers:
+    - name: common
+      path: data/common.yaml
+    - name: environment
+      from: env
+      settings: {prefix: SITE_}        # SITE_port=8080 gives port: "8080"
+    - name: store
+      from: consul                     # the plugin that serves the data source consul
+      settings: {path: site/web}
+      when: input.env == 'prod'
+```
+
+| Rule | |
+|---|---|
+| `from` | `env`, or a data source a plugin lists. A plugin is found as targets are: beside `meridian`, or in `--plugin-dir` / `MERIDIAN_PLUGIN_DIR` |
+| `settings` | literal: nothing in them is filled in. Only with `from` |
+| `env` | `settings.prefix` is required (letters, digits, `_`): each variable that starts with it, under the rest of its name, as text |
+| Values | data: placed literally, never evaluated. `meridian` as a top-level key is refused. At most 10,000 keys |
+| Read | once per run, before the layers merge; `when` and the merge rules apply as to any layer. A layer path cannot read `%{endpoint.*}` here: use `when` |
+| `optional` | not taken: a source that fails stops the run |
+| `explain` | names the layer |
+
+## Per endpoint
+
+With a [`kind: Inventory`](inventory.md), each instance `<document>@<endpoint>` reads the
+data resolved for its own endpoint ([decision 0109](../../decisions/0109-data-per-endpoint.md)).
+
+```yaml
+spec:
+  layers:
+    - name: common
+      path: data/common.yaml
+    - name: os
+      path: data/os/%{endpoint.labels.os}.yaml
+      optional: true
+    - name: debian
+      when: endpoint.labels.os == 'debian'
+      values: {nginx: {server_tokens: "off"}}
+    - name: node
+      path: data/node/%{endpoint.name}.yaml
+      optional: true
+```
+
+| Rule | |
+|---|---|
+| Paths | `%{endpoint.name}`, `%{endpoint.address}`, `%{endpoint.labels.<key>}`, `%{endpoint.vars.<key>}`. A var that is not text, a number or true/false, or holds anything but letters, digits, `.`, `_` and `-`, or starts with `.`, is not readable: the path is an error |
+| `when` | reads `endpoint.name`, `.address`, `.labels`, `.vars` and `.groups` |
+| Other documents | a document not on endpoints reads the data without the layers that read `endpoint.*` |
+| No inventory | a layer whose `when` reads `endpoint.*` is an error; a path reading `%{endpoint.*}` is an undefined variable |
+| `--set endpoint.x=` | not read by a layer path |
+| `explain` | `--endpoint NAME` resolves the data for that endpoint |
+| Documents | a list in the data can name the documents each endpoint runs: [`assign`](inventory.md#assign) |
+
+Example: [`examples/data/per-endpoint/`](../../../examples/data/per-endpoint/).
 
 ## Rules
 
@@ -191,9 +284,12 @@ data.nginx = {"port":443,"workers":8}    merge: deep
 ```
 
 Each layer that sets the key, least specific first, with what it holds. `merge` is the rule of
-that path. `--data` and `--set` layers are listed by their option. [JSON](../cli-json.md#explain).
+that path. `--data` and `--set` layers are listed by their option. `--endpoint NAME` shows the
+data of one endpoint. [JSON](../cli-json.md#explain).
 
 ## From Datum
+
+The full mapping, with what Meridian does not do, is [migrating from Datum](../../operations/migrating-from-datum.md).
 
 | `Datum.yml` | `kind: Data` |
 |---|---|

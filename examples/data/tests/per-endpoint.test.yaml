@@ -1,0 +1,27 @@
+# Tests for data resolved per endpoint and documents assigned from data.
+# Run them with `meridian test` from examples/data.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: per-endpoint
+  description: Each host reads its own layers, and its data chooses the documents it runs
+spec:
+  documents: [../per-endpoint/inventory.yaml, ../per-endpoint/data.yaml, ../per-endpoint/webserver.yaml, ../per-endpoint/monitoring.yaml]
+  cases:
+    - name: each host reads its own os and node layers
+      expect:
+        webserver@web01:
+          outcome: compiled
+          files:
+            playbook.yml:
+              contains:
+                - "listen 80; worker_processes 8; user www-data;"
+        webserver@web02:
+          files:
+            playbook.yml:
+              contains:
+                - "listen 80; worker_processes 2; user nginx;"
+    - name: only web01's data assigns monitoring
+      assert:
+        - "'monitoring@web01' in keys(stages)"
+        - "!('monitoring@web02' in keys(stages))"

@@ -1,0 +1,27 @@
+# Data resolved once per endpoint: a layer path reads %{endpoint.*} and a
+# layer's when reads endpoint.* (decision 0109).
+#
+#   meridian compile examples/data/per-endpoint --out out
+#   meridian explain data.nginx examples/data/per-endpoint --endpoint web01
+#   meridian explain data.configurations examples/data/per-endpoint --endpoint web01
+apiVersion: meridian/v1
+kind: Data
+metadata:
+  name: site
+spec:
+  layers:
+    - name: common
+      values:
+        nginx: {port: 80, workers: 2}
+    - name: os
+      path: data/os/%{endpoint.labels.os}.yaml
+      optional: true
+    - name: debian-hardening
+      when: endpoint.labels.os == 'debian'
+      values:
+        nginx: {server_tokens: "off"}
+    - name: node
+      path: data/node/%{endpoint.name}.yaml
+      optional: true
+  merge:
+    default: deep

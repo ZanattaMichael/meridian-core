@@ -1,0 +1,60 @@
+# A composite: a group of resources with parameters, used as one resource.
+# It can be a file of its own; a run of the directory reads it the same way.
+#
+#   meridian compile examples/language/composites.yaml --out out
+apiVersion: meridian/v1
+kind: Composite
+metadata:
+  name: nginx_site
+spec:
+  parameters:
+    name:
+      type: string
+    port:
+      type: integer
+      default: 80
+  resources:
+    - id: root
+      type: file
+      state: directory
+      params:
+        path: /srv/${{ param.name }}
+    - id: vhost
+      type: file
+      params:
+        path: /etc/nginx/sites-enabled/${{ param.name }}.conf
+        content: "server { listen ${{ param.port }}; root ${root.path}; }\n"
+      dependsOn:
+        - resource: root
+---
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: web-composites
+spec:
+  target: ansible
+  targetHost:
+    from: inline
+    host: web1.example.internal
+  resources:
+    - id: nginx_pkg
+      type: package
+      params:
+        name: nginx
+    - id: shop
+      composite: nginx_site
+      with:
+        name: shop
+        port: 8443
+      dependsOn:
+        - resource: nginx_pkg
+      notifies:
+        - resource: nginx_svc
+          action: reload
+    - id: nginx_svc
+      type: service
+      state: running
+      params:
+        name: nginx
+      dependsOn:
+        - resource: shop

@@ -111,6 +111,31 @@ pub fn check_data(
     scope: &Scope,
     command_line: &[Layer],
 ) -> Result<Checked, Refusal> {
+    check_data_for(files, document, root, scope, command_line, None)
+}
+
+/// [`check_data`] for one endpoint of an inventory (decision 0108): layer
+/// paths read `%{endpoint.name}`, `%{endpoint.labels.<key>}` and
+/// `%{endpoint.vars.<key>}`, and a layer's `when` reads `endpoint.*`.
+pub fn check_data_for(
+    files: &Files,
+    document: &DataDocument,
+    root: &Path,
+    scope: &Scope,
+    command_line: &[Layer],
+    endpoint: Option<&meridian_ir::Value>,
+) -> Result<Checked, Refusal> {
+    let with_endpoint;
+    let scope = match endpoint {
+        Some(e) => {
+            with_endpoint = meridian_resolve::endpoint_scope(scope, e);
+            &with_endpoint
+        }
+        None => scope,
+    };
+    let document = &document
+        .concrete_for(root, scope, endpoint)
+        .map_err(Error::from)?;
     let loader = document.loader(root, scope).map_err(Error::from)?;
     let names = document.names(scope).map_err(Error::from)?;
     let rules = files

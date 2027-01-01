@@ -414,8 +414,16 @@ fn scalar(
 
 /// Makes text mean itself to systemd, which otherwise expands `%h` and
 /// `${VAR}` in what Quadlet hands it.
+///
+/// A value placed from data arrives with each `%` and `$` already doubled
+/// (`placed_text`), so a doubled one is read as one first: what data placed
+/// is not escaped twice, and `%%` written in a map means `%` as it does
+/// everywhere else in a unit file.
 fn literal(text: &str) -> String {
-    text.replace('%', "%%").replace('$', "$$")
+    text.replace("%%", "%")
+        .replace("$$", "$")
+        .replace('%', "%%")
+        .replace('$', "$$")
 }
 
 /// One word of a setting that systemd splits on spaces, quoted when it would
@@ -587,6 +595,8 @@ mod tests {
     #[test]
     fn literal_text_survives_systemds_expansion() {
         assert_eq!(literal("100%"), "100%%");
-        assert_eq!(literal("pa$$word ${HOME}"), "pa$$$$word $${HOME}");
+        assert_eq!(literal("pa$word ${HOME}"), "pa$$word $${HOME}");
+        // What data placed arrives doubled, and is not doubled again.
+        assert_eq!(literal("50%%off$$now"), "50%%off$$now");
     }
 }

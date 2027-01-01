@@ -213,7 +213,10 @@ fn what_a_variable_cannot_be_is_refused_by_validate() {
     );
     refused(
         &with("  a: ${{ param.x }}\n"),
-        &["spec.variables.a", "unknown name \"param\""],
+        &[
+            "spec.variables.a",
+            "param.x is not declared (spec.parameters declares none)",
+        ],
     );
     refused(
         &with("  a: \"${{ data.env\"\n"),
@@ -232,12 +235,16 @@ fn what_a_variable_cannot_be_is_refused_by_validate() {
         ],
     );
     refused(
-        &with("  a: {value: 1, type: number}\n"),
-        &[
-            "spec.variables.a",
-            "\"type\" on a variable is not available yet",
-        ],
+        &with("  a: {value: 1, type: colour}\n"),
+        &["spec.variables.a", "type: unknown type \"colour\""],
     );
+    refused(
+        &with("  a: {value: 1, pattern: \"^a\"}\n"),
+        &["spec.variables.a", "a variable's checks need its type"],
+    );
+    valid(&with(
+        "  a: {value: 1, type: number, min: 0, final: true}\n",
+    ));
     refused(
         &with("  a: {value: 1, colour: red}\n"),
         &["spec.variables.a", "unknown field \"colour\""],
@@ -766,7 +773,10 @@ fn every_interpolation_is_checked_by_validate_without_any_data() {
         &["spec.resources[0].params.path", "never closed"],
     );
     refused(&one("x-${{ }}"), &["empty interpolation"]);
-    refused(&one("${{ endpoint.db }}"), &["unknown name \"endpoint\""]);
+    refused(
+        &one("${{ endpoint.db }}"),
+        &["endpoint.* is read by a document that runs on endpoints"],
+    );
     refused(&one("${{ var.nope }}"), &["var.nope is not declared"]);
     refused(&one("${{ upper() }}"), &["upper"]);
     refused(&one("${{ facts.os }}"), &["facts are not available"]);

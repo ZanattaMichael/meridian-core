@@ -384,3 +384,167 @@ fn the_new_fields_of_the_language_are_accepted_where_they_belong() {
     let text = text.replace("key: TOKEN", "kee: TOKEN");
     assert_eq!(codes(&text), ["invalid-document"]);
 }
+
+/// Checks a workspace of several files against the real plugins.
+fn check_files(files: &[(&str, &str)]) -> Vec<meridian_tooling::check::Diagnostic> {
+    let registry = common::registry();
+    let catalog = meridian_tooling::catalog::Catalog::from_registry(&registry);
+    let ws = common::workspace(files);
+    meridian_tooling::check::check(
+        &ws,
+        &meridian_tooling::check::Env {
+            registry: Some(&registry),
+            catalog: &catalog,
+            data: None,
+        },
+    )
+}
+
+const ORG: &str = "\
+apiVersion: meridian/v1
+kind: Definitions
+metadata:
+  name: org
+spec:
+  variables:
+    region:
+      value: eu-west-1
+      final: true
+";
+
+/// A document in an editor reads a Definitions document of its directory as
+/// a run of that directory does (decision 0100).
+#[test]
+fn a_shared_declaration_is_known_to_the_documents_of_its_directory() {
+    let web = GOOD.replace(
+        "name: nginx\n    - id",
+        "name: \"${{ var.region }}\"\n    - id",
+    );
+    assert_eq!(
+        check_files(&[("site/org.yaml", ORG), ("site/web.yaml", &web)]),
+        []
+    );
+    // Another directory is another run.
+    let found = check_files(&[("site/org.yaml", ORG), ("other/web.yaml", &web)]);
+    assert!(
+        found
+            .iter()
+            .any(|d| d.message.contains("var.region is not declared")),
+        "{found:#?}"
+    );
+}
+
+#[test]
+fn setting_a_final_shared_declaration_again_is_marked_in_the_document() {
+    let web = GOOD.replace(
+        "  resources:\n",
+        "  variables:\n    region: us-east-1\n  resources:\n",
+    );
+    let found = check_files(&[("site/org.yaml", ORG), ("site/web.yaml", &web)]);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].file, "site/web.yaml");
+    assert!(
+        found[0]
+            .message
+            .contains("spec.variables.region: \"region\" is final in Definitions \"org\""),
+        "{}",
+        found[0].message
+    );
+}
+
+#[test]
+fn a_mistake_in_a_definitions_document_is_marked_in_that_file() {
+    let org = ORG.replace("final: true", "final: true\n    root: /srv/${{ var.site }}");
+    let found = check_files(&[("site/org.yaml", &org)]);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].file, "site/org.yaml");
+    assert!(
+        found[0].message.contains("var.site is not declared"),
+        "{}",
+        found[0].message
+    );
+}
+
+const SITE: &str = "\
+apiVersion: meridian/v1
+kind: Composite
+metadata:
+  name: pkg_and_svc
+spec:
+  parameters:
+    name: {type: string}
+  resources:
+    - id: pkg
+      type: package
+      params: {name: \"${{ param.name }}\"}
+";
+
+/// A document in an editor uses the composites of its directory, as a run
+/// of that directory does (issue 448 part 5).
+#[test]
+fn a_composite_is_known_to_the_documents_of_its_directory() {
+    let web = GOOD.replace(
+        "  resources:\n",
+        "  resources:\n    - id: extra\n      composite: pkg_and_svc\n      with: {name: curl}\n      dependsOn: [{resource: nginx_svc}]\n",
+    );
+    assert_eq!(
+        check_files(&[("site/c.yaml", SITE), ("site/web.yaml", &web)]),
+        []
+    );
+    let found = check_files(&[("site/c.yaml", SITE), ("other/web.yaml", &web)]);
+    assert!(
+        found
+            .iter()
+            .any(|d| d.message.contains("unknown composite \"pkg_and_svc\"")),
+        "{found:#?}"
+    );
+    let bad = SITE.replace("param.name", "data.name");
+    let found = check_files(&[("site/c.yaml", &bad)]);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].file, "site/c.yaml");
+    assert!(
+        found[0]
+            .message
+            .contains("a composite reads only its parameters"),
+        "{}",
+        found[0].message
+    );
+}
+
+/// An editor knows what the project's modules ship, by `<module>::<name>`.
+#[test]
+fn a_composite_and_function_a_module_ships_are_known_to_an_editor() {
+    let module = std::env::temp_dir().join(format!("shipped-editor-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&module);
+    std::fs::create_dir_all(module.join("composites")).unwrap();
+    std::fs::create_dir_all(module.join("functions")).unwrap();
+    std::fs::write(module.join("composites/c.yaml"), SITE).unwrap();
+    std::fs::write(
+        module.join("functions/f.yaml"),
+        "apiVersion: meridian/v1\nkind: Definitions\nmetadata:\n  name: f\nspec:\n  functions:\n    twice:\n      args: [x]\n      result: x * 2\n",
+    )
+    .unwrap();
+    let shipped = meridian_ir::shipped::load(&[("acme/web".to_owned(), module.clone())]).unwrap();
+    let web = GOOD.replace(
+        "  resources:\n",
+        "  functions:\n    twice: {from: \"acme/web::twice\"}\n  resources:\n    - id: extra\n      composite: acme/web::pkg_and_svc\n      with: {name: \"curl${{ twice(1) }}\"}\n      dependsOn: [{resource: nginx_svc}]\n",
+    );
+    let registry = common::registry();
+    let catalog = meridian_tooling::catalog::Catalog::from_registry(&registry);
+    let env = meridian_tooling::check::Env {
+        registry: Some(&registry),
+        catalog: &catalog,
+        data: None,
+    };
+    let without = common::workspace(&[("site/web.yaml", &web)]);
+    let found = meridian_tooling::check::check(&without, &env);
+    assert!(
+        found.iter().any(|d| d
+            .message
+            .contains("unknown composite \"acme/web::pkg_and_svc\"")),
+        "{found:#?}"
+    );
+    let with = common::workspace(&[("site/web.yaml", &web)]).with_shipped("", shipped);
+    assert_eq!(meridian_tooling::check::check(&with, &env), []);
+    let _ = std::fs::remove_dir_all(&module);
+}

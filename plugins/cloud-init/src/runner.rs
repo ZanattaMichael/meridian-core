@@ -78,7 +78,7 @@ pub fn settings() -> Vec<Setting> {
             PROGRAM_VARIABLE,
             "cloud-init",
             "The `cloud-init` program to run, when it is not on `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "validate",
             VALIDATE_VARIABLE,
@@ -96,13 +96,13 @@ pub fn settings() -> Vec<Setting> {
             SSH_VARIABLE,
             "ssh",
             "The `ssh` program to wait with, when it is not on `PATH`.",
-        ),
+        ).runs_program(),
         Setting::new(
             "ssh-args",
             SSH_ARGS_VARIABLE,
             "",
             "Extra arguments for `ssh`, split like a shell command line: which user, which key. For example `-l ubuntu -i ~/.ssh/deploy`.",
-        ),
+        ).takes_arguments(),
         Setting::new(
             "sudo",
             SUDO_VARIABLE,

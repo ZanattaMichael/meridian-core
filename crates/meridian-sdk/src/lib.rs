@@ -47,6 +47,7 @@ pub mod agent;
 pub mod cloud;
 pub mod cluster;
 mod credential;
+mod data_source;
 pub mod debug;
 pub mod expr;
 pub mod failure;
@@ -80,6 +81,7 @@ pub use cloud::{check_cloud_credential, cloud_for, CloudHandover, CloudTakes};
 pub use credential::{
     check_ssh_credential, credential_for_this_machine, Credential, HeldCredential, SshTakes,
 };
+pub use data_source::{DataSource, DataSourceRequest};
 pub use fetch::{fetch, Fetched};
 pub use import::{
     DocumentKind, ImportError, ImportFormat, ImportNote, ImportSource, Imported, ImportedDocument,
@@ -102,7 +104,7 @@ pub use schemas::{version_in, SchemaExport, SchemaRequest, SchemaSource};
 pub use secrets::{holds_secret, Written};
 pub use secrets::{SecretName, Secrets};
 pub use serve::{serve, Plugin, ServeError};
-pub use settings::Setting;
+pub use settings::{Setting, SettingKind};
 pub use types::{check_adopt, check_settings, emit_checked};
 pub use types::{
     Adoption, Artifact, Capabilities, CompileError, Data, Edge, EdgeKind, Emitted, Emitter,

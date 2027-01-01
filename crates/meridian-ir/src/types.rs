@@ -164,6 +164,20 @@ pub struct Resource {
     /// which the tool takes under management instead of creating it. Empty
     /// for a resource that is created as usual.
     pub adopt: String,
+    /// `composite`: the [`Composite`] this resource is an instance of, used
+    /// in place of `type` and `params`. A resolved document holds none.
+    pub composite: String,
+    /// `with`: the composite's parameters, for an instance: a mapping, or
+    /// one expression that gives one.
+    pub with: Option<Value>,
+    /// `include`: an expression giving a list of resources, placed here.
+    /// The entry has no other field. A resolved document holds none.
+    pub include: String,
+    /// Whether the resource came from an `include`: its values are data,
+    /// placed literally, never read as interpolations or references.
+    pub included: bool,
+    /// In an overlay (`spec.extends`), drops the base's resource of this id.
+    pub remove: bool,
     /// Position in the document's declaration order. It is the sole tiebreak
     /// for topological sort, so downstream ordering never depends on anything
     /// but what the author wrote.
@@ -405,10 +419,19 @@ pub struct Import {
 /// The body of a `kind: Infrastructure` document.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InfrastructureSpec {
+    /// The `metadata.name` of the document this one is an overlay on;
+    /// empty when none (decision 0106).
+    pub extends: String,
     pub target: String,
     pub target_version: String,
     /// `spec.when`: a condition on the whole document; empty means always.
     pub when: String,
+    /// `spec.parameters`: typed values the document asks for, read as
+    /// `param.<name>`; each a declaration, read by [`crate::params`].
+    pub parameters: BTreeMap<String, Value>,
+    /// `spec.functions`: named calculations, called as `name(...)`; each
+    /// read by [`crate::functions`].
+    pub functions: BTreeMap<String, Value>,
     /// `spec.variables`: named values, worked out once per document.
     pub variables: BTreeMap<String, Value>,
     /// `spec.conditions`: named conditions, read as `cond.<name>`.
@@ -417,6 +440,15 @@ pub struct InfrastructureSpec {
     pub secrets: Vec<Secret>,
     /// `spec.credentials`: the identities the document names.
     pub credentials: Vec<Credential>,
+    /// `spec.requires`: what must be true of the run (plan 9.6).
+    pub requires: BTreeMap<String, Value>,
+    /// The composites the document's resources are instances of, by name,
+    /// with those they use in turn: read in when the run is loaded, not
+    /// written in the document.
+    pub composites: BTreeMap<String, Composite>,
+    /// The declarations marked `final`, as (kind, name): an overlay that
+    /// extends this document may not declare them again (decision 0106).
+    pub finals: std::collections::BTreeSet<(&'static str, String)>,
     /// `spec.endpoint`: the cloud the document provisions in, and the
     /// credential it is reached as.
     pub endpoint: Option<Endpoint>,
@@ -448,10 +480,19 @@ impl Infrastructure {
 /// The body of a `kind: ResourceSet` document.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ResourceSetSpec {
+    /// The `metadata.name` of the document this one is an overlay on;
+    /// empty when none (decision 0106).
+    pub extends: String,
     pub target: String,
     pub target_version: String,
     /// `spec.when`: a condition on the whole document; empty means always.
     pub when: String,
+    /// `spec.parameters`: typed values the document asks for, read as
+    /// `param.<name>`; each a declaration, read by [`crate::params`].
+    pub parameters: BTreeMap<String, Value>,
+    /// `spec.functions`: named calculations, called as `name(...)`; each
+    /// read by [`crate::functions`].
+    pub functions: BTreeMap<String, Value>,
     /// `spec.variables`: named values, worked out once per document.
     pub variables: BTreeMap<String, Value>,
     /// `spec.conditions`: named conditions, read as `cond.<name>`.
@@ -460,7 +501,21 @@ pub struct ResourceSetSpec {
     pub secrets: Vec<Secret>,
     /// `spec.credentials`: the identities the document names.
     pub credentials: Vec<Credential>,
+    /// `spec.requires`: what must be true of the run (plan 9.6).
+    pub requires: BTreeMap<String, Value>,
+    /// The composites the document's resources are instances of, by name,
+    /// with those they use in turn: read in when the run is loaded, not
+    /// written in the document.
+    pub composites: BTreeMap<String, Composite>,
+    /// The declarations marked `final`, as (kind, name): an overlay that
+    /// extends this document may not declare them again (decision 0106).
+    pub finals: std::collections::BTreeSet<(&'static str, String)>,
     pub target_host: Option<TargetHost>,
+    /// `spec.endpoints`: the inventory's endpoints the document runs on,
+    /// one instance each (decision 0108).
+    pub endpoints: Option<Box<EndpointSelection>>,
+    /// Set on each instance made from `endpoints`.
+    pub instance: Option<Box<Instance>>,
     /// `spec.endpoint`: the cloud or cluster the document is applied to,
     /// and the credential it is reached as, for a target that reaches no
     /// host.
@@ -548,6 +603,46 @@ impl Document {
         match self {
             Document::Infrastructure(d) => &d.spec.when,
             Document::ResourceSet(d) => &d.spec.when,
+        }
+    }
+
+    /// `spec.parameters`.
+    pub fn parameters(&self) -> &BTreeMap<String, Value> {
+        match self {
+            Document::Infrastructure(d) => &d.spec.parameters,
+            Document::ResourceSet(d) => &d.spec.parameters,
+        }
+    }
+
+    /// `spec.functions`.
+    pub fn functions(&self) -> &BTreeMap<String, Value> {
+        match self {
+            Document::Infrastructure(d) => &d.spec.functions,
+            Document::ResourceSet(d) => &d.spec.functions,
+        }
+    }
+
+    /// `spec.functions`, to change.
+    pub fn functions_mut(&mut self) -> &mut BTreeMap<String, Value> {
+        match self {
+            Document::Infrastructure(d) => &mut d.spec.functions,
+            Document::ResourceSet(d) => &mut d.spec.functions,
+        }
+    }
+
+    /// The composites the document's resources use, by name.
+    pub fn composites(&self) -> &BTreeMap<String, Composite> {
+        match self {
+            Document::Infrastructure(d) => &d.spec.composites,
+            Document::ResourceSet(d) => &d.spec.composites,
+        }
+    }
+
+    /// `spec.requires`.
+    pub fn requires(&self) -> &BTreeMap<String, Value> {
+        match self {
+            Document::Infrastructure(d) => &d.spec.requires,
+            Document::ResourceSet(d) => &d.spec.requires,
         }
     }
 
@@ -665,4 +760,113 @@ impl From<ResourceSet> for Document {
     fn from(d: ResourceSet) -> Self {
         Document::ResourceSet(d)
     }
+}
+
+/// A `kind: Definitions` document: declarations every document of the run
+/// shares (decision 0100). A document's own declaration of a name is used
+/// over a shared one, unless the shared one is `final`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Definitions {
+    /// `metadata.name`.
+    pub name: String,
+    pub parameters: BTreeMap<String, Value>,
+    pub functions: BTreeMap<String, Value>,
+    pub variables: BTreeMap<String, Value>,
+    pub conditions: BTreeMap<String, String>,
+    pub secrets: Vec<Secret>,
+    pub credentials: Vec<Credential>,
+    /// `spec.requires`: what every run of these documents must have. It
+    /// adds to each document's own.
+    pub requires: BTreeMap<String, Value>,
+    /// The declarations marked `final`, as (kind, name): `parameter`,
+    /// `function`, `variable`, `condition`, `secret` or `credential`.
+    pub finals: std::collections::BTreeSet<(&'static str, String)>,
+    pub pos: Position,
+}
+
+/// A `kind: Inventory` document: the endpoints a run can configure, and
+/// groups of them (issue 448 part 6, decision 0108). It is not a [`Kind`]:
+/// it makes nothing, and a ResourceSet's `spec.endpoints` names its
+/// endpoints.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Inventory {
+    /// `metadata.name`.
+    pub name: String,
+    pub endpoints: Vec<InventoryEndpoint>,
+    pub groups: Vec<InventoryGroup>,
+    pub pos: Position,
+}
+
+/// One endpoint of an [`Inventory`]: a host.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InventoryEndpoint {
+    pub name: String,
+    /// A host name or an address; empty means the name.
+    pub address: String,
+    pub labels: BTreeMap<String, String>,
+    pub vars: BTreeMap<String, Value>,
+    /// The credential the host is reached with, by the name a document's
+    /// `spec.credentials` declares it under; empty for the tool's own.
+    pub credential: String,
+    pub pos: Position,
+}
+
+/// A group of an [`Inventory`]: members by name and by label selector.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InventoryGroup {
+    pub name: String,
+    pub members: Vec<String>,
+    pub selector: String,
+    /// Read as `endpoint.vars`, under each member's own.
+    pub vars: BTreeMap<String, Value>,
+    pub pos: Position,
+}
+
+/// A ResourceSet's `spec.endpoints`: the inventory's endpoints it runs on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EndpointSelection {
+    pub names: Vec<String>,
+    pub groups: Vec<String>,
+    pub selector: String,
+    /// `assign`: a `data.` key whose list, resolved for each endpoint,
+    /// names the documents that endpoint runs (decision 0110).
+    pub assign: String,
+    pub pos: Position,
+}
+
+/// A ResourceSet made for one endpoint of its `spec.endpoints`
+/// (decision 0108): what `endpoint.*` reads, and the data the instance
+/// is resolved with, when it has data of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Instance {
+    /// The source document's `metadata.name`.
+    pub document: String,
+    /// The endpoint's name.
+    pub endpoint: String,
+    /// `endpoint.*`: `name`, `address`, `labels` and `vars`.
+    pub value: Value,
+    /// The data resolved for this endpoint; `None` reads the run's.
+    pub data: Option<crate::condition::Data>,
+    /// `spec.endpoints.assign`, without `data.`, split at dots: the run
+    /// keeps the instance only when the list there names the document.
+    /// Empty when the document does not ask.
+    pub assign: Vec<String>,
+}
+
+/// A `kind: Composite` document: a named group of resources with
+/// parameters, used inside a document as if it were one resource (plan 8,
+/// issue 448 part 5).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Composite {
+    /// `metadata.name`, which an instance names in `composite:`.
+    pub name: String,
+    /// `spec.targets`: the targets it can be used with; empty for any.
+    pub targets: Vec<String>,
+    /// `spec.parameters`, given by an instance's `with`.
+    pub parameters: BTreeMap<String, Value>,
+    /// `spec.functions`, its own.
+    pub functions: BTreeMap<String, Value>,
+    /// `spec.resources`.
+    pub resources: Vec<Resource>,
+    pub pos: Position,
 }

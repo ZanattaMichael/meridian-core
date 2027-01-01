@@ -159,9 +159,10 @@ const COMMON_PARAMS: &[(&str, &str, ParamKind, bool, &str)] = &[
         false,
         "The traffic allowed, one mapping per rule: `direction` (`in`, the default, or `out`), \
          `protocol` (`tcp`, the default, `udp`, `icmp` or `any`), `port` (one port, `80`, or a \
-         range, `8000-9000`; left out for every port) and `cidr` (where the traffic comes from, \
-         or goes to; `0.0.0.0/0` for anywhere). Everything not allowed is refused. A firewall \
-         with no `out` rule lets everything out, which is every cloud's default.",
+         range, `8000-9000`; left out for every port; refused with `icmp` or `any`) and \
+         `cidr` (where the traffic comes from, or goes to; `0.0.0.0/0` for anywhere). \
+         Everything not allowed is refused. A firewall with no `out` rule lets everything out, \
+         which is every cloud's default.",
     ),
     ("firewall", "tags", ParamKind::Map, false, TAGS),
     (
@@ -1014,12 +1015,21 @@ fn check_shape(
                 if !rule.contains_key("cidr") {
                     return Err(invalid(format!("rules[{i}] needs a cidr")));
                 }
-                if rule.get("protocol").and_then(Value::as_str) == Some("icmp")
-                    && rule.contains_key("port")
-                {
-                    return Err(invalid(format!(
-                        "rules[{i}]: an icmp rule has no port; remove it"
-                    )));
+                if rule.contains_key("port") {
+                    match rule.get("protocol").and_then(Value::as_str) {
+                        Some("icmp") => {
+                            return Err(invalid(format!(
+                                "rules[{i}]: an icmp rule has no port; remove it"
+                            )))
+                        }
+                        Some("any") => {
+                            return Err(invalid(format!(
+                                "rules[{i}]: a port needs protocol tcp or udp, not any; \
+                                 name the protocol, or remove the port for every port"
+                            )))
+                        }
+                        _ => {}
+                    }
                 }
             }
         }
@@ -1766,6 +1776,14 @@ mod tests {
                     ("port", Value::from("8")),
                 ]),
                 "no port",
+            ),
+            (
+                rule(&[
+                    ("cidr", Value::from("x")),
+                    ("protocol", Value::from("any")),
+                    ("port", Value::from("443")),
+                ]),
+                "tcp or udp, not any",
             ),
             (
                 rule(&[("cidr", Value::from("x")), ("from", Value::from("a"))]),

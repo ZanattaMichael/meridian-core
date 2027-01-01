@@ -31,13 +31,58 @@ resources:
 
 | Rule | |
 |---|---|
-| `forEach` | an expression, written bare. Reads `data`, `var`, `cond`, `meridian`; not `secret`, not `each` |
-| `id` | must read `each`, and give a different id for every item. Two items with one id, or an item with the id of another resource, are an error naming the items |
+| `forEach` | an expression, written bare. Reads `data`, `param`, `var`, `cond`, `meridian`; not `secret`, not `each` |
+| `id` | must read `each`, and give a different id for every item. Two items with one id, or an item with the id of another resource, are an error naming the items. A placed id is letters, digits, `_`, `-` and `.`, starting with a letter or digit, at most 128 long |
+| items | 10,000 at most |
 | `when` | decided per item, with `each`. A false one leaves that item out |
 | everything else | may read `each`: `state`, `adopt`, `params` |
 | `dependsOn`, `notifies` | name one repeated resource by the id it gets: `resource: vhost_shop` |
 
 An `id` with `${{ }}` is refused outside a `forEach`.
+
+## `include`
+
+An entry with `include` places the resources an expression builds, usually a call of one
+of the document's [functions](expressions.md#the-documents-own-functions)
+([decision 0104](../../decisions/0104-include.md)).
+
+```yaml
+spec:
+  functions:
+    port_files:
+      args: [ports]
+      result: >-
+        map(ports, 'p', {
+          id: format('port_%d', p),
+          type: 'file',
+          params: {path: format('/etc/ports/%d', p), content: 'open'},
+          dependsOn: ['ports_dir']
+        })
+  resources:
+    - id: ports_dir
+      type: file
+      state: directory
+      params: {path: /etc/ports}
+    - include: port_files(data.ports)
+```
+
+| Rule | |
+|---|---|
+| `include` | an expression, written bare, giving a list of resources or `null`. Reads what `forEach` reads; not `secret`. The entry has no other field |
+| a resource it gives | a mapping of `id`, `type`, `state`, `params`, `dependsOn` and `notifies`. `dependsOn` is a list of ids, or of `{resource}`; `notifies` a list of `{resource, action, on}`. `id` and `type` are required |
+| refused in it | `when`, `forEach`, `runtimeWhen`, `adopt`, `composite`: expressions and the tool's own code |
+| values | placed literally, as a placed value is: text in them is never an interpolation, a `${id.attr}` reference or an expression of the tool's |
+| ids | a placed id, as for `forEach`. One that another resource has is an error |
+| order | the resources take the entry's place |
+| edges | written resources may depend on, and notify, the ids it gives |
+| in a composite | allowed. Its resources are named `<instance>_<id>`, as the composite's others |
+| items | 10,000 at most per `include` |
+
+| You want | Use |
+|---|---|
+| the same resources with different values | a [composite](composites.md) |
+| one resource repeated per item | `forEach` |
+| resources whose number and shape are computed | a function with `include` |
 
 ## `file()`
 
@@ -86,7 +131,7 @@ so `${...}` and a tool's own `{{ }}` in it reach the tool as text.
 | relative | to the directory of the document's file |
 | `..`, an absolute path | refused |
 | a link to outside that directory | refused |
-| size | 1 MiB at most, UTF-8 text |
+| size | 1 MiB at most, UTF-8 text; a template renders 16 MiB at most |
 
 ```
 site.yaml:12:7: spec.resources[1].params.content: resource "f": in ${{ file('../secret.txt') }}: file("../secret.txt"): the path is relative to the document's directory and may not leave it (no absolute path, no ..)

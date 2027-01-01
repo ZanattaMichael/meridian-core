@@ -190,14 +190,69 @@ pub(crate) fn find_data_document(
     }
 }
 
+/// The `Data` document with its `from:` layers read (decision 0114):
+/// `env` here, the rest from the plugin that serves each data source.
+/// Plugins are started only when a layer names one.
+pub(crate) fn read_data_sources(
+    found: Option<(PathBuf, meridian_resolve::DataDocument)>,
+    plugins: &PluginDirs,
+) -> Result<Option<(PathBuf, meridian_resolve::DataDocument)>, Failure> {
+    let Some((file, document)) = found else {
+        return Ok(None);
+    };
+    let registry = if document.plugin_sources().is_empty() {
+        None
+    } else {
+        Some(registry(plugins)?)
+    };
+    let root = std::path::absolute(file.parent().unwrap_or(Path::new(".")))
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let read = document.read_sources(|_layer, source, settings| {
+        let Some(registry) = registry.as_ref() else {
+            return Err("no plugin is loaded".to_owned());
+        };
+        let Some(target) = registry.data_source(source) else {
+            return Err(format!(
+                "no plugin serves the data source {source:?}; install one beside meridian or \
+                 give its directory with --plugin-dir"
+            ));
+        };
+        target.read_data(&meridian_sdk::DataSourceRequest {
+            source: source.to_owned(),
+            settings: settings.clone(),
+            root: root.clone(),
+        })
+    });
+    if let Some(registry) = registry {
+        let _ = registry.close();
+    }
+    let document = read.map_err(|e| Failure::Message(format!("{}: {e}", file.display())))?;
+    Ok(Some((file, document)))
+}
+
+/// The plugin directories of a command that takes no plugin options:
+/// `MERIDIAN_PLUGIN_DIR`, or beside meridian.
+pub(crate) fn default_plugins() -> PluginDirs {
+    PluginDirs {
+        dirs: std::env::var_os("MERIDIAN_PLUGIN_DIR")
+            .map(|v| std::env::split_paths(&v).collect())
+            .unwrap_or_default(),
+        signatures: None,
+        trust_project_settings: false,
+    }
+}
+
 /// Loads a `Data` document's layers with the command line's layers over
 /// them and checks the compile rules, as `rules check` does. What a run
 /// reads as `data.*` is the result's `loaded.resolved.data`.
-pub(crate) fn layered(
+pub(crate) fn layered_for(
     (file, document): &(PathBuf, meridian_resolve::DataDocument),
     data_files: &[PathBuf],
     set: &[String],
     state_dir: &Path,
+    endpoint: Option<&meridian_ir::Value>,
 ) -> Result<meridian_rules::Checked, Failure> {
     let (command_line, scope) = command_line_layers(data_files, set, state_dir)?;
     let root = match file.parent() {
@@ -208,8 +263,15 @@ pub(crate) fn layered(
         hierarchy: file.clone(),
         ..meridian_rules::Files::default()
     };
-    meridian_rules::check_data(&files, document, &root, &scope, &command_line)
-        .map_err(|refusal| Failure::Message(refusal.to_string()))
+    meridian_rules::check_data_for(&files, document, &root, &scope, &command_line, endpoint)
+        .map_err(
+            |refusal| match endpoint.and_then(|e| e.as_map()?.get("name")?.as_str()) {
+                Some(name) => {
+                    Failure::Message(format!("the data for the endpoint {name}: {refusal}"))
+                }
+                None => Failure::Message(refusal.to_string()),
+            },
+        )
 }
 
 /// The data a run reads as `data.*`: with a `Data` document, its layers
@@ -223,6 +285,59 @@ pub(crate) fn run_data(
     set: &[String],
     state_dir: &Path,
     what: Option<&str>,
+) -> Result<Data, Failure> {
+    run_data_for(document, data_files, set, state_dir, what, None)
+}
+
+/// Gives each instance of the bundle (decision 0108) the data its own
+/// endpoint resolves, when the run has a `Data` document; without one,
+/// every instance reads the run's data.
+pub(crate) fn instance_data(
+    bundle: &mut meridian_ir::Bundle,
+    document: Option<&(PathBuf, meridian_resolve::DataDocument)>,
+    data_files: &[PathBuf],
+    set: &[String],
+    state_dir: &Path,
+    what: Option<&str>,
+) -> Result<(), Failure> {
+    if document.is_none() {
+        return Ok(());
+    }
+    for doc in &mut bundle.documents {
+        if let meridian_ir::Document::ResourceSet(rs) = doc {
+            if let Some(inst) = rs.spec.instance.as_mut() {
+                let data = run_data_for(
+                    document,
+                    data_files,
+                    set,
+                    state_dir,
+                    what,
+                    Some(&inst.value),
+                )?;
+                inst.data = Some(data);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Drops the instances whose endpoint's data does not assign them
+/// (decision 0110), and gives them back.
+pub(crate) fn assigned(
+    bundle: &mut meridian_ir::Bundle,
+    run: &Data,
+) -> Result<Vec<meridian_ir::Document>, Failure> {
+    meridian_ir::inventory::assigned(bundle, run).map_err(Failure::Message)
+}
+
+/// [`run_data`] for one endpoint of the run's inventory (decision 0108).
+pub(crate) fn run_data_for(
+    document: Option<&(PathBuf, meridian_resolve::DataDocument)>,
+    data_files: &[PathBuf],
+    set: &[String],
+    state_dir: &Path,
+    what: Option<&str>,
+    endpoint: Option<&meridian_ir::Value>,
 ) -> Result<Data, Failure> {
     let reserved = meridian_ir::RESERVED_DATA_KEY;
     let refuse = |layer: &str| {
@@ -239,7 +354,7 @@ pub(crate) fn run_data(
         apply_sets(&mut data, set)?;
         return Ok(data);
     };
-    let checked = layered(document, data_files, set, state_dir)?;
+    let checked = layered_for(document, data_files, set, state_dir, endpoint)?;
     if let Some(layer) = checked.loaded.layers.iter().find(|layer| {
         what.is_some()
             && layer.origin != meridian_rules::Origin::Set
@@ -259,7 +374,30 @@ pub(crate) struct ExplainQuery<'a> {
     pub(crate) files: &'a [PathBuf],
     pub(crate) data: &'a [PathBuf],
     pub(crate) set: &'a [String],
+    pub(crate) endpoint: Option<&'a str>,
     pub(crate) state_dir: &'a Path,
+}
+
+/// The `endpoint` value of the instances that run on `name`.
+fn endpoint_value(query: &ExplainQuery<'_>, name: &str) -> Result<meridian_ir::Value, Failure> {
+    let bundle = load(query.files, query.state_dir, false)?;
+    bundle
+        .documents
+        .iter()
+        .find_map(|d| match d {
+            meridian_ir::Document::ResourceSet(rs) => rs
+                .spec
+                .instance
+                .as_ref()
+                .filter(|i| i.endpoint == name)
+                .map(|i| i.value.clone()),
+            _ => None,
+        })
+        .ok_or_else(|| {
+            Failure::Message(format!(
+                "--endpoint {name}: no document of these files runs on an endpoint of that name"
+            ))
+        })
 }
 
 /// The value at `path` inside `data`, when every step is there.
@@ -288,11 +426,24 @@ pub(crate) fn explain(query: &ExplainQuery<'_>) -> Result<(), Failure> {
         )));
     }
     let shown = format!("data.{}", path.join("."));
-    let document = find_data_document(query.files, query.state_dir)?;
+    let document = read_data_sources(
+        find_data_document(query.files, query.state_dir)?,
+        &default_plugins(),
+    )?;
+    let endpoint = match query.endpoint {
+        Some(name) => Some(endpoint_value(query, name)?),
+        None => None,
+    };
     // (name, path, value) per layer that sets the key, and the result.
     let (rows, resolved, strategy) = match &document {
         Some(found) => {
-            let checked = layered(found, query.data, query.set, query.state_dir)?;
+            let checked = layered_for(
+                found,
+                query.data,
+                query.set,
+                query.state_dir,
+                endpoint.as_ref(),
+            )?;
             let names: BTreeMap<&str, &str> = checked
                 .names
                 .iter()

@@ -213,12 +213,12 @@ fn run_case(
     place: Option<&Place>,
 ) -> Result<Ran, String> {
     let documents = (runner.resolve)(&file.documents)?;
-    let bundle =
+    let mut bundle =
         meridian_ir::load(&documents).map_err(|e| format!("the documents do not load: {e}"))?;
     bundle
         .validate()
         .map_err(|e| format!("the documents are not valid: {e}"))?;
-    let mut data = case_values(file, case, runner, &documents)?;
+    let mut data = bundle_values(file, case, runner, &documents, &mut bundle)?;
     let selector = match case.select.as_deref().or(file.select.as_deref()) {
         Some(text) => Selector::parse(text).map_err(|e| format!("select: {e}"))?,
         None => Selector::all(),
@@ -903,9 +903,10 @@ fn case_data(
     case: &Case,
     runner: &Runner<'_>,
     run_id: &str,
+    bundle: &mut meridian_ir::Bundle,
 ) -> Result<Data, String> {
     let documents = (runner.resolve)(&file.documents)?;
-    let mut data = case_values(file, case, runner, &documents)?;
+    let mut data = bundle_values(file, case, runner, &documents, bundle)?;
     meridian_ir::set_run_id(&mut data, run_id);
     Ok(data)
 }
@@ -917,7 +918,7 @@ fn fault_run(
     runner: &Runner<'_>,
 ) -> Result<Ran, String> {
     let documents = (runner.resolve)(&file.documents)?;
-    let bundle =
+    let mut bundle =
         meridian_ir::load(&documents).map_err(|e| format!("the documents do not load: {e}"))?;
     bundle
         .validate()
@@ -935,11 +936,14 @@ fn fault_run(
     let run_id = new_run_id(&scratch);
     // Read fresh for every run after the injection: a fault may break the
     // world by changing what the documents read, and the check must see it.
-    let mut data = case_data(file, case, runner, &run_id)?;
+    let mut data = case_data(file, case, runner, &run_id, &mut bundle)?;
+    // The instances keep the data they were given; the run's is read again.
+    let fresh = bundle.clone();
     let reload = |data: &mut Data| -> Result<(), String> {
-        *data = case_data(file, case, runner, &run_id)?;
+        *data = case_data(file, case, runner, &run_id, &mut fresh.clone())?;
         Ok(())
     };
+    let bundle = bundle;
     // What an earlier proof left behind is not thrown away unseen.
     if scratch.exists() {
         let earlier = std::fs::read_to_string(scratch.join(RUN_ID_FILE))
@@ -1326,6 +1330,59 @@ fn case_values(
     runner: &Runner<'_>,
     documents: &[PathBuf],
 ) -> Result<Data, String> {
+    case_values_for(file, case, runner, documents, Endpoint::Run)
+}
+
+/// Whose data [`case_values_for`] resolves (decisions 0108, 0109).
+#[derive(Clone, Copy)]
+enum Endpoint<'a> {
+    /// The run's, with no document on endpoints.
+    Run,
+    /// The run's, beside documents on endpoints: without the layers that
+    /// read `endpoint.*`.
+    Beside,
+    /// One endpoint's.
+    One(&'a Value),
+}
+
+/// The case's data for `bundle`, as a run reads it: the run's, each
+/// instance's own for its endpoint, and the instances the data does not
+/// assign left out (decisions 0109, 0110).
+fn bundle_values(
+    file: &TestFile,
+    case: &Case,
+    runner: &Runner<'_>,
+    documents: &[PathBuf],
+    bundle: &mut meridian_ir::Bundle,
+) -> Result<Data, String> {
+    let on_endpoints = bundle
+        .documents
+        .iter()
+        .any(|d| meridian_ir::inventory::instance_of(d).is_some());
+    if !on_endpoints {
+        return case_values(file, case, runner, documents);
+    }
+    let data = case_values_for(file, case, runner, documents, Endpoint::Beside)?;
+    for doc in &mut bundle.documents {
+        if let meridian_ir::Document::ResourceSet(rs) = doc {
+            if let Some(inst) = rs.spec.instance.as_mut() {
+                let own =
+                    case_values_for(file, case, runner, documents, Endpoint::One(&inst.value))?;
+                inst.data = Some(own);
+            }
+        }
+    }
+    meridian_ir::inventory::assigned(bundle, &data)?;
+    Ok(data)
+}
+
+fn case_values_for(
+    file: &TestFile,
+    case: &Case,
+    runner: &Runner<'_>,
+    documents: &[PathBuf],
+    endpoint: Endpoint<'_>,
+) -> Result<Data, String> {
     let mut data_files = file.data.clone();
     data_files.extend(case.data.iter().cloned());
     let data_files = (runner.resolve)(&data_files)?;
@@ -1406,7 +1463,31 @@ fn case_values(
         hierarchy: path.clone(),
         ..meridian_rules::Files::default()
     };
-    let checked = meridian_rules::check_data(&files, &document, &root, &scope, &layers)
+    // A layer read `from:` a data source (decision 0114): env here, the
+    // rest from the started plugins.
+    let root_abs = std::path::absolute(path.parent().unwrap_or(Path::new(".")))
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let document = document
+        .read_sources(|_layer, source, settings| {
+            let target = runner
+                .registry
+                .data_source(source)
+                .ok_or_else(|| format!("no plugin serves the data source {source:?}"))?;
+            target.read_data(&meridian_sdk::DataSourceRequest {
+                source: source.to_owned(),
+                settings: settings.clone(),
+                root: root_abs.clone(),
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    let (document, one) = match endpoint {
+        Endpoint::Run => (document, None),
+        Endpoint::Beside => (document.without_endpoint_layers(), None),
+        Endpoint::One(e) => (document, Some(e)),
+    };
+    let checked = meridian_rules::check_data_for(&files, &document, &root, &scope, &layers, one)
         .map_err(|refusal| refusal.to_string())?;
     if let Some(layer) = checked.loaded.layers.iter().find(|layer| {
         layer.origin == meridian_rules::Origin::Hierarchy && layer.data.contains_key(reserved)

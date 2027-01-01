@@ -1,0 +1,44 @@
+# One document run on many hosts: an Inventory lists the endpoints, and
+# spec.endpoints chooses them. Each endpoint gets an instance of its own,
+# webserver@web01 and webserver@web02, reading endpoint.* (decision 0108).
+#
+#   meridian compile examples/language/inventory.yaml --out out
+#   meridian compile examples/language/inventory.yaml --out out -l os=alpine
+apiVersion: meridian/v1
+kind: Inventory
+metadata:
+  name: prod
+spec:
+  endpoints:
+    - name: web01
+      address: 10.0.1.11
+      labels: {role: web, os: debian}
+      vars: {rack: a}
+    - name: web02
+      labels: {role: web, os: alpine}
+    - name: db01
+      labels: {role: db, os: debian}
+  groups:
+    - name: web
+      selector: role=web
+      vars: {http_port: 80, rack: z}
+---
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: webserver
+spec:
+  target: ansible
+  endpoints:
+    groups: [web]
+  resources:
+    - id: motd
+      type: file
+      params:
+        path: /etc/motd
+        content: "${{ endpoint.name }} in rack ${{ endpoint.vars.rack }}\n"
+    - id: listen
+      type: file
+      params:
+        path: /etc/nginx/conf.d/listen.conf
+        content: "listen ${{ endpoint.vars.http_port }};\n"

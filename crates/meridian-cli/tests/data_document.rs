@@ -427,7 +427,7 @@ fn mistakes_in_a_data_document_are_plain_errors() {
         ),
         (
             "spec:\n  layers:\n    - {name: a, path: a.yaml, values: {x: 1}}\n",
-            "give one of path and values",
+            "give one of path, paths, values and from",
         ),
         (
             "spec:\n  layers:\n    - {name: a, path: a.yaml}\n  strict: true\n",

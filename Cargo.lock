@@ -1204,6 +1204,7 @@ dependencies = [
  "meridian-secret",
  "meridian-value",
  "meridian-yaml",
+ "regex",
  "saphyr-parser",
  "serde_json",
 ]
@@ -1214,6 +1215,7 @@ version = "0.2.0"
 dependencies = [
  "lsp-server",
  "lsp-types",
+ "meridian-ir",
  "meridian-module",
  "meridian-plugin-host",
  "meridian-sdk",
@@ -1344,6 +1346,7 @@ dependencies = [
 name = "meridian-resolve"
 version = "0.2.0"
 dependencies = [
+ "meridian-expr",
  "meridian-ir",
 ]
 

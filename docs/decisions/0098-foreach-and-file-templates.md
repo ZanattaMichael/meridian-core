@@ -18,7 +18,10 @@ repository.
 - **`forEach`** on a resource: an expression giving a list, a mapping or `null`. `each.key`,
   `each.value`, `each.index`. Expanded in the resolve stage before `when` is decided, so
   `when` reads `each` and drops one item.
-- **The `id`** of a repeated resource must read `each`; collisions name both items. An `id`
+- **The `id`** of a repeated resource must read `each`; collisions name both items. A placed
+  id is letters, digits, `_`, `-` and `.`, at most 128 long, so data cannot break out of the
+  tool's file through it. At most 10,000 items per `forEach`; a template renders 16 MiB at
+  most. An `id`
   with `${{ }}` outside a `forEach` stays refused. `dependsOn` and `notifies` name an
   instance by the id it gets; `validate` accepts a name the id's shape can give.
 - **`forEach` reads no secret**: the shape of a document cannot depend on a value never

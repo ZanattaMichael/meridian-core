@@ -326,7 +326,7 @@ fn validate_checks_every_expression_and_needs_no_data() {
         (
             "host: ${{ var.name }}.example.com",
             "host: ${{ endpoint.host }}",
-            "spec.targetHost.host: in ${{ endpoint.host }}: unknown name \"endpoint\"",
+            "spec.targetHost.host: in ${{ endpoint.host }}: endpoint.* is read by a document that runs on endpoints",
         ),
     ] {
         assert!(SITE.contains(from), "{from}");

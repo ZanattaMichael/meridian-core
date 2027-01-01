@@ -26,6 +26,22 @@ pub(crate) struct Trust {
 #[derive(Subcommand)]
 pub(crate) enum Command {
     /// Check documents for errors without loading any plugin
+    /// Print what each document asks for and declares: its parameters,
+    /// with type, default and checks; its functions, variables, conditions,
+    /// secrets and credentials. Nothing is resolved and no secret is read
+    Describe {
+        /// The documents: files, or directories holding them
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Where fetched modules are kept, for a file written @module:path
+        #[arg(
+            long,
+            value_name = "DIR",
+            env = "MERIDIAN_STATE_DIR",
+            default_value = ".meridian"
+        )]
+        state_dir: PathBuf,
+    },
     Validate {
         /// The documents to check: files, or directories holding them
         #[arg(required = true)]
@@ -124,6 +140,11 @@ pub(crate) enum Command {
         /// cannot be checked against the plan
         #[arg(long, requires = "plan")]
         accept_unknown: bool,
+        /// Leave in place an instance whose endpoint's data no longer
+        /// assigns it (`spec.endpoints.assign`), instead of destroying what
+        /// it applied
+        #[arg(long)]
+        keep_unassigned: bool,
         /// Run only the endpoints named, as `targetHost.host`; may be given
         /// more than once. The step's target must be able to narrow its tool
         /// to them, or the run is refused. A narrowed apply is part of the
@@ -382,6 +403,10 @@ pub(crate) enum Command {
         /// given more than once
         #[arg(long = "set", value_name = "KEY=VALUE")]
         set: Vec<String>,
+        /// The data as this endpoint of the run's Inventory resolves it:
+        /// layers reading endpoint.* are taken in for it
+        #[arg(long, value_name = "NAME")]
+        endpoint: Option<String>,
         /// Where fetched modules are kept, for a file named @<module>:<path>
         #[arg(
             long,
@@ -558,6 +583,7 @@ impl Command {
     pub(crate) fn name(&self) -> String {
         match self {
             Command::Validate { .. } => "validate".to_owned(),
+            Command::Describe { .. } => "describe".to_owned(),
             Command::Compile { .. } => "compile".to_owned(),
             Command::Plan { .. } => "plan".to_owned(),
             Command::Apply { .. } => "apply".to_owned(),
@@ -957,6 +983,19 @@ pub(crate) struct PluginDirs {
         env = "MERIDIAN_PLUGIN_SIGNATURES"
     )]
     pub(crate) signatures: Option<SignaturePolicy>,
+    /// Let the project's meridian.yaml choose the programs a target runs and
+    /// the arguments it runs them with (`spec.settings`). Without it, such a
+    /// setting is refused unless it is the plugin's default, since anyone
+    /// who can change the project would choose what runs here
+    #[arg(
+        long = "trust-project-settings",
+        env = "MERIDIAN_TRUST_PROJECT_SETTINGS",
+        value_parser = clap::builder::BoolishValueParser::new(),
+        num_args = 0..=1,
+        default_missing_value = "true",
+        default_value = "false"
+    )]
+    pub(crate) trust_project_settings: bool,
 }
 
 impl PluginDirs {
@@ -1158,6 +1197,17 @@ pub(crate) struct Workflow {
     /// YAML would type it: true, 3 and null are not text, "3" is
     #[arg(long, value_name = "KEY=VALUE")]
     pub(crate) set: Vec<String>,
+    /// A value for a parameter the documents declare, read as
+    /// `param.<name>`, as in `--param replicas=3`; read as the parameter's
+    /// declared type; may be given more than once. It wins over
+    /// MERIDIAN_PARAM_<NAME> and every --param-file
+    #[arg(long = "param", value_name = "NAME=VALUE")]
+    pub(crate) param: Vec<String>,
+    /// A YAML or JSON file of parameter values, by name, each of the type
+    /// the parameter declares; may be given more than once, the later
+    /// winning
+    #[arg(long = "param-file", value_name = "FILE")]
+    pub(crate) param_file: Vec<PathBuf>,
     /// An id documents read as `${{ meridian.run.id }}`, to name and tag
     /// what they make: 1 to 32 lowercase letters, digits and -, starting
     /// with a letter. Give the same id to every command for one environment

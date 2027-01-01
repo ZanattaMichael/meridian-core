@@ -179,6 +179,14 @@ fn inverse_task(task: &meridian_import::yaml::Node) -> Result<Vec<Yaml>, (String
         // `absent_from_fstab` edits `/etc/fstab` and the entry the resource
         // wrote to another file stays and comes back on reboot.
         "ansible.posix.mount" => {
+            // `state: absent` is the module's own removal, which took the
+            // mount point with it: the mount point it made is gone, and the
+            // fstab entry and the mount go with it, so there is nothing left
+            // to invert. A document that carried `force` compiles to it
+            // (`transform.rs`, `mount_absent_tasks`).
+            if arg("state").and_then(|state| state.as_str()) == Some("absent") {
+                return Ok(Vec::new());
+            }
             // `absent` compiles to this same pair (`transform.rs`
             // `mount_absent_tasks`), so a task that already names
             // `absent_from_fstab` has nothing left to remove: the entry is
@@ -457,5 +465,25 @@ mod tests {
         assert!(kept.is_empty(), "{kept:?}");
         assert_eq!(yaml.matches("ansible.posix.mount").count(), 2, "{yaml}");
         assert_eq!(yaml.matches("/etc/fstab.d/data").count(), 2, "{yaml}");
+    }
+
+    #[test]
+    fn a_forced_mounts_absent_task_is_not_inverted() {
+        // A document that forced the mount point away compiled to the
+        // module's own `state: absent`, which took the mount, the `/etc/fstab`
+        // entry and the point with it: nothing it made is left to remove.
+        let play = "\
+---
+- name: web
+  hosts: web01
+  tasks:
+    - name: data
+      ansible.posix.mount:
+        path: /mnt/data
+        state: absent
+";
+        let (yaml, kept) = invert(play);
+        assert!(kept.is_empty(), "{kept:?}");
+        assert!(!yaml.contains("ansible.posix.mount"), "{yaml}");
     }
 }

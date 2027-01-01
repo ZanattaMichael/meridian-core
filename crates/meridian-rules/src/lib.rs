@@ -54,7 +54,9 @@ pub use eval::{
     evaluate, Layer, MergeKind, MergePlan, Origin, Stack, Violation, CAPABILITY_RULE,
     UNCLAIMED_RULE,
 };
-pub use files::{check_data, check_files, data_documents, Checked, Files, RULES_FILE};
+pub use files::{
+    check_data, check_data_for, check_files, data_documents, Checked, Files, RULES_FILE,
+};
 pub use model::{
     Check, DefaultAccess, Group, Rule, Rules, COMMAND_LINE, DEFAULT_USE, PLACEHOLDERS, SHIPPED,
     UNCLAIMED,

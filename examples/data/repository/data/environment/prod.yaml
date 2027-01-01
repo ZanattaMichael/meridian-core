@@ -1,0 +1,5 @@
+domain: example.com
+sites: [shop, admin]
+webserver:
+  port: 443
+  tls: true

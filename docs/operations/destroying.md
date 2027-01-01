@@ -12,6 +12,10 @@ Each stage's tool runs its own destroy, so what goes is what the tool's state sa
 A destroyed stage is removed from the [run-state](../reference/state.md): `drift` then reports
 it as never applied, and a later `apply` creates it again.
 
+`apply` also destroys an instance whose endpoint's data no longer
+[assigns](../reference/dsl/inventory.md#assign) it, after the rest of the apply succeeds;
+`--keep-unassigned` leaves it.
+
 ## Order
 
 Stages run in the reverse of the apply order: ResourceSets before the Infrastructure they run
@@ -65,6 +69,12 @@ carried, because the reference is out of scope in the stored document: the resou
 place and named. A document whose every resource is left in place — only an `exec`, or only native
 types — stores no teardown at all, because an empty `resources:` list is not a document; `destroy`
 then runs the target's own inverse and names what it cannot remove.
+
+A `mount` that carried `force` is stored without it: `force` is accepted only with `absent`, so
+the apply already removed the mount point, and the inverse keeps to the unmount and the
+`/etc/fstab` line ([decision 0111](../decisions/0111-a-force-lets-an-absent-mount-remove-its-point-when-it-is-empty.md)).
+A stored teardown never removes a mount point; a user who wants it gone at destroy adds
+`force: true` to the stored file by hand, which 0062 allows.
 
 The file's first line records three hashes: the source file it was computed from (`source=`), the
 apply's data without Meridian's own `meridian` key (`data=`), and what Meridian wrote below the

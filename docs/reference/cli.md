@@ -4,14 +4,14 @@
 meridian init     [DIR] --cloud aws|azure|gcp|local [--region R] [--project P] [--subscription ID] [--tool PROGRAM] [--force]
 meridian doctor   [<files>...]
 meridian validate <files>... [--portable]
-meridian compile  <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--out DIR]
-meridian plan     <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--strict-secrets] [--detailed-exitcode] [--out FILE | --destroy] [--endpoint HOST]... [--resource ID]... [--exact]
-meridian apply    <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--strict-secrets] [--resume | --resume=RUN] [--on-failure stop|rollback] [--stage-timeout DURATION] [--yes]
+meridian compile  <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--param NAME=VALUE] [--param-file FILE] [--run-id ID] [--out DIR]
+meridian plan     <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--param NAME=VALUE] [--param-file FILE] [--run-id ID] [--strict-secrets] [--detailed-exitcode] [--out FILE | --destroy] [--endpoint HOST]... [--resource ID]... [--exact]
+meridian apply    <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--param NAME=VALUE] [--param-file FILE] [--run-id ID] [--strict-secrets] [--resume | --resume=RUN] [--on-failure stop|rollback] [--stage-timeout DURATION] [--keep-unassigned] [--yes]
 meridian apply    [<files>...] --plan FILE [--accept-unknown] [--yes]
 meridian apply    <files>... [--endpoint HOST]... [--resource ID]... [--exact] [--yes]
-meridian drift    <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID]
+meridian drift    <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--param NAME=VALUE] [--param-file FILE] [--run-id ID]
 meridian rollback <files>... [--run RUN]
-meridian destroy  <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--run-id ID] [--yes]
+meridian destroy  <files>... [-l SELECTOR] [--data FILE] [--set KEY=VALUE] [--param NAME=VALUE] [--param-file FILE] [--run-id ID] [--yes]
 meridian status
 meridian runs
 meridian events   [RUN] [--type TYPE]
@@ -32,7 +32,8 @@ meridian lab      run <file> [--filter AXIS=VALUE] [--junit FILE] [--keep] | lis
 meridian lab      sweep [--older-than DURATION] [--by-tag --provider NAME... [--region NAME... | --all-regions] [--project ID]... [--run RUN]...]
 meridian lab      fault <file> --environment TEST [--case NAME] [--keep]
 meridian test     [<files>...] [--case TEXT] [--junit FILE] [--keep]
-meridian explain  <key> [<files>...] [--data FILE] [--set KEY=VALUE]
+meridian describe <files>...
+meridian explain  <key> [<files>...] [--data FILE] [--set KEY=VALUE] [--endpoint NAME]
 meridian rules check --hierarchy FILE [--rules FILE] [--require-rules] [--data FILE] [--set KEY=VALUE]
 meridian fmt      <paths>... [--check] [--keep-order]
 meridian lint     <paths>... [--data FILE] [--set KEY=VALUE] [--state-dir DIR] [--fix] [--strict] [--json]
@@ -205,6 +206,10 @@ declared, `-` for what the tool did not say. They are
 [what `apply --plan` checks](../operations/pull-requests.md#what-apply---plan-checks). Not with
 `--resume`. `--accept-unknown` (only with `--plan`) applies, with a warning, a stage whose tool
 cannot say what it would change; without it such a stage fails with `plan-unchecked`.
+
+An instance whose endpoint's data no longer [assigns](dsl/inventory.md#assign) it, and that
+was applied before, is destroyed once the rest of the apply succeeds. `plan` names each one.
+`--keep-unassigned` leaves them. `apply --plan` never destroys them.
 
 An apply of a document that takes over what exists by replacing (`adopt: replace`)
 asks before it removes anything, as `destroy` does: at a terminal it prompts, and
@@ -578,6 +583,20 @@ Languages are `supported`, `deprecated since …` or `removed in …`; `lockfile
 [`meridian.lock`](modules.md#the-lockfile). `--version` prints the first line
 ([compatibility](compatibility.md)).
 
+### `describe`
+
+Prints what each document asks for and declares, loading no plugin and reading no secret:
+each parameter with its type, default or `required`, checks and how to give it; and the
+functions, variables, conditions, secrets and credentials.
+
+```
+$ meridian describe examples/language/functions.yaml
+web-functions (ResourceSet, target ansible)
+  parameters
+    domain         string   default "example.internal"; --param domain=..., MERIDIAN_PARAM_DOMAIN
+  functions     fqdn(host), port_for(site, base)
+```
+
 ### `explain`
 
 Shows the value the layered data gives a key and what each layer that sets it holds, least
@@ -591,7 +610,8 @@ data.nginx.port = 443    merge: deep
   environment  data/environment/prod.yaml  443
 ```
 
-A key no layer sets is an error.
+A key no layer sets is an error. `--endpoint NAME` resolves the data for one endpoint of the
+run's [Inventory](dsl/inventory.md); it is needed when a layer's `when` reads `endpoint.*`.
 
 ### `rules check`
 
@@ -848,6 +868,7 @@ meridian signing verify --trusted-key acme.pub meridian-target-acme
 | `--detailed-exitcode` | | | `plan` only: exit `2` when an apply would do something, `0` when nothing would change, `1` on an error |
 | `--plugin-dir DIR` | `MERIDIAN_PLUGIN_DIR` (separated by `:`, or `;` on Windows) | the directory `meridian` is really in, following a link to it | where to look for plugins; may be repeated |
 | `--plugin-signatures POLICY` | `MERIDIAN_PLUGIN_SIGNATURES` | `require` in a released `meridian`, `off` in one built from source | what to do about [plugin signatures](plugin-signatures.md): `off` does not look, `warn` starts an unsigned or wrongly signed plugin and says so, `require` starts only plugins signed by a trusted key |
+| `--trust-project-settings` | `MERIDIAN_TRUST_PROJECT_SETTINGS` | off | let `spec.settings` in the project's `meridian.yaml` choose the programs a target runs and their arguments ([plugin settings](plugin-settings.md)); without it such a setting must be its default |
 | `--trusted-key FILE` | `MERIDIAN_TRUSTED_KEYS` (separated by `:`, or `;` on Windows) | the key a released `meridian` was built with | a public key whose signatures on plugins and on [modules](modules.md#signatures) are trusted, or a directory of `*.pub` files; may be repeated, and given to any command |
 | `--module-signatures POLICY` | `MERIDIAN_MODULE_SIGNATURES` | `off` | what to do about [module signatures](modules.md#signatures): `off` does not look, `warn` uses an unsigned or wrongly signed module and says so, `require` uses only modules signed by a trusted key. Applies to modules fetched from git or a registry, when they are installed and every time they are used; may be given to any command |
 | `--state-dir DIR` | `MERIDIAN_STATE_DIR` | `.meridian` | each tool's working files, fetched [modules](modules.md#where-modules-are-kept), and with the local backend Meridian's own record |
@@ -884,6 +905,8 @@ meridian signing verify --trusted-key acme.pub meridian-target-acme
 | `--data FILE` | | no data | `compile`, `plan`, `apply`: a YAML or JSON mapping of values that [`when`](dsl/index.md#when-and-runtimewhen) conditions and [interpolations](dsl/interpolation.md) read as `data.<key>`. May be repeated; a later file's key replaces an earlier file's |
 | `--strict-secrets` | `MERIDIAN_STRICT_SECRETS` | off | `plan`, `apply`: stop a stage whose secret cannot be [locked in memory](#secrets), instead of warning once and going on |
 | `--set KEY=VALUE` | | | `compile`, `plan`, `apply`: one value for `when` conditions and interpolations, applied after every `--data` file, so it wins. `KEY` may be dotted to set one key inside a mapping (`region.name=eu-west-1`). The value is typed as YAML types it. May be repeated. See [giving the data](dsl/conditions.md#giving-the-data) |
+| `--param NAME=VALUE` | | | `compile`, `plan`, `apply`, `drift`, `destroy`, `rollback`: a value for a [parameter](dsl/parameters.md) the documents declare, read as its declared type. Wins over `MERIDIAN_PARAM_<NAME>` and every `--param-file`. A name no document declares is an error. May be repeated |
+| `--param-file FILE` | | | the same commands: a YAML or JSON file of parameter values by name, each of its declared type; the later file wins. May be repeated |
 | `--run-id ID` | `MERIDIAN_RUN_ID` | unset | `compile`, `plan`, `apply`, `drift`, `destroy`: what documents read as `meridian.run.id`, to name and tag what one environment makes. 1 to 32 lowercase letters, digits and `-`, starting with a letter. Kept in a saved plan. `data.meridian` is reserved for it: a `--data` file or `--set` that sets it is refused |
 | `--annotations MODE` | `MERIDIAN_ANNOTATIONS` | `auto` | any command: inside a [pipeline engine](#inside-a-pipeline-engine), also write each problem in the engine's annotation syntax and the run's report as the job's summary. `auto` does so when standard output is not a terminal, `on` does so regardless, `off` never does |
 

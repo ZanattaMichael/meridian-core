@@ -151,10 +151,12 @@ impl Drop for Secrets {
 pub(crate) fn names() -> Names {
     Names::new()
         .allow("data")
+        .allow("param")
         .allow("var")
         .allow("cond")
         .allow("secret")
         .allow(RESERVED_DATA_KEY)
+        .allow("endpoint")
         .refuse(
             "facts",
             "facts are not available: Meridian does not gather facts from a node yet, so a \
@@ -162,8 +164,8 @@ pub(crate) fn names() -> Names {
              runtimeWhen on a target that supports it",
         )
         .hint(
-            "an expression reads data.<key>, var.<name>, cond.<name>, secret.<name> or \
-             meridian.run.id; text is quoted",
+            "an expression reads data.<key>, param.<name>, var.<name>, cond.<name>, \
+             secret.<name> or meridian.run.id; text is quoted",
         )
 }
 
@@ -208,13 +210,77 @@ pub fn set_run_id(data: &mut Data, id: &str) {
     );
 }
 
+/// The document's parameters, worked out from what the run was given and
+/// their defaults, or every problem with them as one error.
+fn parameters(doc: &Document, data: &Data, base: &Scope) -> Result<BTreeMap<String, Value>, Error> {
+    if doc.parameters().is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let place_default = |value: &Value, scope: &Scope, at: &str| place(value, scope, None, at);
+    let mut given = crate::params::given(data.get(RESERVED_DATA_KEY));
+    // A parameter nothing gives is looked up under the document's name in
+    // the data (decision 0107). Only declared names are read; the rest of
+    // the mapping is data like any other.
+    // Meridian's own key holds the command line's values, not a document's.
+    let mine = (doc.name() != crate::RESERVED_DATA_KEY)
+        .then(|| data.get(doc.name()))
+        .flatten();
+    if let Some(Value::Map(mine)) = mine {
+        given.data = mine
+            .iter()
+            .filter(|(k, _)| doc.parameters().contains_key(*k))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+    }
+    given.document = doc.name().to_owned();
+    crate::params::values_given(doc.parameters(), given, base, &place_default).map_err(|problems| {
+        let (path, msg) = if problems.len() == 1 {
+            problems.into_iter().next().unwrap()
+        } else {
+            let lines: Vec<String> = problems
+                .iter()
+                .map(|(at, why)| format!("  {at}: {why}"))
+                .collect();
+            (
+                "spec.parameters".to_owned(),
+                format!("{} problems:\n{}", lines.len(), lines.join("\n")),
+            )
+        };
+        Error::new(doc.position().clone(), path, msg)
+    })
+}
+
 /// The scope before any variable or condition is known.
 pub(crate) fn scope(data: &Data) -> Scope {
     let mut data = data.clone();
-    let meridian = data
+    let mut meridian = data
         .remove(RESERVED_DATA_KEY)
         .unwrap_or_else(|| Value::Map(BTreeMap::new()));
-    Scope::new()
+    // What was given for parameters is read as `param.<name>`, once checked
+    // against the declarations, never as `meridian.*`.
+    if let Value::Map(m) = &mut meridian {
+        m.remove(crate::params::FROM_TEXT);
+        m.remove(crate::params::FROM_ENV);
+        m.remove(crate::params::FROM_FILE);
+    }
+    // An instance's endpoint is read as `endpoint.*` (decision 0108).
+    let endpoint = match &mut meridian {
+        Value::Map(m) => m.remove(crate::inventory::ENDPOINT_KEY),
+        _ => None,
+    };
+    let scope = match endpoint {
+        Some(e) => Scope::new().with("endpoint", e).with_unset_hint(
+            "endpoint",
+            "the endpoint has no such field or var: test for it with defined({path}) or give \
+             a default with ??",
+        ),
+        None => Scope::new().with_unset_hint(
+            "endpoint",
+            "endpoint.* is read by a document that runs on endpoints, one instance each: \
+             give it spec.endpoints and the run a kind: Inventory",
+        ),
+    };
+    scope
         .with("data", Value::Map(data))
         .with_unset_hint(
             "data",
@@ -293,34 +359,551 @@ fn has_reference(text: &str) -> bool {
     false
 }
 
+/// The fields a variable written in full takes besides its checks.
+const VARIABLE_FIELDS: &[&str] = &["value", "description", "final"];
+
+/// The checks a variable written in full takes, the same as a parameter's.
+const VARIABLE_CHECKS: &[&str] = &[
+    "type",
+    "enum",
+    "pattern",
+    "min",
+    "max",
+    "minLength",
+    "maxLength",
+    "items",
+    "properties",
+    "required",
+    "additionalProperties",
+];
+
 /// The value of a variable, from either of its two forms: the value alone,
-/// or a mapping with `value` and a `description`.
+/// or a mapping with `value`, a `description`, `final` and the checks a
+/// parameter takes.
 fn variable_body(value: &Value) -> Result<&Value, String> {
+    variable(value).map(|(body, _)| body)
+}
+
+/// [`variable_body`], with the checks its value must pass when it has any.
+fn variable(value: &Value) -> Result<(&Value, Option<crate::params::Param>), String> {
     let Value::Map(fields) = value else {
-        return Ok(value);
+        return Ok((value, None));
     };
     let Some(body) = fields.get("value") else {
-        return Ok(value);
+        return Ok((value, None));
     };
-    for key in fields.keys() {
-        match key.as_str() {
-            "value" | "description" => {}
-            "type" | "enum" | "final" | "pattern" | "min" | "max" | "sensitive" => {
-                return Err(format!(
-                    "{key:?} on a variable is not available yet; this build takes `value` and \
-                     `description`"
-                ))
+    let mut checks = BTreeMap::new();
+    for (key, field) in fields {
+        if VARIABLE_CHECKS.contains(&key.as_str()) {
+            checks.insert(key.clone(), field.clone());
+        } else if !VARIABLE_FIELDS.contains(&key.as_str()) {
+            return Err(format!(
+                "unknown field {key:?} (a variable written in full takes {} and the checks a \
+                 parameter takes: {}; a mapping that is itself the value must not have a key \
+                 named \"value\")",
+                VARIABLE_FIELDS.join(", "),
+                VARIABLE_CHECKS.join(", ")
+            ));
+        }
+    }
+    if let Some(flag) = fields.get("final") {
+        if !matches!(flag, Value::Bool(_)) {
+            return Err(format!(
+                "final must be true or false, not {}",
+                flag.describe()
+            ));
+        }
+    }
+    if checks.is_empty() {
+        return Ok((body, None));
+    }
+    if !checks.contains_key("type") {
+        if checks.keys().any(|k| k != "enum") {
+            return Err(format!(
+                "a variable's checks need its type ({})",
+                crate::params::TYPES.join(", ")
+            ));
+        }
+        checks.insert("type".to_owned(), Value::String("any".to_owned()));
+    }
+    let param = crate::params::read(&Value::Map(checks), "", true).map_err(|problems| {
+        problems
+            .into_iter()
+            .map(|(at, why)| format!("{}: {why}", at.trim_start_matches('.')))
+            .collect::<Vec<_>>()
+            .join("; ")
+    })?;
+    Ok((body, Some(param)))
+}
+
+/// Checks a `Definitions` document on its own: each declaration reads only
+/// what is shared, since it is read the same into every document
+/// (decision 0100).
+pub(crate) fn check_definitions(def: &crate::types::Definitions, errs: &mut ErrorList) {
+    let alone = Document::ResourceSet(crate::types::ResourceSet {
+        api_version: crate::types::API_VERSION_V1.to_owned(),
+        metadata: crate::types::Metadata {
+            name: def.name.clone(),
+            labels: BTreeMap::new(),
+        },
+        spec: crate::types::ResourceSetSpec {
+            parameters: def.parameters.clone(),
+            functions: def.functions.clone(),
+            variables: def.variables.clone(),
+            conditions: def.conditions.clone(),
+            secrets: def.secrets.clone(),
+            credentials: def.credentials.clone(),
+            requires: def.requires.clone(),
+            ..Default::default()
+        },
+        pos: def.pos.clone(),
+    });
+    check(&alone, errs);
+}
+
+/// Checks a `Composite` document on its own: its parameters, functions and
+/// resources as a document's, and that it reads only its parameters, its
+/// own functions, `meridian` and `each`, so it means the same wherever it
+/// is used (plan 8.3).
+pub(crate) fn check_composite(c: &crate::types::Composite, errs: &mut ErrorList) {
+    if c.resources.is_empty() {
+        errs.push(Error::new(
+            c.pos.clone(),
+            "spec.resources",
+            "a composite needs at least one resource",
+        ));
+    }
+    let alone = Document::ResourceSet(crate::types::ResourceSet {
+        api_version: crate::types::API_VERSION_V1.to_owned(),
+        metadata: crate::types::Metadata {
+            name: c.name.clone(),
+            labels: BTreeMap::new(),
+        },
+        spec: crate::types::ResourceSetSpec {
+            parameters: c.parameters.clone(),
+            functions: c.functions.clone(),
+            resources: c.resources.clone(),
+            ..Default::default()
+        },
+        pos: c.pos.clone(),
+    });
+    check(&alone, errs);
+    crate::validate::check_resources(&alone, errs);
+    let outside = |root: &str| -> Option<&'static str> {
+        match root {
+            "data" => Some(
+                "a composite reads only its parameters, its own functions and meridian, so it \
+                 means the same wherever it is used: give the value to it in with",
+            ),
+            "secret" => Some(
+                "a composite reads only its parameters: give the secret to it in with, as a \
+                 sensitive parameter",
+            ),
+            _ => None,
+        }
+    };
+    for (i, r) in c.resources.iter().enumerate() {
+        let path = format!("spec.resources[{i}]");
+        let mut texts: Vec<(String, &str, bool)> = vec![
+            (format!("{path}.id"), &r.id, false),
+            (format!("{path}.state"), &r.state, false),
+            (format!("{path}.adopt"), &r.adopt, false),
+            (format!("{path}.when"), &r.when, true),
+            (format!("{path}.forEach"), &r.for_each, true),
+            (format!("{path}.include"), &r.include, true),
+        ];
+        let mut values: Vec<(String, &Value)> = Vec::new();
+        for (name, value) in &r.params {
+            values.push((format!("{path}.params.{name}"), value));
+        }
+        if let Some(with) = &r.with {
+            values.push((format!("{path}.with"), with));
+        }
+        let mut found: Vec<(String, String)> = Vec::new();
+        for (at, value) in &values {
+            each_text(value, at, &mut |text, at, is_key| {
+                if !is_key {
+                    found.push((at.to_owned(), text.to_owned()));
+                }
+            });
+        }
+        for (at, text) in &found {
+            texts.push((at.clone(), text, false));
+        }
+        for (j, dep) in r.depends_on.iter().enumerate() {
+            texts.push((format!("{path}.dependsOn[{j}].when"), &dep.when, true));
+            if !dep.document.is_empty() {
+                errs.push(Error::new(
+                    dep.pos.clone(),
+                    format!("{path}.dependsOn[{j}].document"),
+                    "a composite's resources depend on each other; give the instance the \
+                     dependsOn on another document",
+                ));
             }
-            other => {
-                return Err(format!(
-                    "unknown field {other:?} (a variable written in full takes `value` and \
-                     `description`; a mapping that is itself the value must not have a key \
-                     named \"value\")"
-                ))
+        }
+        for (j, n) in r.notifies.iter().enumerate() {
+            texts.push((format!("{path}.notifies[{j}].when"), &n.when, true));
+            if !n.document.is_empty() {
+                errs.push(Error::new(
+                    n.pos.clone(),
+                    format!("{path}.notifies[{j}].document"),
+                    "a composite's resources notify each other; give the instance the \
+                     notifies on another document",
+                ));
+            }
+        }
+        for (at, text, bare) in texts {
+            if text.is_empty() {
+                continue;
+            }
+            let roots: BTreeSet<String> = if bare {
+                match condition(text) {
+                    Ok(expr) => expr.roots().into_iter().collect(),
+                    Err(_) => continue,
+                }
+            } else if has_interpolation(text) {
+                match Template::parse(text) {
+                    Ok(t) => t.reads().into_iter().map(|(root, _)| root).collect(),
+                    Err(_) => continue,
+                }
+            } else {
+                continue;
+            };
+            if let Some(why) = roots.iter().find_map(|root| outside(root)) {
+                errs.push(Error::new(r.pos.clone(), at, why));
             }
         }
     }
-    Ok(body)
+}
+
+/// Per resource, the scope its fields are placed in, when it is not the
+/// document's: an item of a `forEach`, or a resource of a composite.
+type Scopes = BTreeMap<String, Scope>;
+
+/// The scope a composite's resources are placed in: its parameters, its own
+/// functions and `meridian`, and no data, variable, condition or secret of
+/// the document using it. A secret given in `with` still reaches it as a
+/// parameter, held in the run's table.
+fn sealed(
+    c: &crate::types::Composite,
+    data: &Data,
+    secrets: &Secrets,
+    given: BTreeMap<String, Value>,
+    at: &str,
+) -> Result<Scope, (String, String)> {
+    let dir = std::path::Path::new(&c.pos.file)
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_default();
+    let base = scope_with(data, secrets)
+        .with("data", Value::Map(BTreeMap::new()))
+        .with("secret", Value::Map(BTreeMap::new()))
+        .with("var", Value::Map(BTreeMap::new()))
+        .with("cond", Value::Map(BTreeMap::new()))
+        .with_files(dir);
+    let place_default = |value: &Value, scope: &Scope, at: &str| place(value, scope, None, at);
+    let params = crate::params::values_given(
+        &c.parameters,
+        crate::params::Given {
+            with: given,
+            only_with: true,
+            ..Default::default()
+        },
+        &base,
+        &place_default,
+    )
+    .map_err(|problems| {
+        let lines: Vec<String> = problems
+            .iter()
+            .map(|(p, why)| format!("{p}: {why}"))
+            .collect();
+        (
+            at.to_owned(),
+            format!("composite {:?} ({}): {}", c.name, c.pos, lines.join("; ")),
+        )
+    })?;
+    let functions = crate::functions::all(&c.functions).map_err(|problems| {
+        let (p, why) = problems.into_iter().next().unwrap_or_default();
+        (at.to_owned(), format!("composite {:?}: {p}: {why}", c.name))
+    })?;
+    Ok(crate::functions::into_scope(
+        base.with("param", Value::Map(params)),
+        &functions,
+    ))
+}
+
+/// Writes `${id.path}` references to the resources `inner` names with
+/// `prefix` in front of the id.
+fn prefix_references(value: &mut Value, inner: &BTreeSet<String>, prefix: &str) {
+    match value {
+        Value::String(text) => {
+            if !has_reference(text) {
+                return;
+            }
+            let mut out = String::with_capacity(text.len());
+            let mut rest = text.as_str();
+            while let Some(at) = rest.find("${") {
+                let (before, after) = rest.split_at(at);
+                out.push_str(before);
+                let body = &after[2..];
+                let escaped = before.ends_with('$') || body.starts_with('{');
+                let end = body.find(['.', '}']).unwrap_or(body.len());
+                let id = &body[..end];
+                out.push_str("${");
+                if !escaped && inner.contains(id) {
+                    out.push_str(prefix);
+                }
+                rest = body;
+            }
+            out.push_str(rest);
+            *text = out;
+        }
+        Value::List(items) => items
+            .iter_mut()
+            .for_each(|v| prefix_references(v, inner, prefix)),
+        Value::Map(map) => map
+            .values_mut()
+            .for_each(|v| prefix_references(v, inner, prefix)),
+        _ => {}
+    }
+}
+
+/// Expands every instance of a composite among `resources` into the
+/// composite's resources, each named `<instance>_<id>` and placed in the
+/// composite's sealed scope. The instance's `dependsOn` and `notifies` go
+/// on every one of them, and an edge to the instance becomes an edge to
+/// each (plan 8.3). Gives the resources and the scope each is placed in.
+#[allow(clippy::too_many_arguments)]
+fn instantiate(
+    resources: Vec<crate::types::Resource>,
+    bound: &BTreeMap<String, Value>,
+    outer: &Scope,
+    composites: &BTreeMap<String, crate::types::Composite>,
+    data: &Data,
+    secrets: &Secrets,
+    removed: &mut Vec<Removed>,
+    depth: usize,
+) -> Result<(Vec<crate::types::Resource>, Scopes), Error> {
+    let mut out = Vec::with_capacity(resources.len());
+    let mut scopes = Scopes::new();
+    let mut members: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for r in resources {
+        let here = bound
+            .get(&r.id)
+            .map(|each| outer.clone().with("each", each.clone()));
+        let here = here.as_ref().unwrap_or(outer);
+        if r.composite.is_empty() {
+            if bound.contains_key(&r.id) || depth > 0 {
+                scopes.insert(r.id.clone(), here.clone());
+            }
+            out.push(r);
+            continue;
+        }
+        let path = format!("spec.resources[{}]", r.index);
+        let fail = |at: String, why: String| {
+            Error::new(r.pos.clone(), at, format!("resource {:?}: {why}", r.id))
+        };
+        if depth >= crate::composites::MAX_DEPTH {
+            return Err(fail(
+                format!("{path}.composite"),
+                format!(
+                    "composites are used inside one another more than {} deep",
+                    crate::composites::MAX_DEPTH
+                ),
+            ));
+        }
+        let Some(c) = composites.get(&r.composite) else {
+            return Err(fail(
+                format!("{path}.composite"),
+                format!("unknown composite {:?}", r.composite),
+            ));
+        };
+        if !r.when.is_empty() {
+            let keep = decide(&r.when, here).map_err(|why| fail(format!("{path}.when"), why))?;
+            if !keep {
+                removed.push(Removed {
+                    subject: format!("resource {:?}", r.id),
+                    condition: r.when.clone(),
+                });
+                continue;
+            }
+        }
+        let at = format!("{path}.with");
+        let with = r.with.clone().unwrap_or(Value::Null);
+        let given = match place(&with, here, None, &at).map_err(|(at, why)| fail(at, why))? {
+            Value::Null => BTreeMap::new(),
+            Value::Map(given) => given,
+            other => {
+                return Err(fail(
+                    at,
+                    format!(
+                        "with gives {}, and a composite's parameters are a mapping",
+                        other.describe()
+                    ),
+                ))
+            }
+        };
+        for name in given.keys() {
+            if !c.parameters.contains_key(name) {
+                let names: Vec<&str> = c.parameters.keys().map(String::as_str).collect();
+                return Err(fail(
+                    format!("{path}.with.{name}"),
+                    format!(
+                        "composite {:?} has no parameter {name:?} ({})",
+                        c.name,
+                        if names.is_empty() {
+                            "it takes none".to_owned()
+                        } else {
+                            format!("it takes: {}", names.join(", "))
+                        }
+                    ),
+                ));
+            }
+        }
+        let inner_scope = sealed(c, data, secrets, given, &format!("{path}.with"))
+            .map_err(|(at, why)| fail(at, why))?;
+        let mut inner_removed = Vec::new();
+        let (inner, inner_bound) =
+            expand(&c.resources, &inner_scope, &mut inner_removed).map_err(|e| {
+                fail(
+                    format!("{path}.composite"),
+                    format!("composite {:?}: {}: {}", c.name, e.path, e.msg),
+                )
+            })?;
+        let (inner, inner_scopes) = instantiate(
+            inner,
+            &inner_bound,
+            &inner_scope,
+            composites,
+            data,
+            secrets,
+            &mut inner_removed,
+            depth + 1,
+        )
+        .map_err(|e| {
+            fail(
+                format!("{path}.composite"),
+                format!("composite {:?}: {}: {}", c.name, e.path, e.msg),
+            )
+        })?;
+        let prefix = format!("{}_", r.id);
+        let ids: BTreeSet<String> = inner.iter().map(|i| i.id.clone()).collect();
+        for gone in inner_removed {
+            let subject = gone
+                .subject
+                .strip_prefix("resource \"")
+                .map_or(gone.subject.clone(), |rest| {
+                    format!("resource \"{prefix}{rest}")
+                });
+            removed.push(Removed {
+                subject,
+                condition: gone.condition,
+            });
+        }
+        let mut kept = Vec::new();
+        for mut ir in inner {
+            let scope = inner_scopes
+                .get(&ir.id)
+                .cloned()
+                .unwrap_or_else(|| inner_scope.clone());
+            let new_id = format!("{prefix}{}", ir.id);
+            if !placed_id_ok(&new_id) {
+                return Err(fail(
+                    format!("{path}.id"),
+                    format!(
+                        "the composite's resource {:?} would be named {new_id:?}; an id is \
+                         letters, digits, _, - and ., at most 128 long",
+                        ir.id
+                    ),
+                ));
+            }
+            if !ir.when.is_empty() {
+                let keep = decide(&ir.when, &scope).map_err(|why| {
+                    fail(
+                        format!("{path}.composite"),
+                        format!("composite {:?}: resource {:?}: when: {why}", c.name, ir.id),
+                    )
+                })?;
+                if !keep {
+                    removed.push(Removed {
+                        subject: format!("resource {new_id:?}"),
+                        condition: ir.when.clone(),
+                    });
+                    continue;
+                }
+                ir.when = String::new();
+            }
+            for dep in &mut ir.depends_on {
+                if ids.contains(&dep.resource) {
+                    dep.resource = format!("{prefix}{}", dep.resource);
+                }
+            }
+            for n in &mut ir.notifies {
+                if ids.contains(&n.resource) {
+                    n.resource = format!("{prefix}{}", n.resource);
+                }
+            }
+            if !ir.included {
+                for value in ir.params.values_mut() {
+                    prefix_references(value, &ids, &prefix);
+                }
+            }
+            ir.depends_on.extend(r.depends_on.iter().cloned());
+            ir.notifies.extend(r.notifies.iter().cloned());
+            ir.index = r.index;
+            ir.id = new_id;
+            scopes.insert(ir.id.clone(), scope);
+            kept.push(ir);
+        }
+        members.insert(r.id.clone(), kept.iter().map(|k| k.id.clone()).collect());
+        out.extend(kept);
+        if out.len() > crate::composites::MAX_RESOURCES {
+            return Err(fail(
+                format!("{path}.composite"),
+                format!(
+                    "the document expands to more than {} resources, through forEach and \
+                     composites",
+                    crate::composites::MAX_RESOURCES
+                ),
+            ));
+        }
+    }
+    // An edge to an instance is an edge to each of its resources.
+    if !members.is_empty() {
+        for r in &mut out {
+            if let Some(n) = r
+                .notifies
+                .iter()
+                .find(|n| n.document.is_empty() && members.contains_key(&n.resource))
+            {
+                return Err(Error::new(
+                    n.pos.clone(),
+                    format!("spec.resources[{}].notifies", r.index),
+                    format!(
+                        "resource {:?} notifies {:?}, an instance of a composite: notify one of \
+                         its resources, such as {:?}",
+                        r.id,
+                        n.resource,
+                        members[&n.resource].first().cloned().unwrap_or_default()
+                    ),
+                ));
+            }
+            let mut deps = Vec::with_capacity(r.depends_on.len());
+            for dep in r.depends_on.drain(..) {
+                match members.get(&dep.resource) {
+                    Some(all) if dep.document.is_empty() => {
+                        deps.extend(all.iter().map(|id| crate::types::Dependency {
+                            resource: id.clone(),
+                            ..dep.clone()
+                        }));
+                    }
+                    _ => deps.push(dep),
+                }
+            }
+            r.depends_on = deps;
+        }
+    }
+    Ok((out, scopes))
 }
 
 /// Checks that every `var.<name>` and `cond.<name>` an expression reads is
@@ -328,6 +911,7 @@ fn variable_body(value: &Value) -> Result<&Value, String> {
 fn declared(reads: &BTreeSet<(String, Option<String>)>, doc: &Document) -> Result<(), String> {
     for (root, key) in reads {
         let (known, field, noun): (Vec<&String>, _, _) = match root.as_str() {
+            "param" => (doc.parameters().keys().collect(), "parameters", "parameter"),
             "var" => (doc.variables().keys().collect(), "variables", "variable"),
             "cond" => (doc.conditions().keys().collect(), "conditions", "condition"),
             "secret" => (
@@ -569,7 +1153,20 @@ fn order(doc: &Document) -> Result<Vec<Decl>, Vec<Decl>> {
 /// Checks everything about a document's expressions that needs no data.
 pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
     let pos = doc.position();
-    let names = names();
+    let mut names = crate::functions::into_names(names(), doc.functions());
+    // `endpoint.*` is read only by a document that runs on endpoints
+    // (decision 0108).
+    let on_endpoints = match doc {
+        Document::ResourceSet(d) => d.spec.endpoints.is_some() || d.spec.instance.is_some(),
+        Document::Infrastructure(_) => false,
+    };
+    if !on_endpoints {
+        names = names.without("endpoint").refuse(
+            "endpoint",
+            "endpoint.* is read by a document that runs on endpoints, one instance each: give \
+             it spec.endpoints and the run a kind: Inventory",
+        );
+    }
     let mut fail =
         |pos: &Position, path: String, msg: String| errs.push(Error::new(pos.clone(), path, msg));
 
@@ -599,6 +1196,65 @@ pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
         }
         Ok(())
     };
+
+    for (at, why) in crate::params::problems(doc.parameters()) {
+        fail(pos, at, why);
+    }
+    if let Err(problems) = crate::requires::read(doc.requires(), "spec.requires") {
+        for (at, why) in problems {
+            fail(pos, at, why);
+        }
+    }
+    if let Err(problems) = crate::functions::all(doc.functions()) {
+        for (at, why) in problems {
+            fail(pos, at, why);
+        }
+    }
+    // A default or a rule reads parameters, data and meridian.run.id.
+    let param_names = crate::params::names();
+    for (name, value) in doc.parameters() {
+        let Value::Map(fields) = value else { continue };
+        let path = format!("spec.parameters.{name}");
+        if let Some(default) = fields.get("default") {
+            let mut problems = Vec::new();
+            each_text(
+                default,
+                &format!("{path}.default"),
+                &mut |text, at, is_key| {
+                    if is_key || !has_interpolation(text) {
+                        return;
+                    }
+                    let checked = Template::parse(text)
+                        .map_err(|e| e.to_string())
+                        .and_then(|t| {
+                            t.check(&param_names).map_err(|e| e.to_string())?;
+                            declared(&t.reads(), doc)
+                        });
+                    if let Err(why) = checked {
+                        problems.push((at.to_owned(), why));
+                    }
+                },
+            );
+            for (at, why) in problems {
+                fail(pos, at, why);
+            }
+        }
+        if let Some(Value::List(rules)) = fields.get("validate") {
+            for (i, rule) in rules.iter().enumerate() {
+                let Value::Map(rule) = rule else { continue };
+                let Some(Value::String(text)) = rule.get("rule") else {
+                    continue;
+                };
+                let checked = condition(text).and_then(|e| {
+                    e.check(&param_names).map_err(|e| e.to_string())?;
+                    declared(&e.reads(), doc)
+                });
+                if let Err(why) = checked {
+                    fail(pos, format!("{path}.validate[{i}].rule"), why);
+                }
+            }
+        }
+    }
 
     let mut seen = BTreeSet::new();
     for (i, secret) in doc.secrets().iter().enumerate() {
@@ -822,6 +1478,28 @@ pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
             }
             Ok(())
         };
+        if !r.include.is_empty() {
+            let read = condition(&r.include).and_then(|expr| {
+                expr.check(&crate::functions::into_names(
+                    names_outside_each(),
+                    doc.functions(),
+                ))?;
+                declared(&expr.reads(), doc)?;
+                Ok(expr.roots())
+            });
+            match read {
+                Err(why) => fail(&r.pos, format!("{path}.include"), why),
+                Ok(roots) if roots.contains("secret") => fail(
+                    &r.pos,
+                    format!("{path}.include"),
+                    "include reads a secret; what it gives is placed as written, so a secret \
+                     belongs in a written resource's params"
+                        .into(),
+                ),
+                Ok(_) => {}
+            }
+            continue;
+        }
         if r.for_each.is_empty() {
             if has_interpolation(&r.id) {
                 fail(
@@ -832,7 +1510,10 @@ pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
             }
         } else {
             let read = condition(&r.for_each).and_then(|expr| {
-                expr.check(&names_outside_each())?;
+                expr.check(&crate::functions::into_names(
+                    names_outside_each(),
+                    doc.functions(),
+                ))?;
                 declared(&expr.reads(), doc)?;
                 Ok(expr.roots())
             });
@@ -889,6 +1570,70 @@ pub(crate) fn check(doc: &Document, errs: &mut ErrorList) {
                     problems.push((at.to_owned(), why));
                 }
             });
+        }
+        for (at, why) in problems {
+            fail(&r.pos, at, why);
+        }
+        let mut problems = Vec::new();
+        match &r.with {
+            None | Some(Value::Map(_)) => {}
+            Some(Value::String(text)) if has_interpolation(text) => {}
+            Some(other) => problems.push((
+                format!("{path}.with"),
+                format!(
+                    "with is a mapping of the composite's parameters, or one expression that \
+                     gives one, not {}",
+                    other.describe()
+                ),
+            )),
+        }
+        if let Some(with) = &r.with {
+            let at = format!("{path}.with");
+            each_text(with, &at, &mut |text, at, is_key| {
+                if is_key {
+                    if has_interpolation(text) {
+                        problems.push((at.to_owned(), format!("a mapping key {SKELETON}")));
+                    }
+                } else if has_reference(text) {
+                    problems.push((
+                        at.to_owned(),
+                        "a composite's parameters are worked out before the tool runs, so \
+                         with cannot hold a ${id.path} reference"
+                            .to_owned(),
+                    ));
+                } else if let Err(why) = check_text(text) {
+                    problems.push((at.to_owned(), why));
+                }
+            });
+        }
+        if !r.composite.is_empty() {
+            if !r.r#type.is_empty() {
+                problems.push((
+                    format!("{path}.type"),
+                    "an instance of a composite has no type: its resources have theirs".to_owned(),
+                ));
+            }
+            if !r.params.is_empty() {
+                problems.push((
+                    format!("{path}.params"),
+                    "an instance of a composite gives its values in with, not params".to_owned(),
+                ));
+            }
+            if !r.adopt.is_empty() || !r.runtime_when.is_empty() || !r.state.is_empty() {
+                problems.push((
+                    path.clone(),
+                    "an instance of a composite takes no state, adopt or runtimeWhen: set them \
+                     on the composite's resources"
+                        .to_owned(),
+                ));
+            }
+        } else if r.with.is_some() {
+            problems.push((
+                format!("{path}.with"),
+                "with gives a composite's parameters, and this resource is not an instance of \
+                 one; give a resource's settings in params"
+                    .to_owned(),
+            ));
         }
         for (at, why) in problems {
             fail(&r.pos, at, why);
@@ -1030,6 +1775,12 @@ fn declarations(
 ) -> Result<Scope, Error> {
     let pos = doc.position();
     let base = scope_with(data, secrets).with_files(document_dir(doc));
+    let params = parameters(doc, data, &base)?;
+    let functions = crate::functions::all(doc.functions()).map_err(|problems| {
+        let (at, why) = problems.into_iter().next().unwrap_or_default();
+        Error::new(pos.clone(), at, why)
+    })?;
+    let base = crate::functions::into_scope(base.with("param", Value::Map(params)), &functions);
     if doc.variables().is_empty() && doc.conditions().is_empty() {
         return Ok(base
             .with("var", Value::Map(BTreeMap::new()))
@@ -1062,10 +1813,15 @@ fn declarations(
         if decl.root == "var" {
             let path = format!("spec.variables.{}", decl.name);
             let value = &doc.variables()[&decl.name];
-            let body =
-                variable_body(value).map_err(|why| Error::new(pos.clone(), path.clone(), why))?;
+            let (body, checks) =
+                variable(value).map_err(|why| Error::new(pos.clone(), path.clone(), why))?;
             let value = place(body, &scope, None, &path)
                 .map_err(|(at, why)| Error::new(pos.clone(), at, why))?;
+            if let Some(checks) = checks {
+                if let Some((at, why)) = checks.check(&value, &path).into_iter().next() {
+                    return Err(Error::new(pos.clone(), at, why));
+                }
+            }
             vars.insert(decl.name, value);
         } else {
             let path = format!("spec.conditions.{}", decl.name);
@@ -1098,6 +1854,19 @@ fn holds_secret(value: &Value) -> bool {
     }
 }
 
+/// The most items one `forEach` may repeat a resource for.
+pub const MAX_FOR_EACH_ITEMS: usize = 10_000;
+
+/// Whether a placed id is safe in every tool's file: letters, digits, `_`,
+/// `-` and `.`, starting with a letter or digit, at most 128 long.
+fn placed_id_ok(id: &str) -> bool {
+    id.len() <= 128
+        && id.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+}
+
 /// Repeats each resource that has a `forEach` once per item, with `each`
 /// bound: its `id` is placed and its `when` decided per item. Gives the
 /// resources and, by id, the `each` every repeated one is placed with.
@@ -1111,6 +1880,42 @@ fn expand(
     // Which item gave each id, to name both when two collide.
     let mut from: BTreeMap<String, String> = BTreeMap::new();
     for r in resources {
+        if !r.include.is_empty() {
+            let path = format!("spec.resources[{}].include", r.index);
+            let fail = |why: String| Error::new(r.pos.clone(), path.clone(), why);
+            let given = condition(&r.include)
+                .and_then(|expr| Ok(expr.eval(scope)?))
+                .map_err(&fail)?;
+            if holds_secret(&given) {
+                return Err(fail(
+                    "include gives a secret; what it gives is placed as written, so a secret \
+                     belongs in a written resource's params"
+                        .to_owned(),
+                ));
+            }
+            for item in crate::include::resources(given, r).map_err(&fail)? {
+                if !placed_id_ok(&item.id) {
+                    return Err(fail(format!(
+                        "include gives the id {:?}; an id is letters, digits, _, - and ., \
+                         starting with a letter or digit, at most 128 long",
+                        item.id
+                    )));
+                }
+                let taken = from.contains_key(&item.id)
+                    || resources
+                        .iter()
+                        .any(|o| o.for_each.is_empty() && o.include.is_empty() && o.id == item.id);
+                if taken {
+                    return Err(fail(format!(
+                        "include gives the id {:?}, which another resource has",
+                        item.id
+                    )));
+                }
+                from.insert(item.id.clone(), "include".to_owned());
+                out.push(item);
+            }
+            continue;
+        }
         if r.for_each.is_empty() {
             out.push(r.clone());
             continue;
@@ -1156,6 +1961,15 @@ fn expand(
                 ))
             }
         };
+        if items.len() > MAX_FOR_EACH_ITEMS {
+            return Err(fail(
+                "forEach",
+                format!(
+                    "forEach gives {} items, over the limit of {MAX_FOR_EACH_ITEMS}",
+                    items.len()
+                ),
+            ));
+        }
         for (key, value, index) in items {
             let each = Value::Map(BTreeMap::from([
                 ("key".to_owned(), Value::String(key.clone())),
@@ -1169,6 +1983,18 @@ fn expand(
             if item.id.is_empty() {
                 return Err(fail("id", format!("the item {key:?} gives an empty id")));
             }
+            // The id is written into the tool's own file, so what data
+            // places in it is held to the spelling every target takes.
+            if !placed_id_ok(&item.id) {
+                return Err(fail(
+                    "id",
+                    format!(
+                        "the item {key:?} gives the id {:?}; a placed id is letters, digits, _, - \
+                         and ., starting with a letter or digit, at most 128 long",
+                        item.id
+                    ),
+                ));
+            }
             if let Some(first) = from.get(&item.id) {
                 return Err(fail(
                     "id",
@@ -1181,7 +2007,7 @@ fn expand(
             }
             if resources
                 .iter()
-                .any(|o| o.for_each.is_empty() && o.id == item.id)
+                .any(|o| o.for_each.is_empty() && o.include.is_empty() && o.id == item.id)
             {
                 return Err(fail(
                     "id",
@@ -1247,6 +2073,8 @@ pub fn resolve_for(
     escapes_for: &dyn Fn(&str) -> Vec<PlacedEscape>,
 ) -> Result<Resolution, Error> {
     let pos = doc.position().clone();
+    // An instance reads its endpoint, and its own data when it has some.
+    let data = &*crate::inventory::data_for(doc, data);
 
     if !doc.when().is_empty() {
         let scope = declarations(doc, data, secrets, Some(&needed_by_when(doc)))?;
@@ -1281,17 +2109,42 @@ pub fn resolve_for(
 
     let mut removed = Vec::new();
     let (expanded, bound) = expand(doc.resources(), &scope, &mut removed)?;
-    let mut resources = condition::prune_in(&expanded, &scope, &mut removed)?;
+    let (expanded, scopes) = instantiate(
+        expanded,
+        &bound,
+        &scope,
+        doc.composites(),
+        data,
+        secrets,
+        &mut removed,
+        0,
+    )?;
+    let left_out: std::collections::HashSet<String> = removed
+        .iter()
+        .filter_map(|r| {
+            r.subject
+                .strip_prefix("resource \"")
+                .and_then(|s| s.strip_suffix('"'))
+        })
+        .map(str::to_owned)
+        .collect();
+    let mut resources = condition::prune_in(&expanded, &scope, &mut removed, &left_out)?;
     for r in &mut resources {
         let i = r.index;
-        let item_scope = bound
-            .get(&r.id)
-            .map(|each| scope.clone().with("each", each.clone()));
-        let scope = item_scope.as_ref().unwrap_or(&scope);
+        let scope = scopes.get(&r.id).unwrap_or(&scope);
         let path = format!("spec.resources[{i}]");
         let fail = |at: String, why: String| {
             Error::new(r.pos.clone(), at, format!("resource {:?}: {why}", r.id))
         };
+        if r.included {
+            // Data, not document text: nothing in it is an interpolation
+            // or a reference, and nothing opens one of the tool's own.
+            r.params = std::mem::take(&mut r.params)
+                .into_iter()
+                .map(|(name, value)| (name, meridian_expr::literal_value(value, &escapes)))
+                .collect();
+            continue;
+        }
         place_text(&mut r.state, scope, None).map_err(|why| fail(format!("{path}.state"), why))?;
         // The identifier is written into the tool's own file, so what is
         // placed in it is made literal for that tool, as a param is.
@@ -1413,6 +2266,7 @@ pub fn resolve_for(
 /// The labels a document has once its interpolations are placed: what a
 /// label selector matches against.
 pub fn resolved_labels(doc: &Document, data: &Data) -> Result<BTreeMap<String, String>, Error> {
+    let data = &*crate::inventory::data_for(doc, data);
     let mut found = doc.labels().clone();
     if found.values().any(|v| has_interpolation(v)) {
         let scope = declarations(doc, data, &Secrets::declared(doc), None)?;
