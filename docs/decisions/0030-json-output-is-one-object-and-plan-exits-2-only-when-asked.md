@@ -27,12 +27,15 @@ command's output against. A command that fails before it has a result prints
 an error object with the same two fields, so a reader never has to fall back
 to standard error, and the error is still on standard error for the person.
 
-Three commands are exempt, because each prints a document rather than a
-result: `meridian schema` prints the language's JSON Schema, `import` without
-`--out` prints the document it would write, and `lsp` speaks the language
-server protocol over standard input and output. None of them carries
-`command` or `ok`, and a reader knows which shape to expect from the command
-it ran ([what does not change](../reference/cli-json.md#what-does-not-change)).
+Three commands are exempt: `meridian schema`, which prints documents rather
+than a result — the language's JSON Schema, and under `schema status` the
+table of what each target's schema is — `import` without `--out`, which prints
+the document it would write, and `lsp`, which speaks the language server
+protocol over standard input and output. `import` with `--out` writes files
+instead of printing them, so it is not exempt: it prints the one object like
+any other command. None of the three carries `command` or `ok`, and a reader
+knows which shape to expect from the command it ran
+([what does not change](../reference/cli-json.md#what-does-not-change)).
 
 The objects are built in the CLI from the same values the text printer
 reads, not from new serialisation in the core crates: the orchestrator's

@@ -547,6 +547,81 @@ spec:
 }
 
 #[test]
+fn import_to_a_directory_prints_one_object_and_without_one_prints_the_document() {
+    let dir = scratch("import", WORKFLOW);
+    fs::create_dir_all(dir.join("legacy")).unwrap();
+    // One line the fake tool has nothing like, so the object carries a note
+    // and the document a marker to look at.
+    fs::write(
+        dir.join("legacy/files.fake"),
+        "# What the fake tool already has.\nmotd = welcome\nissue = authorised use only\n?mystery = what the fake tool cannot say\n",
+    )
+    .unwrap();
+
+    // Without `--out` standard output is the documents: the exemption
+    // decision 0030 gives `import`, unchanged.
+    let printed = meridian(&dir, &["import", "legacy"]);
+    assert!(printed.status.success(), "{}", stderr(&printed));
+    let text = String::from_utf8_lossy(&printed.stdout).into_owned();
+    assert!(
+        text.starts_with("# Imported from legacy by `meridian import`."),
+        "{text}"
+    );
+
+    // With `--out`, exactly one object, naming the files it wrote. `object`
+    // parses the whole of standard output, so anything beside the object
+    // fails here as well.
+    let out = meridian(
+        &dir,
+        &["import", "legacy", "--name", "old", "-o", "imported"],
+    );
+    assert!(out.status.success(), "{}", stderr(&out));
+    let value = object(&out, "import");
+    assert_eq!(value["ok"], Value::Bool(true));
+    assert_eq!(value["source"], "legacy");
+    assert_eq!(value["attention"], Value::from(1));
+    // The path is the one the system writes; the file is where it went.
+    let path = value["documents"][0]["file"]
+        .as_str()
+        .unwrap()
+        .replace('\\', "/");
+    assert_eq!(path, "imported/old.yaml");
+    let document = &value["documents"][0];
+    assert_eq!(document["name"], "old");
+    assert_eq!(document["kind"], "Infrastructure");
+    assert_eq!(document["resources"], Value::from(2));
+    assert_eq!(document["todos"], Value::from(1));
+    assert!(fs::read_to_string(dir.join("imported/old.yaml"))
+        .unwrap()
+        .contains("TODO(meridian-import)"));
+
+    let notes = value["notes"].as_array().unwrap();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(notes[0]["level"], "not translated");
+    assert_eq!(notes[0]["document"], "old");
+    assert_eq!(notes[0]["origin"], "files.fake:4");
+    assert!(
+        notes[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("the fake tool has nothing like this"),
+        "{notes:?}"
+    );
+
+    // `--strict` still finishes with the object, saying `ok` is false.
+    let strict = meridian(
+        &dir,
+        &[
+            "import", "legacy", "--name", "old", "-o", "imported", "--force", "--strict",
+        ],
+    );
+    assert_eq!(strict.status.code(), Some(1), "{}", stderr(&strict));
+    let value = object(&strict, "import");
+    assert_eq!(value["ok"], Value::Bool(false));
+    assert!(stderr(&strict).contains("error: --strict:"));
+}
+
+#[test]
 fn a_failure_before_a_result_is_an_object_too_and_events_cannot_share_stdout() {
     let dir = scratch("errors", WORKFLOW);
 
