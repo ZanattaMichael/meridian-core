@@ -166,7 +166,7 @@ function New-VM {
             Name = $Name; Id = "vm-$($state.vms.Count + 1)"; Generation = [int] $Generation; ProcessorCount = 1
             MemoryStartup = $MemoryStartupBytes; DynamicMemoryEnabled = $false; Notes = ''; State = 'Off'
             SecureBoot = 'On'; Disks = $disks; Path = $Path; Snapshots = @()
-            Adapters = @(@{ Name = 'Network Adapter'; Id = 'adapter-1'; SwitchName = $SwitchName; MacAddress = 'DYN0000000000'; IPAddresses = @() })
+            Adapters = @(@{ Name = 'Network Adapter'; Id = 'adapter-1'; SwitchName = $SwitchName; MacAddress = 'DYN0000000000'; IPAddresses = @(); DynamicMacAddressEnabled = $true })
         })
     Add-MockCall $state "New-VM $Name gen$Generation $MemoryStartupBytes"
     Save-MockState $state
@@ -229,6 +229,7 @@ function Get-VMNetworkAdapter {
         [pscustomobject] @{
             VMName = $vm.Name; Index = $i; Name = $a.Name; Id = $a.Id
             SwitchName = $a.SwitchName; MacAddress = $a.MacAddress; IPAddresses = @($a.IPAddresses)
+            DynamicMacAddressEnabled = [bool] $a['DynamicMacAddressEnabled']
         }
         $i++
     }
@@ -243,6 +244,7 @@ function Add-VMNetworkAdapter {
     $vm.Adapters = @($vm.Adapters) + @(@{
             Name = $Name; Id = "adapter-$($count + 1)"; SwitchName = $SwitchName
             MacAddress = $mac; IPAddresses = @()
+            DynamicMacAddressEnabled = (-not $StaticMacAddress)
         })
     Add-MockCall $state "Add-VMNetworkAdapter $($vm.Name) $Name $SwitchName $mac"
     Save-MockState $state
@@ -253,7 +255,10 @@ function Set-VMNetworkAdapter {
     $state = Read-MockState
     $vm = @($state.vms | Where-Object { $_.Name -eq $VMNetworkAdapter.VMName })[0]
     $a = @($vm.Adapters | Where-Object { $_.Name -eq $VMNetworkAdapter.Name })[0]
-    if ($PSBoundParameters.ContainsKey('StaticMacAddress')) { $a.MacAddress = $StaticMacAddress }
+    if ($PSBoundParameters.ContainsKey('StaticMacAddress')) {
+        $a.MacAddress = $StaticMacAddress
+        $a['DynamicMacAddressEnabled'] = $false
+    }
     Add-MockCall $state "Set-VMNetworkAdapter $($vm.Name) $($a.Name) $(($PSBoundParameters.Keys | Where-Object { $_ -ne 'VMNetworkAdapter' } | Sort-Object) -join ',')"
     Save-MockState $state
 }

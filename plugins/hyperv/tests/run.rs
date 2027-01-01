@@ -489,6 +489,55 @@ fn an_adapters_switch_is_moved_and_a_checkpoint_is_never_changed() {
     assert_eq!(shown, ["update nic: Set-VMNetworkAdapter web/nic: switch"]);
 }
 
+/// A document that asks for one fixed MAC address on a second adapter.
+const ADAPTER_FIXED_MAC: &str = "    - id: lan\n      type: vmSwitch\n    - id: web\n      type: virtualMachine\n      params:\n        switch: ${lan}\n    - id: nic\n      type: vmNetworkAdapter\n      params:\n        vm: ${web}\n        macAddress: 00-15-5D-01-02-03\n";
+
+/// Every object of [`ADAPTER_FIXED_MAC`] on the host, the adapter holding the
+/// address the document names, given by Hyper-V (`dynamic`) or by the host.
+fn fixed_mac_there(dynamic: bool) -> String {
+    format!(
+        r#"{{"objects":[
+{{"id":"lan","exists":true,"hostId":"sw-1","properties":{{"switchType":"Internal","notes":"","allowManagementOS":true}}}},
+{{"id":"web","exists":true,"hostId":"vm-1","properties":{{"generation":2,"running":true,"switch":"lan"}}}},
+{{"id":"nic","exists":true,"hostId":"adapter-2","properties":{{"macAddress":"00155D010203","dynamicMacAddress":{dynamic}}}}}]}}"#
+    )
+    .replace('\n', "")
+}
+
+#[test]
+fn a_dynamic_mac_address_is_pinned_even_when_it_is_the_one_the_document_names() {
+    let dir = dir("plan-adapter-dynamic-mac");
+    let runner = runner(&dir);
+    reads(&dir, &[&fixed_mac_there(true)]);
+    let plan = runner
+        .plan(
+            &context(&dir),
+            &compiled(ADAPTER_FIXED_MAC, ""),
+            &KeptLog::default(),
+        )
+        .unwrap();
+    let shown: Vec<String> = plan.changes.iter().map(|c| c.to_string()).collect();
+    assert_eq!(
+        shown,
+        ["update nic: Set-VMNetworkAdapter web/nic: macAddress"]
+    );
+}
+
+#[test]
+fn an_adapter_holding_the_mac_address_the_document_asks_for_is_in_step() {
+    let dir = dir("plan-adapter-fixed-mac");
+    let runner = runner(&dir);
+    reads(&dir, &[&fixed_mac_there(false)]);
+    let plan = runner
+        .plan(
+            &context(&dir),
+            &compiled(ADAPTER_FIXED_MAC, ""),
+            &KeptLog::default(),
+        )
+        .unwrap();
+    assert!(plan.in_sync(), "{:?}", plan.changes);
+}
+
 #[test]
 fn destroy_removes_a_checkpoint_then_an_adapter_then_the_machine() {
     let dir = dir("destroy-adapter");

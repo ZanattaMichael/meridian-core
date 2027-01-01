@@ -162,9 +162,11 @@ and each `vmNetworkAdapter` adds another.
 | `switch` | The switch it is connected to: a name, or `${lan}` |
 | `macAddress` | A fixed MAC address: 12 hex digits, `00155D010203` or `00-15-5D-01-02-03`. Hyper-V gives it a dynamic one unless given |
 
-The plan reads `Get-VMNetworkAdapter`'s `SwitchName` and `MacAddress` for the
-adapter and compares only the params the document declares, so an adapter
-Hyper-V gave a dynamic MAC address to is not reported as changing.
+The plan reads `Get-VMNetworkAdapter`'s `SwitchName`, `MacAddress` and
+`DynamicMacAddressEnabled` for the adapter and compares only the params the
+document declares. An adapter Hyper-V gave a dynamic address to is not in step
+with a declared `macAddress`, even when the address it has is the one the
+document names: the plan pins it with `Set-VMNetworkAdapter -StaticMacAddress`.
 
 ### `vmCheckpoint`
 

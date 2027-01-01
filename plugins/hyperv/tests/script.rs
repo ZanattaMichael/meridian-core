@@ -285,6 +285,31 @@ fn an_adapter_and_a_checkpoint_are_made_read_and_removed() {
 }
 
 #[test]
+fn an_adapters_switch_move_names_the_cmdlet_that_ran() {
+    let Some(pwsh) = pwsh() else { return };
+    let (_, runner, context) = host("script-adapter-move", &pwsh, EMPTY);
+    let doc = |switch: &str| {
+        format!(
+            "    - id: lan\n      type: vmSwitch\n    - id: other\n      type: vmSwitch\n      params:\n        switchType: Private\n    - id: web\n      type: virtualMachine\n      params:\n        name: web-01\n        running: false\n        switch: ${{lan}}\n    - id: nic\n      type: vmNetworkAdapter\n      params:\n        vm: ${{web}}\n        name: second\n        switch: ${{{switch}}}\n"
+        )
+    };
+    runner
+        .apply(&context, &compiled(&doc("lan"), ""), &KeptLog::default())
+        .unwrap();
+    let log = KeptLog::default();
+    let applied = runner
+        .apply(&context, &compiled(&doc("other"), ""), &log)
+        .unwrap();
+    assert_eq!(applied.changes.len(), 1, "{:?}", log.text());
+    let said = log.text().join("\n");
+    assert!(
+        said.contains("nic: Connect-VMNetworkAdapter second"),
+        "{said}"
+    );
+    assert!(!said.contains("nic: Set-VMNetworkAdapter"), "{said}");
+}
+
+#[test]
 fn two_machines_with_the_name_on_the_host_fail_the_read() {
     let Some(pwsh) = pwsh() else { return };
     let twice = EMPTY.replace(

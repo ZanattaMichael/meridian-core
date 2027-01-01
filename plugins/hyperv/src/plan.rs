@@ -233,6 +233,14 @@ fn compare(object: &Object, actual: &Actual) -> Result<Option<Step>, RunError> {
         }
         let have = actual.properties.get(key).unwrap_or(&Value::Null);
         let same = match (key.as_str(), wanted, have) {
+            // Hyper-V gave the adapter a dynamic MAC address: the document
+            // asks for a fixed one, so an address that happens to be the one
+            // the document names is still not the address it asked for.
+            ("macAddress", _, _)
+                if actual.properties.get("dynamicMacAddress") == Some(&Value::Bool(true)) =>
+            {
+                false
+            }
             // A machine boots from its disk when the disk is one of those
             // attached to it.
             ("vhd", Value::String(w), Value::List(attached)) => attached

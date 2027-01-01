@@ -140,7 +140,13 @@ $core = {
         if ($null -eq $adapter) { return @{ id = $object.id; exists = $false } }
         $switch = ''
         if ($adapter.SwitchName) { $switch = [string] $adapter.SwitchName }
-        $props = @{ switch = $switch; macAddress = [string] $adapter.MacAddress }
+        # A dynamic address is not the fixed one the document asks for, even
+        # when the address happens to be the same.
+        $props = @{
+            switch            = $switch
+            macAddress        = [string] $adapter.MacAddress
+            dynamicMacAddress = [bool] $adapter.DynamicMacAddressEnabled
+        }
         @{ id = $object.id; exists = $true; hostId = [string] $adapter.Id; properties = $props }
     }
 
@@ -312,13 +318,16 @@ $core = {
         $adapter = Find-AdapterOn $vm $object.name
         if ($null -eq $adapter) { throw "machine '$($vm.Name)' has no adapter '$($object.name)'" }
         $names = @($set.PSObject.Properties.Name | Where-Object { $_ })
+        $did = @()
         if ($names -contains 'switch') {
             Connect-VMNetworkAdapter -VMNetworkAdapter $adapter -SwitchName ([string] $set.switch)
+            $did += "Connect-VMNetworkAdapter $($object.name)"
         }
         if ($names -contains 'macAddress') {
             Set-VMNetworkAdapter -VMNetworkAdapter $adapter -StaticMacAddress ([string] $set.macAddress)
+            $did += "Set-VMNetworkAdapter $($object.name)"
         }
-        "Set-VMNetworkAdapter $($object.name)"
+        $did -join ' and '
     }
 
     function Remove-Adapter($object) {
